@@ -1,0 +1,6 @@
+dist/
+preview/
+oap-sdk/
+__pycache__/
+*.pyc
+.font-cache/
