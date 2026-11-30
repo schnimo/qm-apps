@@ -4,7 +4,7 @@ Apps for BMW iDrive 8 head units, installed with [MGU Store](https://github.com/
 
 ## Install (customers)
 1. Your car needs root access and MGU Store installed.
-2. In the Store: **Settings → Add source** → enter `[YOUR-GITHUB]/qm-apps`, follow `main`.
+2. In the Store: **Settings → Add source** → enter `schnimo/qm-apps`, follow `main`.
 3. Install **Queensland Motorsport** from the Store page. Restart the head unit when asked; the tile appears under Apps.
 
 ## Apps
