@@ -23,6 +23,7 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const QM = require('./qm_dash');
 const QMCluster = require('./qm_cluster');
+const QMAmbient = require('./qm_ambient');
 QM.registerTheme(require('./kit/themes'));
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
@@ -1242,6 +1243,13 @@ mgu.run({
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(),
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(),
                 };
+            },
+        });
+        // the ambient light follows boost and revs: settings ambientBoost, ambientShift, colours (qm_ambient.js)
+        QMAmbient.start(ctx, {
+            data: () => {
+                const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
+                return { boost: P(d.boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], rpm: d.rpm, red: engine.redline(), demo: usingDemo() };
             },
         });
         log.info('first render');

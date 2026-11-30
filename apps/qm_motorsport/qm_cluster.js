@@ -390,11 +390,12 @@ function start(ctx, src) {
         if (!w.popups) return;
         const due = (k) => !lastPop[k] || now - lastPop[k] > PAUSE[k];
         const fire = (k, p) => { lastPop[k] = now; showPopup(Object.assign({ kind: 'warn' }, p), 3500); };
+        const onW = { overboost: settings.get('popupBoost') !== false, oil: settings.get('popupHot') !== false, coolant: settings.get('popupHot') !== false, warmup: settings.get('popupWarmup') !== false };
         const max = s.boostMax || 37;
-        if (isNum(s.boost) && s.boost >= max * 0.97 && due('overboost')) return fire('overboost', { title: 'OVERBOOST', value: s.boost.toFixed(1), unit: (s.pUnit || 'psi').toUpperCase(), note: 'LIMIT ' + max.toFixed(0) + ' ' + (s.pUnit || 'psi').toUpperCase(), colour: RED });
-        if (isNum(s.oil) && s.oil >= 125 && due('oil')) return fire('oil', { title: 'OIL HOT', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
-        if (isNum(s.coolant) && s.coolant >= 113 && due('coolant')) return fire('coolant', { title: 'COOLANT HOT', value: fmt(s.T(s.coolant), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
-        if (isNum(s.oil) && s.oil < 60 && isNum(s.rpm) && s.rpm > 4500 && due('warmup')) return fire('warmup', { title: 'WARM UP', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'OIL COLD · KEEP UNDER 4500 RPM', colour: '#5aa9ff' });
+        if (isNum(s.boost) && s.boost >= max * 0.97 && onW.overboost && due('overboost')) return fire('overboost', { title: 'OVERBOOST', value: s.boost.toFixed(1), unit: (s.pUnit || 'psi').toUpperCase(), note: 'LIMIT ' + max.toFixed(0) + ' ' + (s.pUnit || 'psi').toUpperCase(), colour: RED });
+        if (isNum(s.oil) && s.oil >= 125 && onW.oil && due('oil')) return fire('oil', { title: 'OIL HOT', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
+        if (isNum(s.coolant) && s.coolant >= 113 && onW.coolant && due('coolant')) return fire('coolant', { title: 'COOLANT HOT', value: fmt(s.T(s.coolant), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
+        if (isNum(s.oil) && s.oil < 60 && isNum(s.rpm) && s.rpm > 4500 && onW.warmup && due('warmup')) return fire('warmup', { title: 'WARM UP', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'OIL COLD · KEEP UNDER 4500 RPM', colour: '#5aa9ff' });
     }
 
     const tick = safe('frame', () => {
@@ -436,7 +437,7 @@ function start(ctx, src) {
         if (w.hud !== 'off') {
             const o = out.hud, sz = sizes.hud || HUD_DEFAULT;
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; }
-            const opts = { splash: now < splashUntil, shift: true, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
+            const opts = { splash: now < splashUntil, shift: settings.get('hudShift') !== false, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]]);
             else {
