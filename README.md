@@ -10,7 +10,7 @@ Apps for BMW iDrive 8 head units, installed with [MGU Store](https://github.com/
 ## Apps
 | App | id | Status |
 |---|---|---|
-| Queensland Motorsport | `qm_motorsport` | 0.2.0: Dash page (shift lights, boost to 37 psi, rev counter, lambda / oil / coolant / IAT, g-meter, throttle and braking), Engine, Thermals, Fuel & ignition and Chassis pages, **QM Boost cluster widget** and **QM HUD (experimental)**. Read-only. |
+| Queensland Motorsport | `qm_motorsport` | 0.3.0: Dash page (shift lights, boost to 37 psi, rev counter, lambda / oil / coolant / IAT, g-meter, throttle and braking), Engine, Thermals, Fuel & ignition and Chassis pages, **QM Boost cluster widget**, **QM cluster popups** and **QM HUD (experimental)**. Read-only. |
 
 ### Cluster widget and HUD
 Both draw through **Cluster renderer** (`cluster-render`, from the Store's `robertnisipeanu/idrive-apps` source). Install it from the Store first, then restart the head unit.
@@ -18,6 +18,7 @@ Both draw through **Cluster renderer** (`cluster-render`, from the Store's `robe
 - **QM Boost cluster widget**: app Settings → Cluster & HUD → *Cluster widget* = On. Then pick **Cluster renderer** in the instrument cluster's widget menu (the middle of the cluster). After every Cluster renderer update the cluster forgets the pick: pick it again.
 - **HUD**: *Head-up display* = On (or *Test grid* to photograph and measure what the glass shows). Choose boost, temperatures and the logo with the HUD switches. Experimental: check BMW's own warnings and pop-ups still show.
 - *Boost effects* switches the glow, shake and blow-off flash on the widget.
+- **Cluster popups** (on by default, need Cluster renderer): the Queensland Motorsport badge in the middle of the cluster for 4 s once per start (and the wordmark on the HUD), and warnings: overboost (97 % of the boost limit), oil 125 °C+, coolant 113 °C+, revving over 4500 rpm with oil under 60 °C. The cluster shows them by itself and goes back afterwards. Switches: *Cluster: QM logo at start-up*, *Cluster: warnings*.
 
 ### Safety
 The app only reads. `apps/qm_motorsport/qm_guard.js` refuses every diagnostic request except reading services (OBD 01/02/03/06/07/09/0A, UDS 19/22/3E), whatever code asks.

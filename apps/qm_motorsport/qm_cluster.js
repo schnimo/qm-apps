@@ -17,12 +17,18 @@
  *   - Only the changed boxes of a frame are sent, at most 10 frames a second, nothing when the picture is
  *     the same. Never throws: an uncaught error would end the app.
  *   - The HUD claim (kit hud_claim.js) is held while the HUD shows, so other kit HUD apps give way.
+ *   - Cluster popups (settings popups, popupStart): the 'popup' target, which the cluster shows by itself on a
+ *     black middle and then goes back to the picked widget. The QM badge for a few seconds once per head-unit
+ *     start (when the first live car data arrives), and warnings: overboost, oil or coolant hot, revving hard
+ *     with cold oil. Each is drawn once and sent once; never from demo data.
  *
  *   const out = require('./qm_cluster').start(ctx, src)
  *     src.data() -> { rpm, boost (psi or the unit shown), boostMax, pUnit, oil, coolant, gearbox, tUnit,
  *                     T(c), gear (string), red (rpm), demo }
  *   out.status() -> a short line for the log;  out.stop()
  */
+const fs = require('fs');
+const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
 const { HudClaim } = require('./kit/hud_claim');
 let ClusterRender = null;
@@ -149,6 +155,55 @@ function drawGlow(cv) {
 }
 function drawFlash(cv) { cv.clear([0, 0, 0, 0]); cv.roundRect(0, 0, cv.w, cv.h, 26, [244, 240, 230, 255]); }
 
+/** The QM badge (qm_logo.js), decoded once: { w, h, d } as the canvas blits it. */
+let LOGO = null;
+function logo() {
+    if (LOGO === null) {
+        try { const L = require('./qm_logo'); LOGO = { w: L.w, h: L.h, d: new Uint8Array(zlib.inflateSync(Buffer.from(L.z, 'base64'))) }; } catch (e) { LOGO = false; }
+    }
+    return LOGO || null;
+}
+
+/**
+ * A cluster popup, 600 x 500 (the widget's safe rect): p = { kind: 'start' } for the badge, or
+ * { kind: 'warn', title, value, unit, note, colour }.
+ */
+function drawPopup(cv, p) {
+    const W = cv.w, H = cv.h;
+    cv.clear([0, 0, 0, 0]);
+    cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
+    if (p.kind === 'start') {
+        for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
+        const L = logo();
+        if (L) cv.blit(L, Math.round((W - L.w) / 2), 46);
+        else { cv.text('QUEENSLAND', W / 2, 200, 56, CREAM, { align: 'center', font: 'bold' }); cv.text('MOTORSPORT', W / 2, 270, 56, GOLD, { align: 'center', font: 'bold' }); }
+        cv.fillRect(W / 2 - 120, 384, 240, 3, GOLD);
+        cv.text('READY TO RACE', W / 2, 440, 26, CREAM, { align: 'center', font: 'bold', spacing: 0.4 });
+        cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 2, [245, 184, 20, 110]);
+        return;
+    }
+    const c = p.colour || RED;
+    cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 4, c);
+    cv.fillRect(4, 4, 110, 4, GOLD);
+    // wordmark, small
+    const x0 = 160;
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) if ((r + k) % 2 === 0) {
+        const X = x0 + k * 9 + (1 - r) * 3, Y = 30 + r * 9;
+        cv.quad([[X + 3, Y], [X + 12, Y - 1], [X + 9, Y + 8], [X, Y + 9]], GOLD);
+    }
+    cv.text('QUEENSLAND MOTORSPORT', x0 + 40, 48, 20, CREAM, { font: 'bold', spacing: 0.2 });
+    // warning sign
+    cv.triangle([[W / 2, 92], [W / 2 + 46, 172], [W / 2 - 46, 172]], c);
+    cv.fillRect(W / 2 - 4, 112, 8, 36, [11, 12, 14, 255]);
+    cv.fillRect(W / 2 - 4, 154, 8, 9, [11, 12, 14, 255]);
+    cv.text(p.title, W / 2, 248, 58, c, { align: 'center', font: 'bold', spacing: 0.1 });
+    const vw = cv.textWidth(p.value || '', 110, { font: 'num' }), uw = p.unit ? cv.textWidth(p.unit, 30, { font: 'bold' }) + 10 : 0;
+    const vx = (W - vw - uw) / 2;
+    cv.text(p.value || '', vx, 378, 110, CREAM, { font: 'num' });
+    if (p.unit) cv.text(p.unit, vx + vw + 10, 378, 30, DIM, { font: 'bold' });
+    if (p.note) cv.text(p.note, W / 2, 446, 24, DIM, { align: 'center', font: 'bold', spacing: 0.15 });
+}
+
 /**
  * HUD, w x h (353 x 203 on iDrive 8), after the design's HUD builder: shift indicator across the top, RPM and
  * boost on the left, speed and the gold gear in the middle, oil / coolant / gearbox on the right, the QM
@@ -157,6 +212,15 @@ function drawFlash(cv) { cv.clear([0, 0, 0, 0]); cv.roundRect(0, 0, cv.w, cv.h, 
 function drawHud(cv, s, o, flash) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
+    if (o.splash) {          // start-up: the wordmark, big, for a few seconds
+        for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) if ((r + k) % 2 === 0) {
+            const X = W / 2 - 24 + k * 16 + (1 - r) * 5, Y = 30 + r * 16;
+            cv.quad([[X + 5, Y], [X + 21, Y - 1], [X + 16, Y + 15], [X, Y + 16]], GOLD);
+        }
+        cv.text('QUEENSLAND', W / 2, 118, 40, '#f7f4ec', { align: 'center', font: 'bold', spacing: 0.15 });
+        cv.text('MOTORSPORT', W / 2, 162, 40, GOLD, { align: 'center', font: 'bold', spacing: 0.15 });
+        return;
+    }
     const k = W / 640;                                     // the design's box is 640 wide
     // shift indicator: 10 slanted segments, cream cream gold gold gold orange orange red, then unlit
     const N = 10, sw = 30 * k * 1.25, g = 8 * k * 1.25, tot = N * sw + (N - 1) * g, sx = (W - tot) / 2;
@@ -224,16 +288,24 @@ function start(ctx, src) {
         glow: { layer: 0, op: -1, sent: false },          // drawn once, shown by opacity
         flash: { layer: 0, op: -1, sent: false },
         shake: '',
+        popup: { layer: 0, until: 0, kind: '' },
         hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
     };
     const claim = new HudClaim('qm_motorsport', log);
     // boost effects: blow-off flash after a quick drop from high boost
     const fxs = { peakAt: 0, peak: 0, psstUntil: 0, last: null };
+    // popups: the start badge once per head-unit start (a marker on tmpfs), warnings each with its own pause
+    const START_MARK = '/dev/shm/qm_motorsport.started';
+    const PAUSE = { overboost: 20000, oil: 60000, coolant: 60000, warmup: 45000 };
+    const lastPop = {};
+    let splashUntil = 0;
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
     const want = () => ({
         widget: settings.get('clusterWidget') === 'on',
         hud: settings.get('hud') || 'off',
+        popups: settings.get('popups') !== false,
+        start: settings.get('popupStart') !== false,
     });
 
     function parseTargets(t) {
@@ -248,9 +320,9 @@ function start(ctx, src) {
         cr.on('ready', safe('ready', () => {
             connected = true; sizes = parseTargets(cr.targets);
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
-            out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.widget.first = out.hud.first = true;
+            out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
-        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
+        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
         cr.on('target', safe('target', (name, state, holder, reason) => { const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : ''); if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); } }));
         cr.on('refused', safe('refused', (op, ref, reason) => log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason)));
         cr.on('error', safe('error', (e) => log.warn('cluster: ' + (e && e.message || e))));
@@ -259,7 +331,7 @@ function start(ctx, src) {
     function disconnect() {
         if (!cr) return;
         try { cr.removeAllListeners(); cr.close(); } catch (e) { /* closing */ }
-        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0;
+        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
         claim.hold(false);
         log.info('cluster: off');
     }
@@ -293,12 +365,45 @@ function start(ctx, src) {
         const t = o.prev; o.prev = o.cur; o.cur = t;
     }
 
+    /** Show popup p for ms (the cluster shows the target by itself); drop it when its time is up. */
+    function showPopup(p, ms) {
+        const o = out.popup;
+        if (o.layer) drop(o);
+        const cv = new Canvas(WIDGET.w, WIDGET.h);
+        drawPopup(cv, p);
+        o.layer = cr.image({ target: 'popup', klass: 'alert', z: 0, x: WIDGET.x, y: WIDGET.y, w: WIDGET.w, h: WIDGET.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
+        cr.pixels(o.layer, null, asBuffer(cv.d));
+        o.until = Date.now() + ms; o.kind = p.kind + (p.title ? ':' + p.title : '');
+        log.info('cluster: popup ' + o.kind);
+    }
+    function popups(w, s, now) {
+        const o = out.popup;
+        if (o.layer && now > o.until) drop(o);
+        if (s.demo || o.layer) return;                        // never from demo data; one at a time
+        const live = isNum(s.rpm) || isNum(s.speed);
+        if (w.start && live && !fs.existsSync(START_MARK)) {
+            try { fs.writeFileSync(START_MARK, String(now)); } catch (e) { /* tmpfs missing: shown once per app start */ }
+            showPopup({ kind: 'start' }, 4000);
+            splashUntil = now + 4000;
+            return;
+        }
+        if (!w.popups) return;
+        const due = (k) => !lastPop[k] || now - lastPop[k] > PAUSE[k];
+        const fire = (k, p) => { lastPop[k] = now; showPopup(Object.assign({ kind: 'warn' }, p), 3500); };
+        const max = s.boostMax || 37;
+        if (isNum(s.boost) && s.boost >= max * 0.97 && due('overboost')) return fire('overboost', { title: 'OVERBOOST', value: s.boost.toFixed(1), unit: (s.pUnit || 'psi').toUpperCase(), note: 'LIMIT ' + max.toFixed(0) + ' ' + (s.pUnit || 'psi').toUpperCase(), colour: RED });
+        if (isNum(s.oil) && s.oil >= 125 && due('oil')) return fire('oil', { title: 'OIL HOT', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
+        if (isNum(s.coolant) && s.coolant >= 113 && due('coolant')) return fire('coolant', { title: 'COOLANT HOT', value: fmt(s.T(s.coolant), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
+        if (isNum(s.oil) && s.oil < 60 && isNum(s.rpm) && s.rpm > 4500 && due('warmup')) return fire('warmup', { title: 'WARM UP', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'OIL COLD · KEEP UNDER 4500 RPM', colour: '#5aa9ff' });
+    }
+
     const tick = safe('frame', () => {
         const w = want();
-        if (!w.widget && w.hud === 'off') { disconnect(); return; }
+        if (!w.widget && w.hud === 'off' && !w.popups && !w.start) { disconnect(); return; }
         connect();
         if (!connected) return;
         const s = src.data(), now = Date.now();
+        popups(w, s, now);
 
         // boost effects
         const fxOn = settings.get('boostFx') !== false;
@@ -331,11 +436,11 @@ function start(ctx, src) {
         if (w.hud !== 'off') {
             const o = out.hud, sz = sizes.hud || HUD_DEFAULT;
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; }
-            const opts = { shift: true, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
+            const opts = { splash: now < splashUntil, shift: true, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]]);
             else {
-                const key = [s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
+                const key = [opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]]);
             }
             claim.hold(true);
@@ -353,4 +458,4 @@ function start(ctx, src) {
     };
 }
 
-module.exports = { start, drawWidget, drawGlow, drawFlash, drawHud, drawHudTest, WIDGET };
+module.exports = { start, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, WIDGET };
