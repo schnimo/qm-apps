@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "Queensland Motorsport",
   "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -11,6 +11,7 @@
   ],
   "signals": {
     "de.bmw.infotainment.KombiIF": {
+      "_optional": "fuel tank range (fuel mix page)",
       "statusRangeTankStatus": "rs"
     },
     "de.bmw.infotainment.vehicle.CDS": {
@@ -18,6 +19,7 @@
       "statusEngineTemperature": "rs"
     },
     "de.bmw.infotainment.vehicle.CDS2": {
+      "_optional": "g-forces (g-meter, braking bar)",
       "statusLongitudinalAccelerationMassCenter": "rs",
       "statusLateralAccelerationMassCenter": "rs"
     },
@@ -30,6 +32,7 @@
       "statusVehiclePartType": "rs"
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "boost, power and torque from the sport display (boost then comes from the engine unit)",
       "statusSwitchDriveDynamicSport2": "rs",
       "statusVehicleDynamicEngine": "rs",
       "statusActualValueTorque2": "rs"
@@ -39,19 +42,23 @@
       "basicDataSet": "s"
     },
     "de.bmw.infrastructure.EnvironmentalInformation": {
+      "_optional": "outside temperature",
       "ExteriorTemperature": "s",
       "UnitBN2020": "rs"
     },
     "de.bmw.infotainment.vehicle.TPMS": {
+      "_optional": "tyre pressures and temperatures (Chassis page)",
       "statusTyreTemperature": "rs",
       "statusTyrePressure": "rs",
       "statusTargetTyrePressure": "rs"
     },
     "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "S / M next to the gear",
       "statusMSystem": "rs",
       "dataDisplayGearbox": "s"
     },
     "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the gear from the gearbox (else estimated from rpm and speed)",
       "statusGearboxDrive": "s",
       "DataPowerTrain2": "s"
     },

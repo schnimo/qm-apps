@@ -35,6 +35,11 @@ const { DidReader } = require('./kit/dids');
 const TwinDme = require('./kit/twin_dme');
 
 const W = 1600, H = 520;
+/*
+ * iDrive 8: BMW's change notifications often don't fire on the MGU, so the getters are also read on a timer
+ * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
+ */
+const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, TPMS: 10000 };
 const PAGES = ['qm', 'engine', 'thermal', 'fuel', 'chassis'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
@@ -410,7 +415,7 @@ mgu.run({
         log.info('subscribing signals');
         // tyre values: also read every 10 s - BMW's own x_call only ever reads them, so a car may not notify them
         const subs = [], startT = Date.now();
-        Promise.all(watches.map(([iface, h]) => ctx.signals.watch(iface, '1', h, log, /\.TPMS$/.test(iface) ? { pollMs: 10000 } : undefined)
+        Promise.all(watches.map(([iface, h]) => ctx.signals.watch(iface, '1', h, log, POLL_MS[iface.split('.').pop()] ? { pollMs: POLL_MS[iface.split('.').pop()] } : undefined)
             .then((s) => { subs.push(s); return s; })))
             .then((all) => log.info('signals: ' + all.map((s) => s.iface.split('.').pop() + (s.error ? '(err)' : '')).join(' ')));
 

@@ -170,12 +170,14 @@ function drawQm(cv, t, d, o) {
     cv.fillRect(mx - mr, my - 1, mr * 2, 2, TRACK); cv.fillRect(mx - 1, my - mr, 2, mr * 2, TRACK);
     const gl = G.isNum(d.gLat) ? G.smooth('qm.glat', d.gLat) : 0, gn = G.isNum(d.gLong) ? G.smooth('qm.glong', d.gLong) : 0;
     const gm = Math.min(1.5, Math.hypot(gl, gn)), px = mx + G.clamp(gl / 1.5, -1, 1) * (mr - 12), py = my - G.clamp(gn / 1.5, -1, 1) * (mr - 12);
-    cv.line(mx, my, px, py, 2, [245, 184, 20, 120]);
-    cv.circle(px, py, 18, [245, 184, 20, 50]); cv.circle(px, py, 11, GOLD);
+    if (G.isNum(d.gLat)) {
+        cv.line(mx, my, px, py, 2, [245, 184, 20, 120]);
+        cv.circle(px, py, 18, [245, 184, 20, 50]); cv.circle(px, py, 11, GOLD);
+    }
     if (G.isNum(d.gLat)) gPeak = Math.max(gPeak, gm);
     label(cv, 'G-FORCE', gx + 240, top + 72);
     cv.text(G.isNum(d.gLat) ? G.fmt(gm, 2) : '--', gx + 238, top + 150, 72, CREAM, { font: 'num' });
-    cv.text('PEAK ' + G.fmt(gPeak, 2), gx + 240, top + 186, 16, DIM, { font: 'bold', spacing: 0.2 });
+    if (gPeak > 0) cv.text('PEAK ' + G.fmt(gPeak, 2), gx + 240, top + 186, 16, DIM, { font: 'bold', spacing: 0.2 });
 
     const tw = (1576 - rx - 2 * 16) / 3;
     [['OIL', d.oil, 120], ['COOLANT', d.coolant, 110], ['IAT', d.iat, 60]].forEach(([name, v, warnAt], i) => {
@@ -199,7 +201,7 @@ function drawQm(cv, t, d, o) {
     const thr = G.isNum(d.throttle) ? G.clamp(G.smooth('qm.thr', d.throttle) / 100, 0, 1) : null;
     bar('THROTTLE', 40, 720, thr, GOLD, thr == null ? '--' : G.fmt(thr * 100, 0) + '%');
     const brk = G.isNum(d.gLong) ? G.clamp(-G.smooth('qm.brk', d.gLong) / 1.0, 0, 1) : null;
-    bar('BRAKING', 800, 760, brk, RED, brk == null ? '--' : G.fmt(brk, 2).replace(/^0/, '') + ' g');
+    bar('BRAKING', 800, 760, brk, RED, brk == null ? '--' : G.fmt(brk, 2) + ' g');
 }
 
 /** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */
