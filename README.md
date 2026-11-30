@@ -10,7 +10,17 @@ Apps for BMW iDrive 8 head units, installed with [MGU Store](https://github.com/
 ## Apps
 | App | id | Status |
 |---|---|---|
-| Queensland Motorsport | `qm_motorsport` | 0.1.0, QM Dash page (rpm, shift lights, boost to 37 psi, speed, oil / coolant / gearbox temps) + engine, thermal, fuel & ignition and chassis pages. Read-only. |
+| Queensland Motorsport | `qm_motorsport` | 0.2.0: Dash page (shift lights, boost to 37 psi, rev counter, lambda / oil / coolant / IAT, g-meter, throttle and braking), Engine, Thermals, Fuel & ignition and Chassis pages, **QM Boost cluster widget** and **QM HUD (experimental)**. Read-only. |
+
+### Cluster widget and HUD
+Both draw through **Cluster renderer** (`cluster-render`, from the Store's `robertnisipeanu/idrive-apps` source). Install it from the Store first, then restart the head unit.
+
+- **QM Boost cluster widget**: app Settings → Cluster & HUD → *Cluster widget* = On. Then pick **Cluster renderer** in the instrument cluster's widget menu (the middle of the cluster). After every Cluster renderer update the cluster forgets the pick: pick it again.
+- **HUD**: *Head-up display* = On (or *Test grid* to photograph and measure what the glass shows). Choose boost, temperatures and the logo with the HUD switches. Experimental: check BMW's own warnings and pop-ups still show.
+- *Boost effects* switches the glow, shake and blow-off flash on the widget.
+
+### Safety
+The app only reads. `apps/qm_motorsport/qm_guard.js` refuses every diagnostic request except reading services (OBD 01/02/03/06/07/09/0A, UDS 19/22/3E), whatever code asks.
 
 ## Build and preview on a PC
 Python 3 and Node.js. No car needed for a preview:
@@ -21,5 +31,7 @@ node kit/tools/preview.js dist/qm_motorsport preview/out wait=8 render --set dem
 
 ## Credits
 - Built on the MGU App Kit, `kit/` (cauliflowermossgrape/idrive7-apps, MIT, see `kit/LICENSE` and `kit/UPSTREAM.md`).
-- `apps/qm_motorsport` starts from the kit's M Vitals app (MIT); the QM Dash page and QM Gold theme are in `qm_dash.js`.
+- `apps/qm_motorsport` starts from the kit's M Vitals app (MIT); the QM Dash page and QM Gold theme are in `qm_dash.js`, cluster widget and HUD in `qm_cluster.js`.
+- `apps/qm_motorsport/cluster_render_client.js` is cluster-render's client (robertnisipeanu/idrive-apps), **MPL-2.0**, copied unchanged.
+- Pedal and brake scaling on iDrive 8 from mfreitas84/id8_motorsportDash (MIT).
 - Not made or endorsed by BMW. Use at your own risk.

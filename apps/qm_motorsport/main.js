@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const mgu = require('./kit/mgu');
 const QM = require('./qm_dash');
+const QMCluster = require('./qm_cluster');
 QM.registerTheme(require('./kit/themes'));
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
@@ -39,7 +40,7 @@ const W = 1600, H = 520;
  * iDrive 8: BMW's change notifications often don't fire on the MGU, so the getters are also read on a timer
  * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
  */
-const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, TPMS: 10000 };
+const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
 const PAGES = ['qm', 'engine', 'thermal', 'fuel', 'chassis'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
@@ -170,6 +171,7 @@ mgu.run({
         };
 
         /* ---------- live data ---------- */
+        let pedalAt = 0, brakeAt = 0;
         const live = {}, peak = {}, demoPeak = {}, hist = { coolant: [], oil: [], gearbox: [], egs: [], ambient: [], iat: [], hpfp: [], lpfp: [], iatRise: [], timing: [],
             boostTarget: [], boostActual: [], loadTarget: [], loadActual: [] };
         /*
@@ -305,6 +307,25 @@ mgu.run({
                     put('coolant', sc('engineTemp', v.temperatureEngineDrive));
                     const oil = sc('engineTemp', v.temperatureEngineOilDrive);
                     if (oil !== null) { oilCarT = Date.now(); put('oil', oil); }
+                },
+            }],
+            // accelerator pedal: a 12-bit value whose nibbles the getter hands over swapped, 0.025 % a count
+            // (calibrated on an iDrive 8 G87 by mfreitas84/id8_motorsportDash, MIT)
+            ['de.bmw.powertrain.AcceleratorPedal', {
+                AngleAcceleratorPedal: (v) => {
+                    const r = v && v.actualValueAngleAcceleratorPedal;
+                    if (typeof r !== 'number' || r < 0 || r > 0xfff) return;
+                    pedalAt = Date.now();
+                    put('throttle', Math.max(0, Math.min(100, ((((r & 0xff) << 4) | (r >> 8)) / 40))));
+                },
+            }],
+            // brake pedal on / off from the DSC: 16 released, 23 pressed on the G87 (any of the low 3 bits)
+            ['de.bmw.chassis.VehicleStabilizationManagement', {
+                StabilizationManagement: (v) => {
+                    const r = v && v.statusBrakingDriver;
+                    if (r === undefined || r === null) return;
+                    live.brakeOn = typeof r === 'number' ? (r & 7) !== 0 : /BETAETIGT|ACTIVE|BRAK/i.test(String(r)) && !/NICHT|NOT|INAKTIV/i.test(String(r));
+                    brakeAt = Date.now();
                 },
             }],
             ['de.bmw.infotainment.vehicle.CDS2', {
@@ -462,6 +483,7 @@ mgu.run({
         const dme = Object.assign({ ecu: 18 }, (ctx.spec.config && ctx.spec.config.dme) || {});
         // connect in the background: the screen must not wait for the diagnostic link
         const link = new Diag(ctx.signals, log);
+        require('./qm_guard').guard(link, log);         // read-only: refuses any write / routine / reset (qm_guard.js)
         link.quiet = true;
         link.init();
         const rd = new DidReader(link, { ecu: dme.ecu });
@@ -678,7 +700,7 @@ mgu.run({
             // bank 2 is compared with bank 1 from the same identifier, so the master's is read too
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
             // the Dash page: boost (when from the engine unit), intake air, lambda and throttle
-            const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0)) : null;
+            const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             const fast = onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
             pollFuel.n = (pollFuel.n || 0) + 1;
@@ -824,6 +846,7 @@ mgu.run({
 
         function drawQmPage(cv, t, d) {
             qmSeen = Date.now();
+            if (!usingDemo()) d = Object.assign({}, d, { brakeOn: Date.now() - brakeAt < 2000 ? live.brakeOn : null });
             kickFuel();
             const pk = usingDemo() ? demoPeak : peak;
             raise(pk, 'boost', d.boost);
@@ -1206,6 +1229,20 @@ mgu.run({
             if (k === 'maxPower' || k === 'powerSource') { delete peak.power; delete demoPeak.power; }
             if (k === 'boostSource') { delete peak.boost; updBoost(); }
             if (k === 'page') page = Math.max(0, PAGES.indexOf(settings.get('page')));
+        });
+        // Queensland Motorsport on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
+        QMCluster.start(ctx, {
+            data: () => {
+                engineSeen = Date.now();          // boost from the engine unit is read fast while the cluster / HUD shows
+                if (boostFromDme()) kickFuel();
+                const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
+                const gr = gearText(d);
+                return {
+                    rpm: d.rpm, boost: P(d.boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
+                    oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(),
+                    gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(),
+                };
+            },
         });
         log.info('first render');
         const t0 = Date.now();

@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "Queensland Motorsport",
   "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -70,6 +70,14 @@
       "_broadcasts": [
         "sendTasuResponse"
       ]
+    },
+    "de.bmw.powertrain.AcceleratorPedal": {
+      "_optional": "the throttle bar from the pedal (else read from the engine unit)",
+      "AngleAcceleratorPedal": "rs"
+    },
+    "de.bmw.chassis.VehicleStabilizationManagement": {
+      "_optional": "brake on / off on the braking bar",
+      "StabilizationManagement": "rs"
     }
   },
   "screens": [
@@ -870,6 +878,72 @@
       "label": "Advanced settings",
       "type": "bool",
       "default": false
+    },
+    {
+      "key": "clusterWidget",
+      "label": "Cluster widget (QM Boost)",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "on",
+          "On"
+        ]
+      ],
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "hud",
+      "label": "Head-up display (experimental)",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "on",
+          "On"
+        ],
+        [
+          "test",
+          "Test grid"
+        ]
+      ],
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "hudBoost",
+      "label": "HUD: boost",
+      "type": "bool",
+      "default": true,
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "hudTemps",
+      "label": "HUD: oil / coolant / gearbox",
+      "type": "bool",
+      "default": true,
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "hudLogo",
+      "label": "HUD: Queensland Motorsport logo",
+      "type": "bool",
+      "default": true,
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "boostFx",
+      "label": "Boost effects (glow, shake, blow-off)",
+      "type": "bool",
+      "default": true,
+      "group": "Cluster & HUD"
     },
     {
       "key": "theme",

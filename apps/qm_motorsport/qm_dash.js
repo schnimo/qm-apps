@@ -202,6 +202,8 @@ function drawQm(cv, t, d, o) {
     bar('THROTTLE', 40, 720, thr, GOLD, thr == null ? '--' : G.fmt(thr * 100, 0) + '%');
     const brk = G.isNum(d.gLong) ? G.clamp(-G.smooth('qm.brk', d.gLong) / 1.0, 0, 1) : null;
     bar('BRAKING', 800, 760, brk, RED, brk == null ? '--' : G.fmt(brk, 2) + ' g');
+    // brake pedal from the DSC (on / off): a red dot by the label while pressed
+    if (d.brakeOn === true) { cv.circle(800 + 96, fy + 7, 7, [229, 23, 47, 70]); cv.circle(800 + 96, fy + 7, 4, RED); }
 }
 
 /** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */
