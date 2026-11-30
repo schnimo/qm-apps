@@ -1233,9 +1233,9 @@ mgu.run({
         });
         // Queensland Motorsport on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
         QMCluster.start(ctx, {
-            data: () => {
-                engineSeen = Date.now();          // boost from the engine unit is read fast while the cluster / HUD shows
-                if (boostFromDme()) kickFuel();
+            data: (fast) => {
+                // boost from the engine unit is read fast only while the widget or the HUD shows (popups alone don't)
+                if (fast) { engineSeen = Date.now(); if (boostFromDme()) kickFuel(); }
                 const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
                 const gr = gearText(d);
                 return {

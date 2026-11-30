@@ -403,7 +403,7 @@ function start(ctx, src) {
         if (!w.widget && w.hud === 'off' && !w.popups && !w.start) { disconnect(); return; }
         connect();
         if (!connected) return;
-        const s = src.data(), now = Date.now();
+        const s = src.data(w.widget || w.hud !== 'off'), now = Date.now();
         popups(w, s, now);
 
         // boost effects
