@@ -77,84 +77,130 @@ function packRects(d, w, rs) {
 
 /* ------------------------------------------------------------------ drawing */
 
-/** Cluster widget, 600 x 500. fx = { glow 0..1, shake [dx, dy], psst bool } */
+/*
+ * Streak rows of the "boost rush": thin lines that fly across the widget above ~16 psi (design: Cluster
+ * centre display). They sit in the gaps between the rows, so a frame with streaks only sends those strips.
+ */
+const STREAKS = [[64, 180, GOLD], [78, 120, CREAM], [300, 220, GOLD], [314, 140, CREAM], [470, 160, GOLD], [484, 110, CREAM]];
+
+/**
+ * Cluster widget, 600 x 500, after the design's centre display: the QM wordmark, boost number left with the
+ * slanted LED bar right (0-37 psi, cream -> gold -> orange -> red, taller to the right), "MAX BOOST" /
+ * "PSSHH!" over the bar, the temperatures in a row under a rule. fx = { rush 0..1, psst bool, t ms }.
+ * The glow, the flash and the shake are separate layers / offsets (no pixels per frame).
+ */
 function drawWidget(cv, s, fx) {
-    const W = cv.w, H = cv.h, dx = fx.shake[0], dy = fx.shake[1];
+    const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    // dark panel with cut corners and the gold edge
-    const k = 26;
-    if (fx.glow > 0) cv.fill([[0, 0], [W - k, 0], [W, k], [W, H], [k, H], [0, H - k]], [245, 184, 20, Math.round(40 * fx.glow)]);
-    cv.fill([[4, 4], [W - k - 2, 4], [W - 4, k + 2], [W - 4, H - 4], [k + 2, H - 4], [4, H - k - 2]], [12, 13, 15, 235]);
-    cv.fillRect(4, 4, 110, 4, GOLD);
-    // wordmark with the chequered flag
-    const fx0 = 150 + dx, fy0 = 30 + dy;
+    // the window: dark, a warm glow from below, a thin gold line round it
+    cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 240]);
+    for (let i = 0; i < 8; i++) cv.circle(W / 2, H + 120, 360 - i * 30, [42, 34, 8, 30]);
+    cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 2, [245, 184, 20, 70]);
+    // boost rush: streaks moving right to left
+    if (fx.rush > 0) {
+        STREAKS.forEach(([y, len, c], i) => {
+            const speed = 1.6 + (i % 3) * 0.35, x = W + 40 - ((fx.t * speed / 4 + i * 137) % (W + len + 80));
+            const a = Math.round(220 * fx.rush);
+            for (let k = 0; k < 6; k++) cv.fillRect(Math.round(x + k * len / 6), y, Math.ceil(len / 6), 2, c === GOLD ? [245, 184, 20, Math.round(a * (k + 1) / 6)] : [244, 240, 230, Math.round(a * (k + 1) / 6)]);
+        });
+    }
+    // wordmark: the gold flag, QUEENSLAND MOTORSPORT
+    const tw = cv.textWidth('QUEENSLAND', 24, { font: 'bold' }) + cv.textWidth('MOTORSPORT', 24, { font: 'bold' }) + 14;
+    const x0 = Math.round((W - tw - 46) / 2);
     for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if ((r + c) % 2 === 0) {
-        const X = fx0 + c * 10 + (1 - r) * 4, Y = fy0 + r * 10;
+        const X = x0 + c * 10 + (1 - r) * 4, Y = 22 + r * 10;
         cv.quad([[X + 3, Y], [X + 13, Y - 1], [X + 10, Y + 9], [X, Y + 10]], GOLD);
     }
-    const qw = cv.text('QUEENSLAND', 196 + dx, 50 + dy, 24, CREAM, { font: 'bold', spacing: 0.15 });
-    const mw = cv.text('MOTORSPORT', 206 + qw + dx, 50 + dy, 24, CREAM, { font: 'bold', spacing: 0.15 });
-    cv.quad([[212 + qw + dx, 56 + dy], [208 + qw + mw + dx, 56 + dy], [205 + qw + mw + dx, 60 + dy], [209 + qw + dx, 60 + dy]], GOLD);
-    // boost number
-    const b = s.boost, max = s.boostMax || 37, hot = isNum(b) && b >= max * 0.85;
-    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 40 + dx, 112 + dy, 20, DIM, { font: 'bold', spacing: 0.3 });
-    const col = hot ? RED : isNum(b) && b > max * 0.45 ? GOLD : CREAM;
-    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 36 + dx, 236 + dy, 132, col, { font: 'num' });
-    if (fx.psst) cv.text('PSSHH!', W - 40 + dx, 112 + dy, 30, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
-    else if (hot) cv.text('MAX BOOST', W - 40 + dx, 112 + dy, 26, RED, { align: 'right', font: 'bold', spacing: 0.2 });
-    // LED bar to max, segments growing taller to the right
-    const N = 24, bx = 40, by = 336, bw = W - 100, g = 4, sw = (bw - g * (N - 1)) / N;
-    for (let i = 0; i < N; i++) {
-        const f = (i + 1) / N, on = isNum(b) && b >= f * max - 0.01, h = 22 + 46 * (i / (N - 1));
-        if (on && fx.glow > 0.3) seg(cv, bx + i * (sw + g) - 2 + dx, by - h - 2 + dy, sw + 4, h + 4, [245, 184, 20, 60]);
-        seg(cv, bx + i * (sw + g) + dx, by - h + dy, sw, h, on ? led(f) : TRACK);
-    }
-    [0, 10, 20, 30].forEach((v) => cv.text(String(v), bx + v / max * bw + dx, by + 26 + dy, 18, DIM, { font: 'bold' }));
-    cv.text(fmt(max, 0), bx + bw + dx, by + 26 + dy, 18, RED, { align: 'right', font: 'bold' });
-    // temperatures
-    cv.fillRect(40, 384, W - 80, 2, TRACK);
-    [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115]].forEach(([n, v, warn], i) => {
-        const x = 40 + i * ((W - 80) / 3);
-        cv.text(n, x, 418, 18, DIM, { font: 'bold', spacing: 0.3 });
-        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 470, 46, isNum(v) && v >= warn ? RED : CREAM, { font: 'num' });
-        cv.text(s.tUnit, x + w2 + 6, 470, 20, DIM);
-    });
-    if (s.demo) cv.text('DEMO', W - 40, 418, 18, ORANGE, { align: 'right', font: 'bold' });
-}
+    const qw = cv.text('QUEENSLAND', x0 + 46, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
+    cv.text('MOTORSPORT', x0 + 60 + qw, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
 
-/** HUD, w x h (353 x 203 on iDrive 8), transparent background. */
+    // boost: number left, LED bar right
+    const b = s.boost, max = s.boostMax || 37;
+    const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
+    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 128, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
+    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 28, 250, 118, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
+    const bx = 262, bw = W - bx - 30 - Math.ceil(78 * SK), N = 26, g = 4, sw = (bw - g * (N - 1)) / N, base = 248;
+    if (fx.psst) cv.text('PSSHH!', W - 30, 140, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
+    else if (peak) cv.text('MAX BOOST', W - 30, 140, 24, '#ff5a4e', { align: 'right', font: 'bold', spacing: 0.2 });
+    for (let i = 0; i < N; i++) {
+        const thr = (i + 1) / N * max, on = isNum(b) && b >= thr - 0.01, h = 26 + 52 * (i / (N - 1));
+        const c = thr > max * 0.865 ? RED : thr > max * 0.7 ? ORANGE : thr > max * 0.32 ? GOLD : CREAM;
+        if (on) seg(cv, bx + i * (sw + g) - 2, base - h - 2, sw + 4, h + 4, [245, 184, 20, 50]);
+        seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
+    }
+    [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'bold' }));
+    cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
+
+    // temperatures under a rule
+    cv.fillRect(30, 340, W - 60, 2, '#26292f');
+    [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115]].forEach(([n, v, warn], i) => {
+        const x = 32 + i * ((W - 64) / 3);
+        cv.text(n, x, 380, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 440, 52, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 6, 440, 18, '#8c9097');
+    });
+    if (s.demo) cv.text('DEMO', W - 30, 380, 15, ORANGE, { align: 'right', font: 'bold' });
+}
+/** The widget's glow (shown more as boost climbs, by opacity) and the blow-off flash: drawn once. */
+function drawGlow(cv) {
+    const W = cv.w, H = cv.h;
+    cv.clear([0, 0, 0, 0]);
+    for (let i = 0; i < 14; i++) cv.strokeRoundRect(i * 2, i * 2, W - i * 4, H - i * 4, 26 - i, 2, [245, 184, 20, Math.round(150 * (1 - i / 14))]);
+}
+function drawFlash(cv) { cv.clear([0, 0, 0, 0]); cv.roundRect(0, 0, cv.w, cv.h, 26, [244, 240, 230, 255]); }
+
+/**
+ * HUD, w x h (353 x 203 on iDrive 8), after the design's HUD builder: shift indicator across the top, RPM and
+ * boost on the left, speed and the gold gear in the middle, oil / coolant / gearbox on the right, the QM
+ * wordmark at the bottom. Dark pixels are see-through on the glass: transparent background.
+ */
 function drawHud(cv, s, o, flash) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    // shift lights
-    const N = 10, g = 6, sw = (W - 40 - g * (N - 1)) / N;
-    const from = s.red * 0.6, rpm = s.rpm, lit = isNum(rpm) ? Math.round(clamp((rpm - from) / (s.red - from), 0, 1) * N) : 0;
+    const k = W / 640;                                     // the design's box is 640 wide
+    // shift indicator: 10 slanted segments, cream cream gold gold gold orange orange red, then unlit
+    const N = 10, sw = 30 * k * 1.25, g = 8 * k * 1.25, tot = N * sw + (N - 1) * g, sx = (W - tot) / 2;
+    const cols = [CREAM, CREAM, GOLD, GOLD, GOLD, ORANGE, ORANGE, RED, RED, RED];
+    const rpm = s.rpm, from = s.red * 0.6, lit = isNum(rpm) ? Math.round(clamp((rpm - from) / (s.red - from), 0, 1) * N) : 0;
     const shift = isNum(rpm) && rpm >= s.red;
-    for (let i = 0; i < N; i++) {
+    if (o.shift !== false) for (let i = 0; i < N; i++) {
         const on = shift ? flash : i < lit;
-        if (on) seg(cv, 18 + i * (sw + g), 10, sw, 12, shift ? RED : led(i / N));
+        seg(cv, sx + i * (sw + g), 8, sw, 10, on ? (shift ? RED : cols[i]) : [75, 85, 98, 255]);
     }
-    // gear, big and gold, in the middle
-    cv.text(s.gear || '', W / 2, 128, 96, GOLD, { align: 'center', font: 'gear' });
-    cv.text(isNum(rpm) ? String(Math.round(rpm / 50) * 50) : '', W / 2, 152, 18, CREAM, { align: 'center', font: 'bold' });
-    // boost on the left, temperatures on the right
+    const lx = 12, rx = W - 12, y0 = 52;
+    // left: RPM (gold) and BOOST
+    cv.text('RPM', lx, y0, 12, '#c8d2dd', { font: 'bold', spacing: 0.3 });
+    cv.text(isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '--', lx, y0 + 30, 30, GOLD, { font: 'num' });
     if (o.boost) {
-        cv.text('BOOST', 14, 62, 15, CREAM, { font: 'bold', spacing: 0.2 });
-        const b = s.boost;
-        cv.text(isNum(b) ? b.toFixed(1) : '--', 12, 104, 40, isNum(b) && b >= (s.boostMax || 37) * 0.85 ? RED : GOLD, { font: 'num' });
-        cv.text(s.pUnit || 'psi', 14, 124, 15, CREAM);
+        cv.text('BOOST', lx, y0 + 52, 12, '#c8d2dd', { font: 'bold', spacing: 0.3 });
+        const bw2 = cv.text(isNum(s.boost) ? s.boost.toFixed(1) : '--', lx, y0 + 82, 30, isNum(s.boost) && s.boost > (s.boostMax || 37) * 0.89 ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.pUnit || 'psi', lx + bw2 + 4, y0 + 82, 12, '#c8d2dd', { font: 'bold' });
     }
+    // middle: speed and the gold gear
+    const cx = W / 2;
+    const spw = cv.textWidth(isNum(s.speed) ? String(Math.round(s.speed)) : '--', 64, { font: 'num' });
+    const gw = cv.textWidth(s.gear || '', 64, { font: 'gear' });
+    const sx2 = cx - (spw + 14 + gw) / 2;
+    cv.text(isNum(s.speed) ? String(Math.round(s.speed)) : '--', sx2, y0 + 62, 64, '#f7f4ec', { font: 'num' });
+    cv.text(s.gear || '', sx2 + spw + 14, y0 + 62, 64, GOLD, { font: 'gear' });
+    cv.text((s.vUnit || 'km/h').toUpperCase() + ' · GEAR', cx, y0 + 84, 11, '#c8d2dd', { align: 'center', font: 'bold', spacing: 0.4 });
+    // right: temperatures
     if (o.temps) {
-        [['OIL', s.oil], ['COOL', s.coolant], ['GBOX', s.gearbox]].forEach(([n, v], i) => {
-            const y = 62 + i * 30;
-            cv.text(n, W - 70, y, 14, CREAM, { align: 'right', font: 'bold' });
-            const uw = cv.text('°', W - 10, y, 18, CREAM, { align: 'right' });
-            cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', W - 12 - uw, y, 24, CREAM, { align: 'right', font: 'num' });
+        [['OIL', s.oil], ['COOLANT', s.coolant], ['GEARBOX', s.gearbox]].forEach(([n, v], i) => {
+            const y = y0 - 4 + i * 42;
+            cv.text(n, rx, y - 16, 10, '#c8d2dd', { align: 'right', font: 'bold', spacing: 0.3 });
+            const uw = cv.text('°C' === s.tUnit ? '°C' : s.tUnit, rx, y + 10, 11, '#c8d2dd', { align: 'right' });
+            cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', rx - uw - 3, y + 10, 24, CREAM, { align: 'right', font: 'num' });
         });
     }
+    // bottom: the QM wordmark with the flag
     if (o.logo) {
-        const y = H - 14;
-        cv.text('QUEENSLAND MOTORSPORT', W / 2, y, 14, GOLD, { align: 'center', font: 'bold', spacing: 0.2 });
+        const y = H - 12, t1 = cv.textWidth('QUEENSLAND MOTORSPORT', 13, { font: 'bold' }), fx0 = (W - t1 - 26) / 2;
+        for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if ((r + c) % 2 === 0) {
+            const X = fx0 + c * 6 + (1 - r) * 2, Y = y - 12 + r * 6;
+            cv.quad([[X + 2, Y], [X + 8, Y], [X + 6, Y + 6], [X, Y + 6]], GOLD);
+        }
+        cv.text('QUEENSLAND MOTORSPORT', fx0 + 26, y, 13, '#f7f4ec', { font: 'bold', spacing: 0.2 });
     }
 }
 
@@ -175,6 +221,9 @@ function start(ctx, src) {
     let cr = null, timer = null, connected = false, sizes = {}, lastStatus = '';
     const out = {
         widget: { layer: 0, cur: null, prev: null, first: true, key: '' },
+        glow: { layer: 0, op: -1, sent: false },          // drawn once, shown by opacity
+        flash: { layer: 0, op: -1, sent: false },
+        shake: '',
         hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
     };
     const claim = new HudClaim('qm_motorsport', log);
@@ -199,9 +248,9 @@ function start(ctx, src) {
         cr.on('ready', safe('ready', () => {
             connected = true; sizes = parseTargets(cr.targets);
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
-            out.widget.layer = 0; out.hud.layer = 0; out.widget.first = out.hud.first = true;
+            out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.widget.first = out.hud.first = true;
         }));
-        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
+        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
         cr.on('target', safe('target', (name, state, holder, reason) => { const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : ''); if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); } }));
         cr.on('refused', safe('refused', (op, ref, reason) => log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason)));
         cr.on('error', safe('error', (e) => log.warn('cluster: ' + (e && e.message || e))));
@@ -210,12 +259,22 @@ function start(ctx, src) {
     function disconnect() {
         if (!cr) return;
         try { cr.removeAllListeners(); cr.close(); } catch (e) { /* closing */ }
-        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0;
+        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0;
         claim.hold(false);
         log.info('cluster: off');
     }
 
-    function drop(o) { if (o.layer && cr) { try { cr.drop(o.layer); } catch (e) { /* gone */ } } o.layer = 0; o.first = true; o.key = ''; }
+    function drop(o) { if (o.layer && cr) { try { cr.drop(o.layer); } catch (e) { /* gone */ } } o.layer = 0; o.first = true; o.key = ''; o.op = -1; o.sent = false; }
+    /** A layer drawn once (glow, flash) whose opacity follows op (0..1); dropped when not wanted. */
+    function overlay(o, z, draw, op) {
+        if (!o.layer) {
+            const cv = new Canvas(WIDGET.w, WIDGET.h); draw(cv);
+            o.layer = cr.image({ target: 'widget', klass: 'overlay', z, x: WIDGET.x, y: WIDGET.y, w: WIDGET.w, h: WIDGET.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1, opacity: 0 });
+            o.sent = cr.pixels(o.layer, null, asBuffer(cv.d)); o.op = 0;
+        }
+        const v = Math.round(clamp(op, 0, 1) * 20) / 20;
+        if (v !== o.op) { cr.set(o.layer, { opacity: v }); o.op = v; }
+    }
 
     function push(o, target, draw, key, bands, place) {
         if (!o.layer) {
@@ -247,31 +306,36 @@ function start(ctx, src) {
             if (s.boost > (s.boostMax || 37) * 0.45) { fxs.peak = s.boost; fxs.peakAt = now; }
             if (fxOn && fxs.peak && now - fxs.peakAt < 600 && s.boost < fxs.peak * 0.4) { fxs.psstUntil = now + 900; fxs.peak = 0; }
         }
-        const frac = isNum(s.boost) ? clamp((s.boost - (s.boostMax || 37) * 0.4) / ((s.boostMax || 37) * 0.5), 0, 1) : 0;
-        const peakNow = fxOn && isNum(s.boost) && s.boost >= (s.boostMax || 37) * 0.85;
-        const fx = {
-            glow: fxOn ? frac : 0,
-            shake: peakNow ? [Math.round(Math.sin(now / 13) * 2), Math.round(Math.cos(now / 17) * 1)] : [0, 0],
-            psst: fxOn && now < fxs.psstUntil,
-        };
+        const max = s.boostMax || 37;
+        const rush = fxOn && isNum(s.boost) ? clamp((s.boost - 16 / 37 * max) / (10 / 37 * max), 0, 1) : 0;
+        const peakNow = fxOn && isNum(s.boost) && s.boost > max * 0.89;
+        const psst = fxOn && now < fxs.psstUntil;
+        const fx = { rush, psst, t: now };
 
-        // cluster widget
+        // cluster widget: the picture, its glow (opacity by boost) and the blow-off flash, the shake as an offset
         if (w.widget) {
             const o = out.widget;
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-            const key = [fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), fx.glow.toFixed(2), fx.shake.join(), fx.psst, s.demo, s.pUnit, s.tUnit].join('|');
-            push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, [[0, 70], [70, 250], [250, 380], [380, WIDGET.h]], WIDGET);
-        } else drop(out.widget);
+            const key = [fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
+            const bands = [[0, 60], [60, 92], [92, 296], [296, 330], [330, 462], [462, WIDGET.h]];
+            push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, bands, WIDGET);
+            const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
+            overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0);
+            overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0);
+            const sh = peakNow ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
+            const shk = sh.join();
+            if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: WIDGET.x + sh[0], y: WIDGET.y + sh[1] }); out.shake = shk; }
+        } else { drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; }
 
         // HUD
         if (w.hud !== 'off') {
             const o = out.hud, sz = sizes.hud || HUD_DEFAULT;
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; }
-            const opts = { boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
+            const opts = { shift: true, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]]);
             else {
-                const key = [s.gear, isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
+                const key = [s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]]);
             }
             claim.hold(true);
@@ -285,8 +349,8 @@ function start(ctx, src) {
         stop: () => { clearInterval(timer); disconnect(); },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),
         // for previews: draw the pictures without a renderer
-        _draw: { drawWidget, drawHud, drawHudTest },
+        _draw: { drawWidget, drawGlow, drawFlash, drawHud, drawHudTest },
     };
 }
 
-module.exports = { start, drawWidget, drawHud, drawHudTest, WIDGET };
+module.exports = { start, drawWidget, drawGlow, drawFlash, drawHud, drawHudTest, WIDGET };
