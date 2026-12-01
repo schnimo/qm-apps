@@ -70,8 +70,33 @@ class Lights {
         } catch (e) { this.err = String(e.message || e); this.log.warn('lights: ' + this.err); }
         this.finding = false;
     }
-    strobe(pattern) { if (this.lamps && !this.lamps.running) this.lamps.start({ pattern, lights: 'all', rate: 'fast' }).catch((e) => this.log.warn('lights: ' + e)); }
-    show() { if (this.lamps && !this.lamps.running) this.lamps.show({ rate: 'normal' }).catch((e) => this.log.warn('lights: ' + e)); }
+    /**
+     * Police, In turn and the light show play as sequences on the body controller's own light functions (the same
+     * way as Light Music, which works on the cars tested): only the 11 lights a car switches, no headlight units
+     * held and no emergency-stop signal, which some body controllers refuse. Strobe stays as it was (it works).
+     * A car without the light functions (kind not 'fn') keeps the kit's headlight-channel strobe and show.
+     */
+    _seq(seq, beatMs, loops) { this.lamps.play(seq, { beatMs, loops }).catch((e) => this.log.warn('lights: ' + e)); }
+    strobe(pattern) {
+        if (!this.lamps || this.lamps.running) return;
+        if (this.lamps.kind === 'fn' && pattern === 'police')
+            return this._seq([['cornL'], [], ['cornL'], [], ['cornL'], [], ['cornR'], [], ['cornR'], [], ['cornR'], [], ['high'], [], ['high'], []], 150, 10);
+        if (this.lamps.kind === 'fn' && pattern === 'alternate')
+            return this._seq([['indL', 'cornL'], [], ['indR', 'cornR'], []], 250, 10);
+        this.lamps.start({ pattern, lights: 'all', rate: 'fast' }).catch((e) => this.log.warn('lights: ' + e));
+    }
+    show() {
+        if (!this.lamps || this.lamps.running) return;
+        if (this.lamps.kind !== 'fn') { this.lamps.show({ rate: 'normal' }).catch((e) => this.log.warn('lights: ' + e)); return; }
+        const one = ['high', 'cornL', 'cornR', 'fog', 'indL', 'indR', 'parkL', 'parkR', 'brake', 'reverse', 'rearFog'];
+        const seq = [];
+        one.forEach((f) => seq.push([f]));                                                     // chase front to back
+        one.slice().reverse().forEach((f) => seq.push([f]));                                  // and back
+        for (let i = 0; i < 4; i++) seq.push(['indL', 'parkL'], ['indR', 'parkR']);             // left right
+        for (let i = 0; i < 6; i++) seq.push(['high'], []);                                    // strobe
+        seq.push(['brake', 'rearFog'], [], ['brake', 'rearFog'], [], ['high', 'fog'], []);     // finale
+        this._seq(seq, 200, 1);
+    }
     /**
      * Aeroplane: random lights flashing, plane style: a double strobe of the high beam every few steps and one or
      * two random lights between, a new random pattern each press (played as a sequence: the body controller only).
