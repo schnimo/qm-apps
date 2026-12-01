@@ -43,7 +43,9 @@ const WIDGET = { x: 820, y: 215, w: 600, h: 470 };
  * shows (cluster-render README, iDrive 8: about x 400-1720, y 143-765 in the normal layout); the big picture fits
  * best at 1140 x 480 at 550,220, under the camera notch. The popups stay the compact size.
  */
-const WIDE = { x: 550, y: 220, w: 1140, h: 480 };
+// (car photo, layout 4: the cluster's speed and gear panels are drawn over the widget and dim it left of about x 740
+// and right of about x 1580, so the wide widget keeps inside that: 840 wide, 40 % more than the compact one)
+const WIDE = { x: 740, y: 220, w: 840, h: 480 };
 const HUD_DEFAULT = { w: 353, h: 203 };
 const FRAME_MS = 100;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
@@ -104,7 +106,7 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
  * The glow, the flash and the shake are separate layers / offsets (no pixels per frame).
  */
 function drawWidget(cv, s, fx) {
-    if (cv.w >= 1000) return drawWide(cv, s, fx);
+    if (cv.w >= 800) return drawWide(cv, s, fx);
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
     // the window: dark, a warm glow from below, a thin gold line round it
@@ -167,8 +169,8 @@ function drawWidget(cv, s, fx) {
 function drawWide(cv, s, fx) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    cv.roundRect(0, 0, W, H, 28, [11, 12, 14, 240]);
-    for (let i = 0; i < 8; i++) cv.circle(W / 2, H + 160, 620 - i * 50, [42, 34, 8, 26]);
+    cv.roundRect(0, 0, W, H, 28, [11, 12, 14, 252]);
+    for (let i = 0; i < 8; i++) cv.circle(W / 2, H + 140, 480 - i * 40, [42, 34, 8, 26]);
     cv.strokeRoundRect(1, 1, W - 2, H - 2, 27, 2, [245, 184, 20, 70]);
     if (fx.rush > 0) {
         STREAKS.forEach(([y, len, c], i) => {
@@ -179,18 +181,18 @@ function drawWide(cv, s, fx) {
     }
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), 8);
-    topRow(cv, s, W, bd ? bd.w : 300, 14);
+    topRow(cv, s, W, bd ? bd.w : 300, 11);
 
     // boost: number, LED bar, trace
     const b = s.boost, max = s.boostMax || 37;
     const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 150, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
-    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 28, 280, 124, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
-    const bx = 300, bw = 380, N = 26, g = 4, sw = (bw - g * (N - 1)) / N, base = 272;
+    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 26, 276, 104, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
+    const bx = 230, bw = 280, N = 22, g = 4, sw = (bw - g * (N - 1)) / N, base = 272;
     if (fx.psst) cv.text('PSSHH!', bx + bw, 162, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
     else if (peak) cv.text('MAX BOOST', bx + bw, 162, 24, '#ff5a4e', { align: 'right', font: 'bold', spacing: 0.2 });
     for (let i = 0; i < N; i++) {
-        const thr = (i + 1) / N * max, on = isNum(b) && b >= thr - 0.01, h = 26 + 62 * (i / (N - 1));
+        const thr = (i + 1) / N * max, on = isNum(b) && b >= thr - 0.01, h = 24 + 56 * (i / (N - 1));
         const c = thr > max * 0.865 ? RED : thr > max * 0.7 ? ORANGE : thr > max * 0.32 ? GOLD : CREAM;
         if (on) seg(cv, bx + i * (sw + g) - 2, base - h - 2, sw + 4, h + 4, [245, 184, 20, 50]);
         seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
@@ -198,12 +200,12 @@ function drawWide(cv, s, fx) {
     [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'bold' }));
     cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
     if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) {
-        const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 26 + 62 * clamp(s.ghost.boost / max, 0, 1);
+        const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 24 + 56 * clamp(s.ghost.boost / max, 0, 1);
         seg(cv, gx - 3, base - gh2 - 14, 6, gh2 + 14, [255, 255, 255, 220]);
         cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
     }
     // the trace: boost over the last 12 s
-    const tx = 730, tw = W - 30 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
+    const tx = bx + bw + 68, tw = W - 26 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
     cv.text('LAST 12 S', tx, 150, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(1), W - 30, 150, 15, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
     cv.roundRect(tx, ty, tw, th, 10, '#121418');
@@ -220,20 +222,20 @@ function drawWide(cv, s, fx) {
     cv.fillRect(30, 318, W - 60, 2, '#26292f');
     const lam = s.lambda, lc = !isNum(lam) ? CREAM : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
     [['OIL', s.oil, 120, true], ['COOLANT', s.coolant, 110, true], ['GEARBOX', s.gearbox, 115, true], ['INTAKE AIR', s.iat, 60, true], ['LAMBDA', lam, null, false]].forEach(([n, v, warn, temp], i) => {
-        const x = 32 + i * ((W - 64) / 5);
-        cv.text(n, x, 348, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-        if (!temp) { cv.text(isNum(v) ? v.toFixed(2) : '--', x, 400, 50, lc, { font: 'num' }); return; }
-        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 400, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
-        cv.text(s.tUnit, x + w2 + 6, 400, 18, '#8c9097');
+        const x = 28 + i * ((W - 56) / 5);
+        cv.text(n === 'INTAKE AIR' ? 'INTAKE' : n, x, 348, 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
+        if (!temp) { cv.text(isNum(v) ? v.toFixed(2) : '--', x, 398, 44, lc, { font: 'num' }); return; }
+        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 398, 44, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 5, 398, 16, '#8c9097');
     });
     if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
     // throttle along the bottom
     cv.fillRect(30, H - 56, W - 60, 1, '#1e2126');
-    const y = H - 36, n2 = 44, g2 = 4, x0 = 128, x1 = W - 112, sw2 = (x1 - x0 - g2 * (n2 - 1)) / n2, thr = s.throttle;
+    const y = H - 36, n2 = 32, g2 = 4, x0 = 122, x1 = W - 100, sw2 = (x1 - x0 - g2 * (n2 - 1)) / n2, thr = s.throttle;
     cv.text('THROTTLE', 32, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     const lit = isNum(thr) ? Math.round(clamp(thr / 100, 0, 1) * n2) : 0;
     for (let i = 0; i < n2; i++) seg(cv, x0 + i * (sw2 + g2), y, sw2, 14, i < lit ? (i >= n2 - 5 ? ORANGE : GOLD) : '#22252a');
-    cv.text('BRAKE', W - 30, y + 13, 14, s.brake ? RED : '#3a3d44', { align: 'right', font: 'bold', spacing: 0.2 });
+    cv.text('BRAKE', W - 26, y + 13, 14, s.brake ? RED : '#4a4e55', { align: 'right', font: 'bold', spacing: 0.2 });
 }
 /** Under the temperatures: the throttle as a slim LED bar (brake: the bar's end lit red) and lambda. */
 function bottomRow(cv, s, W, H) {
