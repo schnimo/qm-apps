@@ -43,9 +43,10 @@ const WIDGET = { x: 820, y: 215, w: 600, h: 470 };
  * shows (cluster-render README, iDrive 8: about x 400-1720, y 143-765 in the normal layout); the big picture fits
  * best at 1140 x 480 at 550,220, under the camera notch. The popups stay the compact size.
  */
-// (car photo, layout 4: the cluster's speed and gear panels are drawn over the widget and dim it left of about x 740
-// and right of about x 1580, so the wide widget keeps inside that: 840 wide, 40 % more than the compact one)
-const WIDE = { x: 740, y: 220, w: 840, h: 480 };
+// (car photos: in the normal layout the cluster's speed and gear panels cover the widget left of about x 740 and
+// right of about x 1580; the M / sport layout shows only x 690-1530 (cluster-render README). The wide widget keeps
+// inside both: 780 wide, a third more than the compact one, whichever layout the driver picks)
+const WIDE = { x: 745, y: 220, w: 780, h: 480 };
 const HUD_DEFAULT = { w: 353, h: 203 };
 const FRAME_MS = 100;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
@@ -124,7 +125,7 @@ function background(cv, r, a, glowR, glowStep, glowA, cy) {
 }
 
 function drawWidget(cv, s, fx) {
-    if (cv.w >= 800) return drawWide(cv, s, fx);
+    if (cv.w >= 700) return drawWide(cv, s, fx);
     const W = cv.w, H = cv.h;
     // the window: dark, a warm glow from below, a thin gold line round it (cached)
     background(cv, 26, 240, 360, 30, 30, 120);
@@ -193,14 +194,14 @@ function drawWide(cv, s, fx) {
     }
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), 8);
-    topRow(cv, s, W, bd ? bd.w : 300, 11);
+    topRow(cv, s, W, bd ? bd.w : 300, 10);
 
     // boost: number, LED bar, trace
     const b = s.boost, max = s.boostMax || 37;
     const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 150, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
-    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 26, 276, 104, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
-    const bx = 230, bw = 280, N = 22, g = 4, sw = (bw - g * (N - 1)) / N, base = 272;
+    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 24, 274, 96, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
+    const bx = 214, bw = 262, N = 20, g = 4, sw = (bw - g * (N - 1)) / N, base = 272;
     if (fx.psst) cv.text('PSSHH!', bx + bw, 162, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
     else if (peak) cv.text('MAX BOOST', bx + bw, 162, 24, '#ff5a4e', { align: 'right', font: 'bold', spacing: 0.2 });
     for (let i = 0; i < N; i++) {
@@ -217,7 +218,7 @@ function drawWide(cv, s, fx) {
         cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
     }
     // the trace: boost over the last 12 s
-    const tx = bx + bw + 68, tw = W - 26 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
+    const tx = bx + bw + 62, tw = W - 24 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
     cv.text('LAST 12 S', tx, 150, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(1), W - 30, 150, 15, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
     cv.roundRect(tx, ty, tw, th, 10, '#121418');
@@ -243,7 +244,7 @@ function drawWide(cv, s, fx) {
     if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
     // throttle along the bottom
     cv.fillRect(30, H - 56, W - 60, 1, '#1e2126');
-    const y = H - 36, n2 = 32, g2 = 4, x0 = 122, x1 = W - 100, sw2 = (x1 - x0 - g2 * (n2 - 1)) / n2, thr = s.throttle;
+    const y = H - 36, n2 = 28, g2 = 4, x0 = 118, x1 = W - 96, sw2 = (x1 - x0 - g2 * (n2 - 1)) / n2, thr = s.throttle;
     cv.text('THROTTLE', 32, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     const lit = isNum(thr) ? Math.round(clamp(thr / 100, 0, 1) * n2) : 0;
     for (let i = 0; i < n2; i++) seg(cv, x0 + i * (sw2 + g2), y, sw2, 14, i < lit ? (i >= n2 - 5 ? ORANGE : GOLD) : '#22252a');
