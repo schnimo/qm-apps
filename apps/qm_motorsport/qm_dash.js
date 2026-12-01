@@ -36,15 +36,15 @@ function panel(cv, G, x, y, w, h, c) {
 }
 function label(cv, s, x, y, c) { return cv.text(s, x, y, 18, c || DIM, { font: 'bold', spacing: 0.3 }); }
 
-/** Carbon-fibre background and the faint gold stripe, drawn once into a cached layer. */
-function background(cv, G) {
-    const L = G.layer('qm.bg', 1600, 476, (c) => {
-        c.fillRect(0, 0, 1600, 476, '#0b0c0e');
-        for (let i = -476; i < 1600; i += 8) {
-            c.line(i, 476, i + 476, 0, 2.5, [255, 255, 255, 8]);
-            c.line(i + 4, 0, i + 4 + 476, 476, 2.5, [0, 0, 0, 70]);
+/** Carbon-fibre background and the faint gold stripe, drawn once per size into a cached layer. */
+function background(cv, G, W, H) {
+    const L = G.layer('qm.bg.' + W + 'x' + H, W, H, (c) => {
+        c.fillRect(0, 0, W, H, '#0b0c0e');
+        for (let i = -H; i < W; i += 8) {
+            c.line(i, H, i + H, 0, 2.5, [255, 255, 255, 8]);
+            c.line(i + 4, 0, i + 4 + H, H, 2.5, [0, 0, 0, 70]);
         }
-        c.quad([[1060, 476], [1600, 360], [1600, 420], [1180, 476]], [245, 184, 20, 16]);
+        c.quad([[W - 540, H], [W, H - 116], [W, H - 56], [W - 420, H]], [245, 184, 20, 16]);
     });
     cv.blit(L, 0, G.TOP);
 }
@@ -82,11 +82,25 @@ function tile(cv, G, x, y, w, h, o) {
 
 function drawQm(cv, t, d, o) {
     const G = o.G, T0 = G.TOP;
-    background(cv, G);
+    /*
+     * Full screen: the kit centres a 1600-wide page and leaves the screen's sides empty on iDrive 8. Where it
+     * tells us its placement (cv.place), this page is drawn in a transform whose x = 0 is the screen area's left
+     * edge, W logical px wide (the whole area), and down to the screen's bottom (cv.extra, read: the kit then
+     * places the page at the top). Nothing on this page is a touch target, so the transform is safe.
+     */
+    const pl = cv.place, ext = o.full === false ? 0 : Math.max(0, Math.min(200, cv.extra || 0));
+    let W = 1600;
+    const full = o.full !== false && pl && pl.full && pl.scale > 0;
+    if (full) {
+        W = Math.max(1600, Math.floor(pl.w / pl.scale));
+        cv.xf(pl.scale, 0, pl.oy);           // iDrive 8: the surface starts at the area's left edge (x 0)
+    }
+    const dx = W - 1600, B = G.BOTTOM + ext;
+    background(cv, G, W, B - T0 + 8);
 
     /* ---- shift lights, full width ---- */
     const rpm = G.isNum(d.rpm) ? G.smooth('qm.rpm', d.rpm) : null;
-    const N = 20, sx = 40, sw = 1520, gap = 7, segW = (sw - gap * (N - 1)) / N;
+    const N = 20, sx = 40, sw = W - 80, gap = 7, segW = (sw - gap * (N - 1)) / N;
     const from = o.red * 0.55, lit = rpm == null ? 0 : Math.round(G.clamp((rpm - from) / (o.red - from), 0, 1) * N);
     const flash = rpm != null && rpm >= o.red && (Date.now() % 240) < 120;
     for (let i = 0; i < N; i++) {
@@ -95,27 +109,30 @@ function drawQm(cv, t, d, o) {
         seg(cv, sx + i * (segW + gap), T0 + 6, segW, 8, on ? c : '#22252a');
     }
 
-    const top = T0 + 26, mid = top + 252, bot = mid + 140;      // panel rows: 70-322-462
+    // rows and columns (1600 x 520 is the design; wider / taller screens give the room to the panels)
+    const top = T0 + 26, topH = 238 + Math.round(ext * 0.55), tileH = 140 + Math.round(ext * 0.3);
+    const mid = top + topH + 14, bot = mid + tileH;
+    const lx = 24, lw = 330 + Math.round(dx * 0.3), C = 526 + Math.round(dx * 0.2), rx = lx + lw + C, rw = W - 24 - rx;
 
     /* ---- left: boost ---- */
     const b = o.P(d.boost), bmax = o.boostMax, bs = G.isNum(b) ? G.smooth('qm.boost', b) : null;
-    panel(cv, G, 24, top, 330, 238);
-    label(cv, 'BOOST', 46, top + 34);
-    const hot = bs != null && bs >= bmax * 0.85;
-    cv.text(bs == null ? '--' : G.fmt(bs, o.pDec), 44, top + 140, 100, hot ? RED : GOLD, { font: 'num' });
+    panel(cv, G, lx, top, lw, topH);
+    label(cv, 'BOOST', lx + 22, top + 34);
+    const hot = bs != null && bs >= bmax * 0.85, ny = top + 140 + Math.round(ext * 0.25);
+    cv.text(bs == null ? '--' : G.fmt(bs, o.pDec), lx + 20, ny, 100, hot ? RED : GOLD, { font: 'num' });
     const pk = G.isNum(o.peakBoost) ? '  ·  PEAK ' + G.fmt(o.P(o.peakBoost), o.pDec) : '';
-    cv.text(o.pU.toUpperCase() + pk, 46, top + 172, 18, DIM, { font: 'bold', spacing: 0.2 });
+    cv.text(o.pU.toUpperCase() + pk, lx + 22, ny + 32, 18, DIM, { font: 'bold', spacing: 0.2 });
     const tg = o.P(d.boostTarget);
-    cv.text(G.isNum(tg) ? 'Target ' + G.fmt(tg, o.pDec) + ' ' + o.pU : 'Max ' + G.fmt(bmax, 0) + ' ' + o.pU, 46, top + 214, 18, DIM);
+    cv.text(G.isNum(tg) ? 'Target ' + G.fmt(tg, o.pDec) + ' ' + o.pU : 'Max ' + G.fmt(bmax, 0) + ' ' + o.pU, lx + 22, top + topH - 24, 18, DIM);
     // stacked bars, widening upwards, lit from the bottom
-    const BN = 13;
+    const BN = 13, step = (topH - 56) / BN;
     for (let i = 0; i < BN; i++) {
-        const f = (i + 1) / BN, on = bs != null && bs >= f * bmax - 0.01, w = 30 + i * 3.2, y = top + 206 - i * 14.5;
-        seg(cv, 336 - w - 6, y, w, 10, on ? ledColour(f - 0.05) : TRACK);
+        const f = (i + 1) / BN, on = bs != null && bs >= f * bmax - 0.01, w = 30 + i * 3.2, y = top + topH - 32 - i * step;
+        seg(cv, lx + lw - 18 - w - 6, y, w, Math.min(10, step - 4), on ? ledColour(f - 0.05) : TRACK);
     }
     // lambda tile
     const lam = d.lambda;
-    tile(cv, G, 24, mid, 330, 140, {
+    tile(cv, G, lx, mid, lw, tileH, {
         label: 'LAMBDA', value: G.isNum(lam) ? G.fmt(lam, 2) : '--', unit: '',
         state: !G.isNum(lam) ? 'NO DATA' : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
         stateColour: !G.isNum(lam) ? DIM : lam > 1.05 && G.isNum(d.boost) && d.boost > 0.5 ? RED : lam < 0.95 ? GOLD : GREEN,
@@ -123,7 +140,8 @@ function drawQm(cv, t, d, o) {
     });
 
     /* ---- centre: rev counter ---- */
-    const cx = 612, cy = top + 192, R = 186, A0 = -135, A1 = 135;
+    const cx = lx + lw + Math.round(C / 2), R = Math.min(186 + Math.round(ext * 0.3), Math.round(C / 2) - 60), cy = top + 192 + Math.round(ext * 0.3);
+    const A0 = -135, A1 = 135;
     const ang = (v) => A0 + (A1 - A0) * G.clamp(v / o.max, 0, 1);
     for (let i = 4; i >= 1; i--) cv.circle(cx, cy, R + 10 + i * 6, [245, 184, 20, 6]);
     cv.circle(cx, cy, R + 6, '#0f1114');
@@ -150,23 +168,23 @@ function drawQm(cv, t, d, o) {
     cv.text(gs, cx + 3, cy + 54, 156, [245, 184, 20, 60], { align: 'center', font: 'gear' });
     cv.text(gs, cx, cy + 50, 150, GOLD, { align: 'center', font: 'gear' });
     cv.text('GEAR', cx, cy + 84, 16, DIM, { align: 'center', font: 'bold', spacing: 0.4 });
-    const rw = cv.text(rpm == null ? '--' : G.fmt(Math.round(rpm / 10) * 10, 0), cx - 24, bot - 6, 62, CREAM, { align: 'center', font: 'num' });
-    cv.text('RPM', cx - 24 + rw / 2 + 12, bot - 6, 18, DIM, { font: 'bold', spacing: 0.3 });
+    const rw0 = cv.text(rpm == null ? '--' : G.fmt(Math.round(rpm / 10) * 10, 0), cx - 24, bot - 6, 62, CREAM, { align: 'center', font: 'num' });
+    cv.text('RPM', cx - 24 + rw0 / 2 + 12, bot - 6, 18, DIM, { font: 'bold', spacing: 0.3 });
 
     /* ---- right: speed, g-force, temperatures ---- */
-    const rx = 880;
-    panel(cv, G, rx, top, 260, 238);
+    const spW = 260 + Math.round(dx * 0.1);
+    panel(cv, G, rx, top, spW, topH);
     label(cv, 'SPEED', rx + 22, top + 34);
     const spd = o.V(d.speed);
-    cv.text(spd == null ? '--' : G.fmt(spd, 0), rx + 20, top + 172, 112, CREAM, { font: 'num' });
-    cv.text(o.vU.toUpperCase(), rx + 22, top + 212, 18, DIM, { font: 'bold', spacing: 0.3 });
+    cv.text(spd == null ? '--' : G.fmt(spd, 0), rx + 20, top + 172 + Math.round(ext * 0.3), 112, CREAM, { font: 'num' });
+    cv.text(o.vU.toUpperCase(), rx + 22, top + topH - 26, 18, DIM, { font: 'bold', spacing: 0.3 });
 
-    const gx = rx + 276, gw = 1576 - gx;
-    panel(cv, G, gx, top, gw, 238);
-    const mx = gx + 120, my = top + 120, mr = 92;
+    const gx = rx + spW + 16, gw = rx + rw - gx;
+    panel(cv, G, gx, top, gw, topH);
+    const mr = Math.min(92 + Math.round(ext * 0.2), Math.round((topH - 50) / 2)), mx = gx + 28 + mr, my = top + Math.round(topH / 2);
     cv.circle(mx, my, mr, '#0e1013');
     cv.arc(mx, my, mr - 2, mr, 0, 360, '#2a2d33');
-    cv.arc(mx, my, 60, 62, 0, 360, TRACK); cv.arc(mx, my, 30, 32, 0, 360, TRACK);
+    cv.arc(mx, my, Math.round(mr * 0.65), Math.round(mr * 0.65) + 2, 0, 360, TRACK); cv.arc(mx, my, Math.round(mr * 0.33), Math.round(mr * 0.33) + 2, 0, 360, TRACK);
     cv.fillRect(mx - mr, my - 1, mr * 2, 2, TRACK); cv.fillRect(mx - 1, my - mr, 2, mr * 2, TRACK);
     const gl = G.isNum(d.gLat) ? G.smooth('qm.glat', d.gLat) : 0, gn = G.isNum(d.gLong) ? G.smooth('qm.glong', d.gLong) : 0;
     const gm = Math.min(1.5, Math.hypot(gl, gn)), px = mx + G.clamp(gl / 1.5, -1, 1) * (mr - 12), py = my - G.clamp(gn / 1.5, -1, 1) * (mr - 12);
@@ -175,14 +193,15 @@ function drawQm(cv, t, d, o) {
         cv.circle(px, py, 18, [245, 184, 20, 50]); cv.circle(px, py, 11, GOLD);
     }
     if (G.isNum(d.gLat)) gPeak = Math.max(gPeak, gm);
-    label(cv, 'G-FORCE', gx + 240, top + 72);
-    cv.text(G.isNum(d.gLat) ? G.fmt(gm, 2) : '--', gx + 238, top + 150, 72, CREAM, { font: 'num' });
-    if (gPeak > 0) cv.text('PEAK ' + G.fmt(gPeak, 2), gx + 240, top + 186, 16, DIM, { font: 'bold', spacing: 0.2 });
+    const gtx = mx + mr + 32;
+    label(cv, 'G-FORCE', gtx, my - 48);
+    cv.text(G.isNum(d.gLat) ? G.fmt(gm, 2) : '--', gtx - 2, my + 30, 72, CREAM, { font: 'num' });
+    if (gPeak > 0) cv.text('PEAK ' + G.fmt(gPeak, 2), gtx, my + 66, 16, DIM, { font: 'bold', spacing: 0.2 });
 
-    const tw = (1576 - rx - 2 * 16) / 3;
+    const tw = (rw - 2 * 16) / 3;
     [['OIL', d.oil, 120], ['COOLANT', d.coolant, 110], ['IAT', d.iat, 60]].forEach(([name, v, warnAt], i) => {
         const ok = G.isNum(v);
-        tile(cv, G, rx + i * (tw + 16), mid, tw, 140, {
+        tile(cv, G, rx + i * (tw + 16), mid, tw, tileH, {
             label: name, value: ok ? G.fmt(o.T(v), 0) : '--', unit: o.tU,
             state: !ok ? 'NO DATA' : v >= warnAt ? 'HOT' : v < 50 && name !== 'IAT' ? 'COLD' : 'OK',
             stateColour: !ok ? DIM : v >= warnAt ? RED : v < 50 && name !== 'IAT' ? '#5aa9ff' : GREEN,
@@ -198,12 +217,14 @@ function drawQm(cv, t, d, o) {
         for (let i = 0; i < n; i++) seg(cv, bx + i * (sw2 + g), fy, sw2, 14, f != null && i < Math.round(f * n) ? c : TRACK);
         cv.text(txt, x + w, fy + 16, 26, CREAM, { align: 'right', font: 'num' });
     };
+    const half = Math.round(W / 2);
     const thr = G.isNum(d.throttle) ? G.clamp(G.smooth('qm.thr', d.throttle) / 100, 0, 1) : null;
-    bar('THROTTLE', 40, 720, thr, GOLD, thr == null ? '--' : G.fmt(thr * 100, 0) + '%');
+    bar('THROTTLE', 40, half - 80, thr, GOLD, thr == null ? '--' : G.fmt(thr * 100, 0) + '%');
     const brk = G.isNum(d.gLong) ? G.clamp(-G.smooth('qm.brk', d.gLong) / 1.0, 0, 1) : null;
-    bar('BRAKING', 800, 760, brk, RED, brk == null ? '--' : G.fmt(brk, 2) + ' g');
+    bar('BRAKING', half, W - 40 - half, brk, RED, brk == null ? '--' : G.fmt(brk, 2) + ' g');
     // brake pedal from the DSC (on / off): a red dot by the label while pressed
-    if (d.brakeOn === true) { cv.circle(800 + 96, fy + 7, 7, [229, 23, 47, 70]); cv.circle(800 + 96, fy + 7, 4, RED); }
+    if (d.brakeOn === true) { cv.circle(half + 96, fy + 7, 7, [229, 23, 47, 70]); cv.circle(half + 96, fy + 7, 4, RED); }
+    if (full) cv.xf();
 }
 
 /** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */

@@ -777,7 +777,7 @@ mgu.run({
         /** G20-style frame: tab bar with the page names along the top. */
         function header(cv, t) {
             G.frame(cv, t, ['Dash', 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []), page, [usingDemo() && { text: 'DEMO' }]);
-            QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G);
+            if (!cv.chrome) QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G);   // the kit's own header (chrome) shows the app's name itself
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
@@ -856,6 +856,7 @@ mgu.run({
                 G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
                 red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
                 gearText, peakBoost: settings.get('peaks') ? pk.boost : null,
+                full: settings.get('dashFull') !== false,
             });
         }
 
