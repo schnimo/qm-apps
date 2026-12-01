@@ -784,7 +784,7 @@ mgu.run({
         /** G20-style frame: tab bar with the page names along the top. */
         const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []);
         const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['CHASSIS', 'chassis']]
-            .concat(mixOn() ? [['MIX', 'mix']] : []).map((a) => ({ name: a[0], icon: a[1] }));
+            .concat(mixOn() ? [['MIX', 'mix']] : []).concat([['SETTINGS', 'settings']]).map((a) => ({ name: a[0], icon: a[1] }));
         /*
          * The design's page rail on the left (qm_side.js), in the room iDrive 8 leaves left of the centred page;
          * null where there is no such room (or setting sideNav off): the tabs along the top then.
@@ -792,10 +792,11 @@ mgu.run({
         const SIDE_W = 132;
         function sideRoom(cv) {
             if (settings.get('sideNav') === false || settings.get('dashFull') === false) return null;
+            if (ctx.display && ctx.display.sheet) return side;     // (the settings open: as it was)
             const pl = cv.place;
             if (!pl || !pl.full || !(pl.scale > 0)) return null;
             const mL = Math.floor(pl.ox / pl.scale);
-            if (mL < 110) return null;
+            if (mL < (ctx.display && ctx.display.headOff ? 60 : 100)) return null;     // (some give, so it doesn't flip back and forth)
             const w = Math.min(SIDE_W, mL), ext = Math.max(0, Math.min(200, cv.extra || 0));
             return { w, mL, s: pl.scale, oy: pl.oy, W: Math.floor(pl.w / pl.scale), bottom: G.BOTTOM + ext };
         }
@@ -804,11 +805,14 @@ mgu.run({
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
             QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: page, offX: -side.mL,
-                pick: (i) => { page = i; return render(); } });
+                pick: (i) => {
+                    if (i >= pageCount()) { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); return null; }   // SETTINGS
+                    page = i; return render();
+                } });
             cv.xf();
         }
         function header(cv, t) {
-            if (side && cv.chrome) { G.frame(cv, t, [], -1, [usingDemo() && { text: 'DEMO' }]); return; }   // pages: the rail
+            // with the rail the kit shows no header (app.json "header": false); its tabs come back over the settings
             G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }]);
             if (!cv.chrome) QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G);   // the kit's own header (chrome) shows the app's name itself
         }
@@ -1301,6 +1305,8 @@ mgu.run({
             const cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= pageCount()) page = 0;
             side = sideRoom(cv);
+            // the rail replaces the kit's header row (tabs, Settings), so the page moves up and grows into it
+            if (ctx.display && ctx.display.setHeader) ctx.display.setHeader(!side);
             [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
             if (page > 1) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);

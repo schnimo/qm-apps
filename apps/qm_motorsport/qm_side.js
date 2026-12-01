@@ -9,8 +9,6 @@
  *     offX: local x -> the page's x for touch targets (the targets are in page px)
  */
 const GOLD = '#f5b814', DIM = '#8c9097', BG = '#08090b';
-const BADGE_ID = 0x514d02;
-let badgeSet = false;
 
 /** 24 x 24 icon strokes after the design's (a few points each), drawn at (cx, cy) with scale k. */
 const ICONS = {
@@ -20,6 +18,12 @@ const ICONS = {
     thermal: (cv, P, c) => { cv.polyline([P.pt(10, 14), P.pt(10, 4)].concat(P.arc(12, 4, 2, 180, 360)).concat([P.pt(14, 14)]), 2.4, c); cv.polyline(P.arc(12, 17, 4, -50, 230), 2.4, c); cv.line(...P.pt(12, 9), ...P.pt(12, 15), 3, c); },
     fuel: (cv, P, c) => { cv.polyline([P.pt(4, 21), P.pt(4, 5), P.pt(13, 5), P.pt(13, 21)], 2.4, c); cv.line(...P.pt(2, 21), ...P.pt(15, 21), 2.4, c); cv.line(...P.pt(4, 11), ...P.pt(13, 11), 2.4, c); cv.polyline([P.pt(13, 9), P.pt(17, 11), P.pt(17, 17), P.pt(19, 17), P.pt(19, 8), P.pt(17, 6)], 2.4, c); },
     chassis: (cv, P, c) => { cv.polyline(P.arc(12, 12, 8, 0, 360), 2.4, c); cv.polyline(P.arc(12, 12, 2.5, 0, 360), 2.4, c); cv.line(...P.pt(12, 4), ...P.pt(12, 9.5), 2.4, c); cv.line(...P.pt(5, 15.5), ...P.pt(10, 13.3), 2.4, c); cv.line(...P.pt(19, 15.5), ...P.pt(14, 13.3), 2.4, c); },
+    settings: (cv, P, c) => {
+        cv.polyline(P.arc(12, 12, 3, 0, 360), 2.4, c);
+        const pts = [];
+        for (let i = 0; i < 16; i++) { const a = (i * 22.5 - 11.25) * Math.PI / 180, r = i % 2 ? 6.5 : 9; pts.push(P.pt(12 + Math.cos(a) * r, 12 + Math.sin(a) * r)); }
+        pts.push(pts[0]); cv.polyline(pts, 2.2, c);
+    },
     mix: (cv, P, c) => { cv.polyline(P.arc(12, 14, 6, -30, 210).concat([P.pt(12, 3)]).concat([P.arc(12, 14, 6, -30, -30)[0]]), 2.4, c); },
 };
 function pen(cx, cy, k) {
@@ -30,18 +34,36 @@ function pen(cx, cy, k) {
     };
 }
 
-function badge(cv, x, y) {
-    const em = require('./qm_art').get('badge100');
-    if (!em) return 0;
-    if (typeof cv.image === 'function') {
-        // the image op draws without blending: the badge pre-mixed over the rail's colour
-        if (!badgeSet) {
-            const b = [8, 9, 11], out = new Uint8Array(em.d.length);
-            for (let i = 0; i < out.length; i += 4) { const a = em.d[i + 3] / 255; for (let k = 0; k < 3; k++) out[i + k] = Math.round(em.d[i + k] * a + b[k] * (1 - a)); out[i + 3] = 255; }
-            require('./kit/record').setImage(BADGE_ID, em.w, em.h, out); badgeSet = true;
+/**
+ * The badge as a layer of filled runs (one row of same-colour pixels each, pre-mixed over the rail's colour): the
+ * kit's renderer (mgu-render/1) takes no pixel images, so the picture is drawn as rectangles once, into a layer.
+ */
+let runs = null;
+function badgeRuns(em) {
+    if (runs) return runs;
+    runs = [];
+    const bg = [8, 9, 11], Q = 12;
+    const col = (i) => { const a = em.d[i + 3] / 255; return [0, 1, 2].map((k) => Math.min(255, Math.round((em.d[i + k] * a + bg[k] * (1 - a)) / Q) * Q)); };
+    for (let y = 0; y < em.h; y++) {
+        let x = 0;
+        while (x < em.w) {
+            const c = col((y * em.w + x) * 4), key = c.join();
+            let e = x + 1;
+            while (e < em.w && col((y * em.w + e) * 4).join() === key) e++;
+            if (c[0] + c[1] + c[2] > 3 * Q) runs.push([x, y, e - x, c]);
+            x = e;
         }
-        cv.image(BADGE_ID, x - em.w / 2, y, em.w, em.h);
-    } else if (typeof cv.blit === 'function') cv.blit(em, x - em.w / 2, y);
+    }
+    return runs;
+}
+function badge(cv, G, x, y) {
+    const em = require('./qm_art').get('badge100');
+    if (!em || typeof cv.blit !== 'function') return 0;
+    const L = G.layer('qm.side.badge', em.w, em.h, (c) => {
+        c.fillRect(0, 0, em.w, em.h, BG);
+        badgeRuns(em).forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3]));
+    });
+    cv.blit(L, x - em.w / 2, y);
     return em.h;
 }
 
@@ -49,18 +71,19 @@ function drawSide(cv, G, o) {
     const w = o.w, top = o.top, bot = o.bottom, cx = w / 2, n = o.items.length;
     cv.fillRect(0, top, w, bot - top, BG);
     cv.fillRect(w - 1, top, 1, bot - top, [255, 255, 255, 18]);
-    const bh = badge(cv, cx, top + 12);
-    const y0 = top + 12 + bh + 10, ih = Math.min(84, (bot - 8 - y0) / n);
+    const bh = badge(cv, G, cx, top + 10);
+    const y0 = top + 10 + bh + 8, ih = Math.min(76, (bot - 6 - y0) / n);
     o.items.forEach((it, i) => {
         const y = y0 + i * ih, on = i === o.sel, c = on ? GOLD : DIM;
         if (on) {
             cv.fillRect(0, y + ih * 0.18, 5, ih * 0.64, GOLD);
             cv.fillRect(5, y + ih * 0.18, 10, ih * 0.64, [245, 184, 20, 40]);
         }
-        const k = Math.min(1.5, ih / 50), draw = ICONS[it.icon];
-        if (draw) draw(cv, pen(cx, y + ih * 0.38, k), c);
-        cv.text(it.name, cx, y + ih * 0.38 + 14 * k + 16, 14, c, { align: 'center', font: 'bold', spacing: 0.25 });
-        if (o.pick && typeof cv.target === 'function') cv.target(0 + (o.offX || 0), y, w, ih, () => o.pick(i), 'side.' + i);
+        const k = Math.min(1.3, ih / 46), draw = ICONS[it.icon], iy = y + ih * 0.36;
+        if (draw) draw(cv, pen(cx, iy, k), c);
+        cv.text(it.name, cx, iy + 12 * k + 15, 13, c, { align: 'center', font: 'bold', spacing: 0.25 });
+        // a snug touch target (the controller's ring is drawn round it): inside the rail, small corners
+        if (o.pick && typeof cv.target === 'function') cv.target(14 + (o.offX || 0), y + 3, w - 28, ih - 6, () => o.pick(i), 'side.' + i, 10);
     });
 }
 
