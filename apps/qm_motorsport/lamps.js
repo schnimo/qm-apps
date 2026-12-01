@@ -60,7 +60,7 @@ class Lamps extends Strobe {
         if (this.running) return;
         const why = playWhy(this) || this._resting() || this.allowed('sequence');
         if (why) { this._say('Sequence not started: ' + why, 'warn'); return; }
-        const beatMs = Math.max(150, Math.min(1000, +o.beatMs || 250)), ticks = flashTicks(Math.min(150, beatMs));
+        const beatMs = Math.max(150, Math.min(1000, +o.beatMs || 250)), ticks1 = flashTicks(Math.min(150, beatMs));
         const loops = Math.max(1, Math.min(10, +o.loops || 1));
         this.running = 'sequence'; this._stop = false; this._say('Sequence starting...');
         const t0 = this.now(), used = {};
@@ -74,8 +74,13 @@ class Lamps extends Strobe {
                 if (stopWhy) { end = ['Sequence stopped: ' + stopWhy, 'warn']; break; }
                 if (this.now() - t0 > PLAY_MS) { end = ['Sequence done (' + PLAY_MS / 1000 + ' s at most)', 'dim']; break; }
                 const at = this.now();
-                for (const name of seq[k % seq.length] || []) {
-                    if (F[name] === undefined) continue;
+                const step = (seq[k % seq.length] || []).filter((nm) => F[nm] !== undefined);
+                for (let si = 0; si < step.length; si++) {
+                    const name = step[si];
+                    // (QM: lights in one step come on one request after another (~200 ms each): the earlier ones are lit
+                    // longer, so all of the step's lights are on together (two indicators = hazards, not left then
+                    // right); still switched off by the body controller itself, at most 450 ms)
+                    const ticks = step.length > 1 ? Math.max(3, Math.min(45, Math.round((Math.min(150, beatMs) + (step.length - 1 - si) * 200) / 10))) : ticks1;
                     // (QM: a request lost on a busy link is asked once more, and a step with no answer is skipped;
                     // only a real refusal, or no answer 4 steps running, ends the sequence)
                     let res = await this._fn(name, ticks);
