@@ -221,6 +221,14 @@ function drawFaults(cv, t, G, F, lay, state) {
         cv.text(String(n), lx + 26, top + 150, 100, n ? RED : GREEN, { font: 'num' });
         cv.text(n === 1 ? 'FAULT' : 'FAULTS', lx + 40 + cv.textWidth(String(n), 100, { font: 'num' }), top + 150, 22, n ? RED : GREEN, { font: 'bold', spacing: 0.2 });
         cv.text(S.ecus.length + ' control units answered · ' + ago(S.at), lx + 26, top + 186, 16, DIM);
+        // what kind: active now, stored, OBD (engine) codes
+        if (n) {
+            let act = 0, sto = 0;
+            S.ecus.forEach((e) => e.dtcs.forEach((d) => { if (statusInfo(d.status).label === 'ACTIVE') act++; else sto++; }));
+            const obd = (S.pcodes || []).length, parts = [[act, 'ACTIVE', RED], [sto, 'STORED', ORANGE], [obd, 'OBD', ORANGE]].filter((q) => q[0] > 0);
+            let x = lx + 26;
+            parts.forEach((q) => { cv.circle(x + 5, top + 216, 5, q[2]); x += 16; x += cv.text(q[0] + ' ' + q[1], x, top + 222, 15, CREAM, { font: 'bold', spacing: 0.15 }) + 18; });
+        }
     } else cv.text('Not scanned yet', lx + 26, top + 140, 26, DIM, { font: 'bold' });
     const bw = lw - 52 - 14;
     button(cv, lx + 26, bot - 150, bw, 58, F.busy ? (F.phase === 'clearing' ? 'CLEARING' : 'SCANNING') : S ? 'SCAN AGAIN' : 'SCAN', F.busy ? '#17191c' : GOLD, F.busy ? '#4a4e55' : '#111111', F.busy ? null : () => { F.scan(); }, 'flt.scan');
@@ -231,8 +239,8 @@ function drawFaults(cv, t, G, F, lay, state) {
         let cur = '';
         words.forEach((w) => { const tt = cur ? cur + ' ' + w : w; if (cv.textWidth(tt, 15) > lw - 52 && cur) { lines.push(cur); cur = w; } else cur = tt; });
         if (cur) lines.push(cur);
-        lines.slice(0, 4).forEach((l, i) => cv.text(l, lx + 26, top + 222 + i * 20, 15, /Not|failed|No control/.test(F.msg) ? ORANGE : /All clear|No faults/.test(F.msg) ? GREEN : '#cfcbc2'));
-    } else cv.text('Clear with the engine off, ignition on', lx + 26, top + 222, 15, DIM);
+        lines.slice(0, 3).forEach((l, i) => cv.text(l, lx + 26, top + (F.busy ? 250 : 248) + i * 20, 15, /Not|failed|No control/.test(F.msg) ? ORANGE : /All clear|No faults/.test(F.msg) ? GREEN : '#cfcbc2'));
+    } else cv.text('Clear with the engine off, ignition on', lx + 26, top + 248, 15, DIM);
 
     /* ---- right: the faults, per control unit ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx;
@@ -272,7 +280,7 @@ function drawFaults(cv, t, G, F, lay, state) {
         const cw = cv.textWidth(r.label, 13, { font: 'bold', spacing: 0.2 }) + 22;
         cv.roundRect(rx + rw - 36 - cw, y + 10, cw, 22, 5, c);
         cv.text(r.label, rx + rw - 36 - cw / 2, y + 26, 13, r.sev === 'dim' ? '#111111' : '#111111', { align: 'center', font: 'bold', spacing: 0.2 });
-        cv.text(fit(cv, r.text || 'BMW code: look it up by unit and code', 15, rw - 80, {}), rx + 36, y + 48, 15, r.text ? '#cfcbc2' : '#6a6e75');
+        cv.text(fit(cv, r.text || ('BMW code: search "' + r.unit.replace(/ \(0x[0-9A-F]+\)$/, '') + ' ' + r.code + '" for what it means'), 15, rw - 80, {}), rx + 36, y + 48, 15, r.text ? '#cfcbc2' : '#6a6e75');
     });
 }
 

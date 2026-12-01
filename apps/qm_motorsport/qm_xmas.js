@@ -302,4 +302,7 @@ function drawCluster(cv, e) {
     drawSleigh(cv, -300 + (w + 420) * ease(f), h * 0.6 - Math.sin(ease(f) * Math.PI) * 60, 1.05, e, 1, -Math.cos(ease(f) * Math.PI) * 0.18);
 }
 
-module.exports = { MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
+/** Free the cluster's cached background (after the easter egg). */
+function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); }
+
+module.exports = { release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };

@@ -26,6 +26,7 @@ const QMCluster = require('./qm_cluster');
 const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
 let xmasAt = 0, clusterOut = null;
+let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
 let stripNote = '';
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
@@ -712,7 +713,8 @@ mgu.run({
          */
         async function pollFuel() {
             // the Fault codes page scanning or clearing: hold off (the transport takes one request at a time)
-            if ((faults && faults.busy) || (lights && lights.running)) { fuelTimer = setTimeout(pollFuel, 500); return; }
+            // (also while the light control is being found or runs, and while a tune command goes to the engine unit)
+            if ((faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy()) { fuelTimer = setTimeout(pollFuel, 500); return; }
             fuelBusy = true; fuelLast = Date.now();
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
@@ -932,6 +934,7 @@ mgu.run({
         const liveRpm = () => (usingDemo() || !G.isNum(live.rpm) ? null : live.rpm);
         const flap = new FlapController(ctx);
         const tune = new TuneControl(ctx, { rpm: liveRpm });
+        tuneBusy = () => tune.busy;
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
         let flapAngle = 0.18;
         const flapPress = (mode) => () => autoFlap.press(mode).catch((e) => log.warn('flap: ' + (e && e.message || e)));

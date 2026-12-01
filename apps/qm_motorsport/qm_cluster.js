@@ -728,7 +728,7 @@ function start(ctx, src) {
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
             push(o, 'popup', (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], WIDGET, 'alert', 5);
         } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
-        if (e > XMAS.MS) { xmasAt = 0; if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
+        if (e > XMAS.MS) { xmasAt = 0; XMAS.release(); if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
     }
     let eggTimer = null;
     const tick = safe('frame', () => {
