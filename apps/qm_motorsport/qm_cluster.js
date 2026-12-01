@@ -473,12 +473,12 @@ function drawGuide(cv, s, o, flash) {
     if (!full && !lit) return;
     if (full) {
         // the plate: slanted ends, a gold edge underneath
-        const k = 34;
-        cv.fill([[k, 6], [W - k, 6], [W - 4, H - 6], [4, H - 6]], [10, 11, 14, 215]);
-        cv.fill([[4 + 10, H - 10], [W - 4 - 10, H - 10], [W - 4 - 8, H - 6], [4 + 8, H - 6]], GOLD);
+        const k = 30;
+        cv.fill([[k, 36], [W - k, 36], [W - 4, H - 4], [4, H - 4]], [10, 11, 14, 225]);
+        cv.fill([[4 + 10, H - 8], [W - 4 - 10, H - 8], [W - 4 - 8, H - 4], [4 + 8, H - 4]], GOLD);
     }
     // shift lights: 8 a side from the outer edges in, leaning; cream, gold, orange, red; all red blinking at the redline
-    const y0 = full ? 18 : 30, bh = full ? 30 : 46, bw = full ? 30 : 36, pitch = full ? 36 : 40, in0 = full ? 54 : 32;
+    const y0 = full ? 44 : 40, bh = full ? 22 : 44, bw = full ? 30 : 36, pitch = full ? 36 : 40, in0 = full ? 50 : 32;
     for (let i = 0; i < 8; i++) {
         const on = shift ? flash : i < lit, f = (i + 1) / 8;
         const col = shift ? RED : f > 0.875 ? RED : f > 0.625 ? ORANGE : f > 0.25 ? GOLD : CREAM;
@@ -493,23 +493,23 @@ function drawGuide(cv, s, o, flash) {
     const b = s.boost, hot = isNum(b) && b > max * 0.89;
     const num = isNum(b) ? b.toFixed(1) : '--', ns = 66;
     const nw = cv.textWidth(num, ns, { font: 'num' });
-    cv.text(num, W / 2 - 14, 128, ns, hot ? '#ff5a4e' : CREAM, { font: 'num', align: 'center' });
-    cv.text((s.pUnit || 'psi').toUpperCase(), W / 2 - 14 + nw / 2 + 6, 128, 15, GOLD, { font: 'bold', spacing: 0.2 });
-    cv.text('BOOST', W / 2, 70, 13, DIM, { font: 'bold', spacing: 0.4, align: 'center' });
-    const bx = 196, bw2 = W - 2 * bx, by = 146, N = 20, g = 3, sw = (bw2 - g * (N - 1)) / N, on2 = isNum(b) ? Math.round(clamp(b / max, 0, 1) * N) : 0;
+    cv.text(num, W / 2 - 14, 140, ns, hot ? '#ff5a4e' : CREAM, { font: 'num', align: 'center' });
+    cv.text((s.pUnit || 'psi').toUpperCase(), W / 2 - 14 + nw / 2 + 6, 140, 15, GOLD, { font: 'bold', spacing: 0.2 });
+    cv.text('BOOST', W / 2, 84, 13, DIM, { font: 'bold', spacing: 0.4, align: 'center' });
+    const bx = 196, bw2 = W - 2 * bx, by = 152, N = 20, g = 3, sw = (bw2 - g * (N - 1)) / N, on2 = isNum(b) ? Math.round(clamp(b / max, 0, 1) * N) : 0;
     for (let i = 0; i < N; i++) seg(cv, bx + i * (sw + g), by, sw, 9, i < on2 ? led((i + 1) / N) : TRACK);
     if (isNum(s.peak) && s.peak > 0) { const px = bx + clamp(s.peak / max, 0, 1) * bw2; cv.fillRect(Math.round(px) - 1, by - 4, 3, 17, CREAM); }
     // oil left, intake air right
     const side = (x, align, lbl, v, warn) => {
-        cv.text(lbl, x, 84, 13, DIM, { font: 'bold', spacing: 0.3, align });
-        cv.text(isNum(v) ? fmt(s.T ? s.T(v) : v, 0) : '--', x, 124, 38, warn ? '#ff5a4e' : CREAM, { font: 'num', align });
-        cv.text(s.tUnit || '°C', x, 142, 12, DIM, { font: 'bold', align });
+        cv.text(lbl, x, 92, 13, DIM, { font: 'bold', spacing: 0.3, align });
+        cv.text(isNum(v) ? fmt(s.T ? s.T(v) : v, 0) : '--', x, 132, 38, warn ? '#ff5a4e' : CREAM, { font: 'num', align });
+        cv.text(s.tUnit || '°C', x, 150, 12, DIM, { font: 'bold', align });
     };
     side(70, 'left', 'OIL', s.oil, isNum(s.oil) && s.oil >= 125);
     side(W - 70, 'right', 'INTAKE', s.iat, isNum(s.iat) && s.iat >= 60);
     // the wordmark under the bar
-    cv.text('QUEENSLAND', W / 2 - 4, 186, 15, '#f7f4ec', { font: 'bold', spacing: 0.12, align: 'right' });
-    cv.text('MOTORSPORT', W / 2 + 4, 186, 15, GOLD, { font: 'bold', spacing: 0.12 });
+    cv.text('QUEENSLAND', W / 2 - 4, 190, 14, '#f7f4ec', { font: 'bold', spacing: 0.12, align: 'right' });
+    cv.text('MOTORSPORT', W / 2 + 4, 190, 14, GOLD, { font: 'bold', spacing: 0.12 });
 }
 
 function drawHudTest(cv) {
@@ -587,7 +587,8 @@ function start(ctx, src) {
         hud: settings.get('hud') || 'off',
         popups: settings.get('popups') !== false,
         start: settings.get('popupStart') !== false,
-        guide: settings.get('clusterGuide') || 'off',
+        // with the cluster widget on, the strip shows only the shift lights: the full plate runs into the widget's top
+        guide: (settings.get('clusterGuide') === 'full' && settings.get('clusterWidget') === 'on') ? 'shift' : (settings.get('clusterGuide') || 'off'),
     });
 
     function parseTargets(t) {
