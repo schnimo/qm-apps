@@ -136,14 +136,27 @@ function drawWidget(cv, s, fx) {
     cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
 
     // temperatures under a rule
-    cv.fillRect(30, 330, W - 60, 2, '#26292f');
+    cv.fillRect(30, 318, W - 60, 2, '#26292f');
     [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115]].forEach(([n, v, warn], i) => {
         const x = 32 + i * ((W - 64) / 3);
-        cv.text(n, x, 362, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 418, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
-        cv.text(s.tUnit, x + w2 + 6, 418, 18, '#8c9097');
+        cv.text(n, x, 348, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 400, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 6, 400, 18, '#8c9097');
     });
-    if (s.demo) cv.text('DEMO', W - 30, 362, 15, ORANGE, { align: 'right', font: 'bold' });
+    if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
+    bottomRow(cv, s, W, H);
+}
+/** Under the temperatures: the throttle as a slim LED bar (brake: the bar's end lit red) and lambda. */
+function bottomRow(cv, s, W, H) {
+    cv.fillRect(30, H - 56, W - 60, 1, '#1e2126');
+    const y = H - 36, N = 24, g = 4, x0 = 128, x1 = W - 222, sw = (x1 - x0 - g * (N - 1)) / N, thr = s.throttle;
+    cv.text('THROTTLE', 32, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    const lit = isNum(thr) ? Math.round(clamp(thr / 100, 0, 1) * N) : 0;
+    for (let i = 0; i < N; i++) seg(cv, x0 + i * (sw + g), y, sw, 14, i < lit ? (i >= N - 3 ? ORANGE : GOLD) : '#22252a');
+    if (s.brake) seg(cv, x1 + 8, y, 18, 14, RED);
+    const lam = s.lambda, lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
+    cv.text('LAMBDA', W - 156, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    cv.text(isNum(lam) ? lam.toFixed(2) : '--', W - 30, y + 16, 26, lc, { align: 'right', font: 'num' });
 }
 /**
  * Beside the badge: shift lights in two halves that close in on it as the revs climb (from 55 % of the redline,
@@ -441,7 +454,7 @@ function start(ctx, src) {
         if (w.widget) {
             const o = out.widget;
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-            const key = [fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
+            const key = [fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
             const bands = [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
             push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, bands, WIDGET);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
