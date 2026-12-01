@@ -1235,7 +1235,7 @@ mgu.run({
         QMCluster.start(ctx, {
             data: (fast) => {
                 // boost from the engine unit is read fast only while the widget or the HUD shows (popups alone don't)
-                if (fast) { engineSeen = Date.now(); if (boostFromDme()) kickFuel(); }
+                if (fast) { engineSeen = Date.now(); kickFuel(); }   // also keeps the gearbox (EGS) read going
                 const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
                 const gr = gearText(d);
                 return {
