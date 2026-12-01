@@ -27,6 +27,7 @@ const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMSide = require('./qm_side');
 const QMLog = require('./qm_logger');
+const QMSet = require('./qm_settings');
 const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
@@ -507,7 +508,9 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
-        let logger = null, loggerSeen = 0;     // the Datalogger (set up with the pages below)
+        let logger = null, loggerSeen = 0, ambient = null;
+        let showSet = false;     // the QM settings page open (page menu: SETTINGS)
+        const setState = { group: 'Display', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
         let fuelSeen = 0, qmSeen = 0, engineSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
         let baro = 101.3, baroT = 0;                                       // outside air pressure, kPa
@@ -714,7 +717,7 @@ mgu.run({
             // the Dash page: boost (when from the engine unit), intake air, lambda and throttle
             const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             const logging = logger && (logger.rec || now - loggerSeen < 1500);
-            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp'].filter((k) => logger.channels().indexOf(k) >= 0
+            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'egs'].filter((k) => logger.channels().indexOf(k === 'egs' ? 'gearbox' : k) >= 0
                 && (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             const fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
@@ -814,10 +817,10 @@ mgu.run({
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
-            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: page, offX: -side.mL, glow: settings.get('logoSweep') !== false,
+            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, offX: -side.mL, glow: settings.get('logoSweep') !== false,
                 pick: (i) => {
-                    if (i >= pageCount()) { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); return null; }   // SETTINGS
-                    page = i; return render();
+                    if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the QM settings page
+                    showSet = false; page = i; return render();
                 } });
             cv.xf();
         }
@@ -922,6 +925,12 @@ mgu.run({
         /* ---- Datalogger (qm_logger.js): records in the background, the screen open or not ---- */
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
         setInterval(() => { try { const d = data(); logger.feed(d, gearText(d), Date.now()); } catch (e) { log.warn('logger: ' + e.message); } }, 50);
+        function drawSettingsPage(cv, t) {
+            const ui = { settings, state: setState, logger, ambient, openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            cv.xf(side.s, side.w * side.s, side.oy);
+            QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
+            cv.xf();
+        }
         function drawLoggerPage(cv, t) {
             loggerSeen = Date.now();
             if (side) {
@@ -1328,8 +1337,12 @@ mgu.run({
             side = sideRoom(cv);
             // the rail replaces the kit's header row (tabs, Settings), so the page moves up and grows into it
             if (ctx.display && ctx.display.setHeader) ctx.display.setHeader(!side);
-            [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawLoggerPage, drawMix][page](cv, t, d);
-            if (page > 1 && page !== 5) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
+            if (showSet && !side) showSet = false;     // (no page menu: the kit's Settings tab)
+            if (showSet) drawSettingsPage(cv, t);
+            else {
+                [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawLoggerPage, drawMix][page](cv, t, d);
+                if (page > 1 && page !== 5) drawRailsPage(cv, t, d);
+            }     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);
             header(cv, t);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
@@ -1338,7 +1351,7 @@ mgu.run({
 
         ui.onClick('BTN_PAGE', () => { page = (page + 1) % pageCount(); return render(); });
         ui.onClick('BTN_PREV', () => { page = (page + pageCount() - 1) % pageCount(); return render(); });
-        ctx.onTab((i) => { page = i; return render(); });
+        ctx.onTab((i) => { showSet = false; page = i; return render(); });
         // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         ctx.loop('MAIN', 10, render);
         settings.onChange((k) => {
@@ -1361,7 +1374,7 @@ mgu.run({
             },
         });
         // the ambient light follows boost and revs: settings ambientBoost, ambientShift, colours (qm_ambient.js)
-        QMAmbient.start(ctx, {
+        ambient = QMAmbient.start(ctx, {
             data: () => {
                 const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
                 return { boost: P(d.boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], rpm: d.rpm, red: engine.redline(), demo: usingDemo() };

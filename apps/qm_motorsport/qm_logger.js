@@ -26,6 +26,10 @@ const CHANNELS = [
     ['iat', 'IAT', 'iat_c', 1], ['oil', 'OIL TEMP', 'oil_c', 1], ['coolant', 'COOLANT', 'coolant_c', 1],
     ['throttle', 'THROTTLE', 'throttle_pct', 1], ['timing', 'TIMING', 'timing_deg', 1], ['speed', 'SPEED', 'speed_kmh', 1],
     ['gear', 'GEAR', 'gear', 0], ['g', 'G-FORCE', 'g_lat,g_long', 2], ['hpfp', 'FUEL PRESS', 'hpfp_bar', 1],
+    // more, for a log of your own (the page's second page of channels, or Settings, Datalogger)
+    ['lpfp', 'LOW FUEL PRESS', 'lpfp_bar', 2], ['gearbox', 'GEARBOX TEMP', 'gearbox_c', 1], ['torque', 'TORQUE', 'torque_nm', 0],
+    ['power', 'POWER', 'power_kw', 0], ['brake', 'BRAKE', 'brake_on', 0], ['ambient', 'OUTSIDE TEMP', 'ambient_c', 1],
+    ['tyreP', 'TYRE PRESSURES', 'tyre_fl,tyre_fr,tyre_rl,tyre_rr', 2], ['tyreT', 'TYRE TEMPS', 'tyre_t_fl,tyre_t_fr,tyre_t_rl,tyre_t_rr', 0],
 ];
 const PRESETS = {
     pull: ['rpm', 'boost', 'lambda', 'iat', 'throttle', 'timing', 'gear'],
@@ -53,6 +57,18 @@ class Logger {
         if (i >= 0) on.splice(i, 1); else on.push(k);
         this.settings.set('logChannels', on.join(','));
     }
+    allChannels() { return CHANNELS; }
+    /** My logs: three saved channel sets of the user's own (setting logMine1..3, empty = none yet) */
+    mine(i) { const v = this.settings.get('logMine' + i); return typeof v === 'string' && v ? v.split(',') : null; }
+    saveMine() {
+        let i = [1, 2, 3].find((n) => !this.mine(n));
+        if (!i) { i = ((Number(this.settings.get('logMineNext')) || 0) % 3) + 1; }     // all three taken: the oldest
+        this.settings.set('logMine' + i, this.channels().join(','));
+        this.settings.set('logMineNext', i);
+        return i;
+    }
+    loadMine(i) { const m = this.mine(i); if (m && !this.rec) this.settings.set('logChannels', m.join(',')); }
+    mine_on(i) { const m = this.mine(i), a = this.channels(); return !!m && m.length === a.length && m.every((k) => a.indexOf(k) >= 0); }
     preset(name) { if (!this.rec && PRESETS[name]) this.settings.set('logChannels', PRESETS[name].join(',')); }
     preset_on(name) { const a = this.channels(), b = PRESETS[name]; return a.length === b.length && b.every((k) => a.indexOf(k) >= 0); }
 
@@ -100,6 +116,11 @@ class Logger {
             const c = CHANNELS.find((x) => x[0] === k);
             if (k === 'gear') return g == null ? '' : String(g);
             if (k === 'g') return num(d.gLat, 2) + ',' + num(d.gLong, 2);
+            if (k === 'gearbox') return num(typeof d.gearbox === 'number' ? d.gearbox : d.egs, 1);
+            if (k === 'power') return num(d.powerCalc, 0);
+            if (k === 'brake') return d.brakeOn == null ? '' : d.brakeOn ? '1' : '0';
+            if (k === 'tyreP') return ['pFL', 'pFR', 'pRL', 'pRR'].map((q) => num(d[q], 2)).join(',');
+            if (k === 'tyreT') return ['tFL', 'tFR', 'tRL', 'tRR'].map((q) => num(d[q], 0)).join(',');
             return num(d[k], c[3]);
         });
         r.buf.push(new Date(now).toISOString() + ',' + (now - r.t0) + ',' + vals.join(',') + ',' + (this.markNext ? 'M' + r.marks : '') + '\n');
@@ -179,21 +200,41 @@ function drawLogger(cv, t, L, G, lay) {
     /* ---- left: channels ---- */
     const lx = 24, lw = 620;
     panel(cv, lx, top, lw, bot - top);
-    label(cv, 'CHANNELS · ' + on.length + ' OF ' + CHANNELS.length, lx + 24, top + 34);
-    cv.text(rec ? 'Fixed while recording' : '10 rows a second', lx + lw - 24, top + 34, 16, DIM, { align: 'right' });
-    [['PULL LOG', 'pull'], ['TRACK DAY', 'track'], ['TEMP CHECK', 'temp']].forEach((p, i) => {
+    label(cv, 'CHANNELS · ' + on.length + ' OF ' + CHANNELS.length + (rec ? ' · LOCKED' : ''), lx + 24, top + 34);
+    // presets, then the user's own: MY 1-3 (a saved set) and SAVE (the channels now, into the next free one)
+    const pb = [['PULL', 'pull'], ['TRACK', 'track'], ['TEMPS', 'temp']], bw0 = (lw - 48 - 6 * 8) / 7;
+    pb.forEach((p, i) => {
         const sel = L.preset_on(p[1]);
-        button(cv, lx + 24 + i * 186, top + 54, 166, 42, p[0], sel ? GOLD : '#1e2126', sel ? '#111111' : CREAM, () => L.preset(p[1]), 'log.p.' + p[1], 15);
+        button(cv, lx + 24 + i * (bw0 + 8), top + 54, bw0 - 8, 40, p[0], sel ? GOLD : '#1e2126', sel ? '#111111' : CREAM, () => L.preset(p[1]), 'log.p.' + p[1], 14);
     });
-    const gx = lx + 24, gy = top + 112, cw = (lw - 48 - 16) / 3, chh = Math.min(52, (bot - 70 - gy - 24) / 4);
-    CHANNELS.forEach((c, i) => {
+    [1, 2, 3].forEach((n, i) => {
+        const has = !!L.mine(n), sel = L.mine_on(n), x = lx + 24 + (i + 3) * (bw0 + 8);
+        button(cv, x, top + 54, bw0 - 8, 40, 'MY ' + n, sel ? GOLD : has ? '#2a2d33' : '#17191c', sel ? '#111111' : has ? CREAM : '#4a4e55', has ? () => L.loadMine(n) : null, 'log.m.' + n, 14);
+    });
+    button(cv, lx + 24 + 6 * (bw0 + 8), top + 54, bw0 - 8, 40, '+ SAVE', '#1e2126', GOLD, rec ? null : () => { L.usb.note = 'Saved as MY ' + L.saveMine(); }, 'log.save', 14);
+    // the channels, 12 at a time
+    const per = 12, pages = Math.ceil(CHANNELS.length / per);
+    L.chPage = Math.max(0, Math.min(pages - 1, L.chPage || 0));
+    const gx = lx + 24, gy = top + 110, cw = (lw - 48 - 16) / 3, chh = Math.min(50, (bot - 70 - gy - 24) / 4);
+    if (pages > 1) {
+        const px0 = lx + lw - 24 - 110;
+        cv.text('MORE ' + (L.chPage + 1) + '/' + pages, px0 - 8, top + 34, 15, GOLD, { align: 'right', font: 'bold', spacing: 0.15 });
+        [[-1, px0], [1, px0 + 56]].forEach((a) => {
+            const ok = a[0] < 0 ? L.chPage > 0 : L.chPage < pages - 1;
+            cv.quad([[a[1] + 6, top + 14], [a[1] + 52, top + 14], [a[1] + 46, top + 44], [a[1], top + 44]], ok ? '#2a2d33' : '#191b1f');
+            const cx = a[1] + 26, cy = top + 29, c = ok ? CREAM : '#4a4e55';
+            cv.polyline(a[0] < 0 ? [[cx + 4, cy - 8], [cx - 4, cy], [cx + 4, cy + 8]] : [[cx - 4, cy - 8], [cx + 4, cy], [cx - 4, cy + 8]], 3, c);
+            if (ok && typeof cv.target === 'function') cv.target(a[1] + OFFX, top + 14, 52, 30, () => { L.chPage += a[0]; }, 'log.pg' + a[0], 6);
+        });
+    }
+    CHANNELS.slice(L.chPage * per, L.chPage * per + per).forEach((c, i) => {
         const x = gx + (i % 3) * (cw + 8), y = gy + Math.floor(i / 3) * (chh + 8), sel = on.indexOf(c[0]) >= 0;
         cv.fillRect(x, y, cw, chh, sel ? '#2e2509' : '#1a1d21');
         if (sel) cv.fillRect(x, y, 3, chh, GOLD);
         // the tick box
         cv.fillRect(x + 14, y + chh / 2 - 10, 20, 20, sel ? GOLD : '#2a2d33');
         if (sel) cv.polyline([[x + 18, y + chh / 2], [x + 23, y + chh / 2 + 5], [x + 31, y + chh / 2 - 6]], 3, '#111111');
-        cv.text(c[1], x + 46, y + chh / 2 + 6, 16, sel ? CREAM : DIM, { font: 'bold', spacing: 0.1 });
+        cv.text(c[1].length > 11 ? c[1].replace('PRESSURES', 'PRESS').replace('LOW FUEL PRESS', 'LP FUEL').replace('OUTSIDE TEMP', 'OUTSIDE').replace('GEARBOX TEMP', 'GEARBOX') : c[1], x + 46, y + chh / 2 + 6, 16, sel ? CREAM : DIM, { font: 'bold', spacing: 0.1 });
         if (!rec && typeof cv.target === 'function') cv.target(x + OFFX, y, cw, chh, () => L.toggle(c[0]), 'log.c.' + c[0], 4);
     });
     const auto = L.settings.get('logAuto') === true;

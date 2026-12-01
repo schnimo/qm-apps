@@ -1,0 +1,176 @@
+'use strict';
+/**
+ * qm_settings.js - the Queensland Motorsport settings page: the app's settings (app.json, through the kit's
+ * Settings: schema, shown, display, set) in the app's own look, opened from the page menu's SETTINGS.
+ *
+ *   Groups down the left; the open group's settings as cards on the right, a page of them at a time (‹ ›).
+ *   A card: tap the left part for the previous value, the rest for the next (a switch just flips).
+ *   Ambient light: the colours as swatches, a tap picks one and shows it in the cabin for a few seconds.
+ *   Datalogger: the channels to record as switches (the logger's own list), with the logger's settings.
+ *   System: "Kit settings" opens the kit's own list (settings history, QR log, reset).
+ *
+ *   drawSettings(cv, t, G, ui, lay)
+ *     ui = { settings, state: { group, page }, logger, ambient, openKit() }, lay = { W, bottom, offX }
+ */
+const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', CARD = '#1a1d21';
+
+/** Which group each setting is in (app.json's own "group", else this), in the order shown. */
+const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Datalogger', 'Cluster & HUD', 'Ambient light', 'Tiles', 'Fuel mix', 'System'];
+const GROUP_OF = {
+    page: 'Display', theme: 'Display', Screen: 'Display',
+    tempUnit: 'Units', pressUnit: 'Units', speedUnit: 'Units', powerUnit: 'Units', torqueUnit: 'Units',
+    engine: 'Engine & gauges', redline: 'Engine & gauges', rpmScale: 'Engine & gauges', boostMax: 'Engine & gauges', boostSource: 'Engine & gauges',
+    maxPower: 'Engine & gauges', powerSource: 'Engine & gauges', maxTorqueKgm: 'Engine & gauges', coldZone: 'Engine & gauges', oilWarn: 'Engine & gauges',
+    peaks: 'Engine & gauges', peakHold: 'Engine & gauges', flipLong: 'Engine & gauges', programSteady: 'Engine & gauges', xdrive: 'Engine & gauges',
+    flexBlend: 'Fuel mix', tankSize: 'Fuel mix', e85Share: 'Fuel mix', pumpShare: 'Fuel mix',
+    layout: 'System', renderer: 'System', demo: 'System', advanced: 'System', speedRate: 'System',
+};
+/**
+ * The ambient menu's numbered colours as swatches: a typical BMW order, only a guide (which colour a number is
+ * depends on the car), so a tap also shows the real one in the cabin.
+ */
+const SWATCH = ['#ff8a1e', '#ffd21e', '#8ee03c', '#28d7a0', '#2ec9ff', '#2f6bff', '#8a52ff', '#d24bff', '#ff4fa3', '#ff2a2a', '#c8874a', '#f4f4f4'];
+
+let OFFX = 0;
+const groupOf = (s) => GROUP_OF[s.key] || GROUP_OF[s.group] || s.group || 'System';
+function fit(cv, s, size, w, opt) {
+    if (cv.textWidth(s, size, opt) <= w) return s;
+    while (s.length > 3 && cv.textWidth(s + '…', size, opt) > w) s = s.slice(0, -1);
+    return s + '…';
+}
+function target(cv, x, y, w, h, run, key, r) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r); }
+function panel(cv, x, y, w, h) {
+    const k = 22;
+    cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
+    cv.fillRect(x, y, 96, 3, GOLD);
+}
+function arrowBtn(cv, x, y, s, dir, on, run, key) {
+    cv.quad([[x + 8, y], [x + s + 8, y], [x + s, y + s], [x, y + s]], on ? '#2a2d33' : '#191b1f');
+    const cx = x + s / 2 + 4, cy = y + s / 2, c = on ? CREAM : '#4a4e55';
+    cv.polyline(dir < 0 ? [[cx + 5, cy - 9], [cx - 5, cy], [cx + 5, cy + 9]] : [[cx - 5, cy - 9], [cx + 5, cy], [cx - 5, cy + 9]], 3, c);
+    if (on) target(cv, x, y, s + 8, s, run, key);
+}
+/** previous value of a choice / number setting (the kit only has next: cycle) */
+function prev(settings, s) {
+    if (s.type === 'bool') return settings.set(s.key, !settings.get(s.key), 'user');
+    const list = s.type === 'choice' ? s.options.map((o) => o[0]) : (s.steps || []);
+    if (!list.length) return;
+    const i = list.indexOf(settings.get(s.key));
+    settings.set(s.key, list[(i - 1 + list.length) % list.length], 'user');
+}
+
+/** The cards of a group: settings, plus the logger's channels (Datalogger) and the kit's own list (System). */
+function cards(ui, group) {
+    const st = ui.settings, out = [];
+    (st.schema || []).forEach((s) => {
+        if (s.hidden || groupOf(s) !== group) return;
+        if (typeof st.shown === 'function' && !st.shown(s)) return;
+        if (/Colour$/.test(s.key) && group === 'Ambient light') out.push({ kind: 'colour', s });
+        else out.push({ kind: 'set', s });
+    });
+    if (group === 'Datalogger' && ui.logger) {
+        ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
+    }
+    if (group === 'System' && ui.openKit) out.push({ kind: 'kit' });
+    return out;
+}
+
+function drawSwitch(cv, x, y, on) {
+    cv.roundRect(x, y, 56, 28, 14, on ? GOLD : '#30343b');
+    cv.circle(on ? x + 42 : x + 14, y + 14, 10, on ? '#111111' : '#9ea2a9');
+}
+
+function drawSettings(cv, t, G, ui, lay) {
+    lay = lay || {};
+    OFFX = lay.offX || 0;
+    const st = ui.settings, S = ui.state, W = lay.W || 1600, top = G.TOP + 18, bot = (lay.bottom || G.BOTTOM) - 8;
+    if (ORDER.indexOf(S.group) < 0) S.group = ORDER[0];
+    const groups = ORDER.filter((g) => cards(ui, g).length > 0);
+
+    /* ---- groups ---- */
+    const gx = 24, gw = 250, gh = Math.min(50, (bot - top) / groups.length);
+    panel(cv, gx, top, gw, bot - top);
+    groups.forEach((g, i) => {
+        const y = top + 6 + i * gh, on = g === S.group;
+        if (on) { cv.fillRect(gx, y + 6, 4, gh - 12, GOLD); cv.fillRect(gx + 4, y + 6, gw - 20, gh - 12, '#2a230b'); }
+        cv.text(g.toUpperCase(), gx + 24, y + gh / 2 + 6, 16, on ? GOLD : '#cfcbc2', { font: 'bold', spacing: 0.2 });
+        target(cv, gx + 4, y + 4, gw - 16, gh - 8, () => { S.group = g; S.page = 0; }, 'set.g.' + i, 6);
+    });
+
+    /* ---- the group's cards ---- */
+    const rx = gx + gw + 24, rw = W - 24 - rx;
+    panel(cv, rx, top, rw, bot - top);
+    cv.text(S.group.toUpperCase(), rx + 26, top + 42, 28, CREAM, { font: 'bold', spacing: 0.1 });
+    const list = cards(ui, S.group);
+    const cx0 = rx + 24, cy0 = top + 66, cw = (rw - 48 - 14) / 2, ch = 62, gap = 10;
+    const rowsFit = Math.max(1, Math.floor((bot - 14 - cy0 + gap) / (ch + gap)));
+    // lay the cards out in pages: a colour card takes a whole row and two rows' height
+    const pages = [[]];
+    let row = 0, col = 0;
+    list.forEach((c) => {
+        const big = c.kind === 'colour', need = big ? 2 : 1;
+        if (big && col) { row++; col = 0; }
+        if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
+        pages[pages.length - 1].push({ c, row, col, big });
+        if (big) { row += 2; col = 0; } else if (++col > 1) { col = 0; row++; }
+    });
+    S.page = Math.max(0, Math.min(pages.length - 1, S.page || 0));
+    if (pages.length > 1) {
+        cv.text((S.page + 1) + ' / ' + pages.length, rx + rw - 140, top + 40, 16, DIM, { align: 'right', font: 'bold' });
+        arrowBtn(cv, rx + rw - 126, top + 16, 40, -1, S.page > 0, () => { S.page--; }, 'set.prev');
+        arrowBtn(cv, rx + rw - 74, top + 16, 40, 1, S.page < pages.length - 1, () => { S.page++; }, 'set.next');
+    }
+    const amb = ui.ambient && ui.ambient.state ? ui.ambient.state() : null;
+    pages[S.page].forEach((p, i) => {
+        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = p.big ? ch * 2 + gap : ch;
+        cv.fillRect(x, y, w, h, CARD);
+        if (c.kind === 'kit') {
+            cv.fillRect(x, y, 3, h, GOLD);
+            cv.text('Kit settings', x + 18, y + 27, 18, CREAM, { font: 'bold' });
+            cv.text('History, reset, QR log', x + 18, y + 49, 14, DIM);
+            cv.polyline([[x + w - 30, y + h / 2 - 9], [x + w - 20, y + h / 2], [x + w - 30, y + h / 2 + 9]], 3, GOLD);
+            target(cv, x, y, w, h, () => ui.openKit(), 'set.kit');
+            return;
+        }
+        if (c.kind === 'chan') {
+            const on = ui.logger.channels().indexOf(c.key) >= 0, busy = !!ui.logger.rec;
+            cv.text(fit(cv, c.label, 17, w - 110, { font: 'bold' }), x + 18, y + h / 2 + 6, 17, on ? CREAM : '#cfcbc2', { font: 'bold' });
+            drawSwitch(cv, x + w - 74, y + h / 2 - 14, on);
+            if (!busy) target(cv, x, y, w, h, () => ui.logger.toggle(c.key), 'set.c.' + c.key);
+            return;
+        }
+        const s = c.s;
+        if (c.kind === 'colour') {
+            const v = Number(st.get(s.key));
+            cv.text(fit(cv, s.label.replace(/ \(number in the car's ambient menu\)/, ''), 17, w - 300, { font: 'bold' }), x + 18, y + 28, 17, CREAM, { font: 'bold' });
+            cv.text(amb && amb.preview ? 'Showing colour ' + amb.preview + ' in the cabin…' : 'Tap a colour to pick it and see it in the cabin', x + w - 18, y + 28, 14, amb && amb.preview ? GOLD : DIM, { align: 'right' });
+            const n = SWATCH.length, sg = 10, sw = Math.min(90, (w - 36 - sg * (n - 1)) / n), sy = y + 46, sh = h - 60;
+            for (let k = 0; k < n; k++) {
+                const sx = x + 18 + k * (sw + sg), sel = v === k + 1;
+                if (sel) cv.roundRect(sx - 4, sy - 4, sw + 8, sh + 8, 10, '#ffffff');
+                cv.roundRect(sx, sy, sw, sh, 7, SWATCH[k]);
+                cv.text(String(k + 1), sx + sw / 2, sy + sh / 2 + 7, 18, k === 11 || k === 1 ? '#111111' : '#ffffff', { align: 'center', font: 'bold' });
+                target(cv, sx - 4, sy - 4, sw + 8, sh + 8, () => { st.set(s.key, String(k + 1), 'user'); if (ui.ambient && ui.ambient.preview) ui.ambient.preview(k + 1); }, 'set.col.' + s.key + '.' + k, 8);
+            }
+            return;
+        }
+        if (s.type === 'bool') {
+            const on = st.get(s.key) === true;
+            cv.text(fit(cv, s.label, 16, w - 110, { font: 'bold' }), x + 18, y + h / 2 + 6, 16, on ? CREAM : '#cfcbc2', { font: 'bold' });
+            drawSwitch(cv, x + w - 74, y + h / 2 - 14, on);
+            target(cv, x, y, w, h, () => st.set(s.key, !on, 'user'), 'set.' + s.key);
+            return;
+        }
+        // a choice / number: label above, ‹ value › below
+        const val = typeof st.display === 'function' ? String(st.display(s.key)) : String(st.get(s.key));
+        cv.text(fit(cv, s.label, 14, w - 36, { font: 'bold', spacing: 0.1 }), x + 18, y + 22, 14, DIM, { font: 'bold', spacing: 0.1 });
+        cv.text(fit(cv, val, 20, w - 90, { font: 'bold' }), x + 18, y + 50, 20, GOLD, { font: 'bold' });
+        const ay = y + 38;
+        cv.polyline([[x + w - 58, ay - 8], [x + w - 66, ay], [x + w - 58, ay + 8]], 3, CREAM);
+        cv.polyline([[x + w - 30, ay - 8], [x + w - 22, ay], [x + w - 30, ay + 8]], 3, CREAM);
+        target(cv, x, y, w * 0.35, h, () => prev(st, s), 'set.p.' + s.key);
+        target(cv, x + w * 0.35, y, w * 0.65, h, () => st.cycle(s.key, 'user'), 'set.n.' + s.key);
+    });
+}
+
+module.exports = { drawSettings, ORDER, SWATCH, groupOf };

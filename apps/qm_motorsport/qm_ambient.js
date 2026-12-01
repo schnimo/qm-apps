@@ -17,7 +17,7 @@
  */
 const LIGHT = 'de.bmw.infotainment.misc.ComfortFunctionIuK';
 const SLOTS = 12;
-const MIN_GAP_MS = 1500, HOLD_MS = 1500, TICK_MS = 200;
+const MIN_GAP_MS = 1500, HOLD_MS = 1500, TICK_MS = 200, PREVIEW_MS = 4000;
 const UNFILLED = 'SIGNAL_UNBEFUELLT';
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
@@ -54,6 +54,7 @@ function levelOf(s, shiftOn) {
 function start(ctx, src) {
     const { settings, log } = ctx;
     let proxy = null, slot = null, own = null, ours = null, busy = false, last = -Infinity, lowSince = 0, level = 'calm', wasOn = false, started = false;
+    let prevN = null, prevUntil = 0, restore = false;     // a colour tried from the settings (preview)
 
     function write(n, why) {
         if (busy || !proxy || n === slot || Date.now() - last < MIN_GAP_MS) return;
@@ -85,6 +86,14 @@ function start(ctx, src) {
 
     const tick = () => {
         try {
+            // a colour tried from the settings: shown PREVIEW_MS, then the driver's own colour back
+            if (prevN !== null) {
+                if (Date.now() < prevUntil) { write(prevN, 'preview'); return; }
+                prevN = null; restore = true;
+            }
+            if (restore && settings.get('ambientBoost') !== true) {
+                if (own === null || slot === own) restore = false; else { write(own, 'own'); return; }
+            } else restore = false;
             const on = settings.get('ambientBoost') === true;
             if (!on) {
                 if (wasOn && own !== null && ours !== null) write(own, 'own');      // switched off: the driver's colour back
@@ -105,7 +114,15 @@ function start(ctx, src) {
     };
     const timer = setInterval(tick, TICK_MS);
     if (timer.unref) timer.unref();
-    return { stop: () => clearInterval(timer), state: () => ({ slot, own, level }) };
+    /** Show colour n in the cabin for a few seconds (the settings' colour swatches), the driver's own back after. */
+    function preview(n) {
+        n = Number(n);
+        if (!(n >= 1 && n <= SLOTS)) return;
+        begin();
+        prevN = n; prevUntil = Date.now() + PREVIEW_MS;
+        last = -Infinity;      // at once, not after the 1.5 s gap
+    }
+    return { stop: () => clearInterval(timer), state: () => ({ slot, own, level, preview: prevN, ready: !!proxy }), preview };
 }
 
 module.exports = { start, request, slotOf, levelOf };
