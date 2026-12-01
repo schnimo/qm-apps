@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -134,8 +134,8 @@
           "Fuel & ignition"
         ],
         [
-          "chassis",
-          "Chassis"
+          "logger",
+          "Datalogger"
         ]
       ]
     },
@@ -1017,6 +1017,42 @@
         ]
       ],
       "group": "Exhaust & Tune"
+    },
+    {
+      "key": "logAuto",
+      "label": "Auto-record pulls",
+      "type": "bool",
+      "default": false,
+      "group": "Datalogger"
+    },
+    {
+      "key": "logAutoRpm",
+      "label": "Auto-record above (at full throttle)",
+      "type": "choice",
+      "default": "4000",
+      "options": [
+        [
+          "3000",
+          "3,000 rpm"
+        ],
+        [
+          "3500",
+          "3,500 rpm"
+        ],
+        [
+          "4000",
+          "4,000 rpm"
+        ],
+        [
+          "4500",
+          "4,500 rpm"
+        ],
+        [
+          "5000",
+          "5,000 rpm"
+        ]
+      ],
+      "group": "Datalogger"
     },
     {
       "key": "clusterWidget",

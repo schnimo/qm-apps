@@ -69,6 +69,15 @@ function spark(cv, G, vals, x, y, w, h, c) {
 /** Tile: label, status dot + word, big value + unit, sparkline under it. */
 function tile(cv, G, x, y, w, h, o) {
     panel(cv, G, x, y, w, h);
+    if (w < 150) {     // narrow (beside the page menu): smaller type, the state as a dot
+        cv.text(o.label, x + 12, y + 26, 13, DIM, { font: 'bold', spacing: 0.2 });
+        if (o.state) cv.circle(x + w - 14, y + 21, 5, o.stateColour);
+        const vw = cv.text(o.value, x + 12, y + 72, 40, o.colour || CREAM, { font: 'num' });
+        if (o.unit && vw + 30 < w) cv.text(o.unit, x + 16 + vw, y + 72, 15, DIM, { font: 'bold' });
+        else if (o.unit) cv.text(o.unit, x + 12, y + 92, 14, DIM, { font: 'bold' });
+        if (h > 130) spark(cv, G, o.hist, x + 12, y + h - 34, w - 24, 20, GOLD);
+        return;
+    }
     label(cv, o.label, x + 20, y + 32);
     if (o.state) {
         const sw = cv.textWidth(o.state, 16, { font: 'bold' });
@@ -239,7 +248,8 @@ function drawRails(cv, t, d, o) {
     if (o.full === false || !pl || !pl.full || !(pl.scale > 0)) return;
     const ext = Math.max(0, Math.min(200, cv.extra || 0));
     const W = Math.floor(pl.w / pl.scale), mL = Math.floor(pl.ox / pl.scale), mR = W - mL - 1600;
-    if (mL < 180 && mR < 180) return;
+    const minR = o.side ? 100 : 180;     // beside the page menu: the room on the right is narrower
+    if (mL < 180 && mR < minR) return;
     cv.xf(pl.scale, 0, pl.oy);
     const top = G.TOP, bot = G.BOTTOM + ext, h = bot - top;
     const bg = (x, w) => {
@@ -263,7 +273,7 @@ function drawRails(cv, t, d, o) {
             { label: 'GEAR', value: gr ? String(gr.num || gr.letter) : '-', unit: '', colour: GOLD, hist: [] },
         ]);
     }
-    if (mR >= 180) {
+    if (mR >= minR) {
         const x = W - mR;
         bg(x, mR);
         const gb = G.isNum(d.gearbox) ? d.gearbox : d.egs, temp = (name, v, warn) => ({
@@ -271,7 +281,11 @@ function drawRails(cv, t, d, o) {
             state: !G.isNum(v) ? 'NO DATA' : v >= warn ? 'HOT' : v < 50 ? 'COLD' : 'OK', stateColour: !G.isNum(v) ? DIM : v >= warn ? RED : v < 50 ? '#5aa9ff' : GREEN,
             hist: sample('rail.' + name, v),
         });
-        stack(x + 20, mR - 40, [temp('OIL', d.oil, 120), temp('COOLANT', d.coolant, 110), temp('GEARBOX', gb, 115)]);
+        const items = [temp('OIL', d.oil, 120), temp('COOLANT', d.coolant, 110), temp('GEARBOX', gb, 115)];
+        if (o.side) {     // beside the page menu: boost too, the room's narrow and tall
+            items.unshift({ label: 'BOOST', value: G.isNum(b) ? G.fmt(b, o.pDec) : '--', unit: o.pU, colour: G.isNum(b) && b >= max * 0.85 ? RED : GOLD, hist: sample('rail.boost', b) });
+            stack(x + 10, mR - 20, items);
+        } else stack(x + 20, mR - 40, items);
     }
     cv.xf();
 }

@@ -26,6 +26,7 @@ const QMCluster = require('./qm_cluster');
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMSide = require('./qm_side');
+const QMLog = require('./qm_logger');
 const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
@@ -49,7 +50,7 @@ const W = 1600, H = 520;
  * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
  */
 const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
-const PAGES = ['qm', 'exhaust', 'engine', 'thermal', 'fuel', 'chassis'];
+const PAGES = ['qm', 'exhaust', 'engine', 'thermal', 'fuel', 'logger'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
@@ -79,7 +80,9 @@ const BOOST_MAX = { '2.55': [2.55, 37, 255], '2.0': [2, 30, 200], '2.5': [2.5, 3
  * kPa reads in whole numbers like psi (1 bar = 100 kPa = 14.5038 psi).
  */
 const PRESS = { bar: [1, 'bar', 2, 1, 1], psi: [14.5038, 'psi', 1, 0, 0], kpa: [100, 'kPa', 0, 0, 0] };
-const MOVE = { gearbox: 1, egs: 1, boostFes: 0.03, boostDme: 0.03 };
+// (the EGS reading is a real gearbox unit value, with its own plausible range in config.dme: not held back until it moves,
+// which a gearbox idling in P can take a long time to do)
+const MOVE = { gearbox: 1, boostFes: 0.03, boostDme: 0.03 };
 /** Remembered per car: which groups sent real data (the "Auto" setting shows only those). */
 const GROUP = { gearbox: 'gearbox', boostFes: 'boost', boostDme: 'boost', tFL: 'tyreTemp', tFR: 'tyreTemp', tRL: 'tyreTemp', tRR: 'tyreTemp',
     pFL: 'tyres', pFR: 'tyres', pRL: 'tyres', pRR: 'tyres', iat: 'iat', hpfp: 'hpfp', lpfp: 'lpfp', timing: 'timing', egs: 'egs',
@@ -504,6 +507,7 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
+        let logger = null, loggerSeen = 0;     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
         let fuelSeen = 0, qmSeen = 0, engineSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
         let baro = 101.3, baroT = 0;                                       // outside air pressure, kPa
@@ -709,13 +713,19 @@ mgu.run({
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
             // the Dash page: boost (when from the engine unit), intake air, lambda and throttle
             const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
-            const fast = onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            const logging = logger && (logger.rec || now - loggerSeen < 1500);
+            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp'].filter((k) => logger.channels().indexOf(k) >= 0
+                && (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
+            const fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
             pollFuel.n = (pollFuel.n || 0) + 1;
             const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 4 === 0));
+            // the gearbox oil from the EGS, every 4th fast round too (~2 s) while the car's own field has none: the fast
+            // rounds (Dash, Datalogger) used to leave it out altogether, so it never showed there
+            const egsNow = fast && want('egs') && fast.indexOf('egs') < 0 && pollFuel.n % 4 === 0 && !(G.isNum(live.gearbox) && trusted('gearbox'));
             try {
                 if (link.available) {
-                    const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : []);
+                    const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : [], egsNow ? ['egs'] : []);
                     for (const k of keys) {
                         if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
                         fuelTry[k] = Date.now();
@@ -782,8 +792,8 @@ mgu.run({
         const GO = '#2fd27a';
 
         /** G20-style frame: tab bar with the page names along the top. */
-        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []);
-        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['CHASSIS', 'chassis']]
+        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Datalogger'].concat(mixOn() ? ['Fuel mix'] : []);
+        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['LOGGER', 'logger']]
             .concat(mixOn() ? [['MIX', 'mix']] : []).concat([['SETTINGS', 'settings']]).map((a) => ({ name: a[0], icon: a[1] }));
         /*
          * The design's page rail on the left (qm_side.js), in the room iDrive 8 leaves left of the centred page;
@@ -909,6 +919,17 @@ mgu.run({
             oem: flapPress('OEM'), open: flapPress('OPEN'), close: flapPress('CLOSED'), drive: flapPress('DRIVE'),
             map: (n) => tuneAct(() => tune.setMap(n)), cooling: (on) => tuneAct(() => tune.setCooling(on)),
         };
+        /* ---- Datalogger (qm_logger.js): records in the background, the screen open or not ---- */
+        logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
+        setInterval(() => { try { const d = data(); logger.feed(d, gearText(d), Date.now()); } catch (e) { log.warn('logger: ' + e.message); } }, 50);
+        function drawLoggerPage(cv, t) {
+            loggerSeen = Date.now();
+            if (side) {
+                cv.xf(side.s, side.w * side.s, side.oy);
+                QMLog.drawLogger(cv, t, logger, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
+                cv.xf();
+            } else QMLog.drawLogger(cv, t, logger, G);
+        }
         function drawExhaustPage(cv, t) {
             const v = flap.view(), tgt = QMEx.targetAngle(v);
             flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
@@ -1307,8 +1328,8 @@ mgu.run({
             side = sideRoom(cv);
             // the rail replaces the kit's header row (tabs, Settings), so the page moves up and grows into it
             if (ctx.display && ctx.display.setHeader) ctx.display.setHeader(!side);
-            [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
-            if (page > 1) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
+            [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawLoggerPage, drawMix][page](cv, t, d);
+            if (page > 1 && page !== 5) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);
             header(cv, t);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
