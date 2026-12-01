@@ -17,7 +17,7 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', GREEN = '#3ddc84', BLUE = '#5aa9ff', ORANGE = '#ff7a1a';
 const SEV = { ok: [GREEN, 'OK'], watch: [ORANGE, 'WATCH'], check: [RED, 'CHECK'], info: [BLUE, 'INFO'] };
 const isNum = (x) => typeof x === 'number' && isFinite(x);
-const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10 };
+const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10, oil: 11, cool: 12, lt: 13, la: 14 };
 
 function analyse(S) {
     const F = [], at = (i) => S.filter((s) => isNum(s[i]));
@@ -26,8 +26,10 @@ function analyse(S) {
     const rpm0 = S[0][I.rpm], rpm1 = Math.max.apply(null, S.map((s) => s[I.rpm]));
     const stats = { rpm0, rpm1, secs: (S[S.length - 1][I.t] - S[0][I.t]) / 1000, peak };
 
-    // the pull itself
+    // the pull itself: long enough, and the engine warm
     if (rpm1 - rpm0 < 2500) F.push({ sev: 'info', title: 'Short pull', detail: 'For a full check: 3rd gear, full throttle from about 2,500 rpm to near the redline.' });
+    const oil = at(I.oil);
+    if (oil.length && oil[0][I.oil] < 75) F.push({ sev: 'watch', title: 'Oil wasn\'t warm', detail: 'Oil at {t0} at the start: the engine runs safe-mode fuelling and timing until it\'s warm, and full throttle on cold oil wears it. Pull again with the oil over 80 °C.', t0: oil[0][I.oil] });
 
     // lambda at full load (boost at 60 % of its peak or more)
     const hi = S.filter((s) => isNum(s[I.lam]) && (peak && peak > 0.5 && isNum(s[I.boost]) ? s[I.boost] >= peak * 0.6 : true));
@@ -61,12 +63,25 @@ function analyse(S) {
         else F.push({ sev: 'info', title: 'No boost target', detail: 'The engine unit sent no boost target, so only the boost itself is checked: it holds to the top.' });
     }
 
+    // engine load against its target: the engine (or the tune) holding torque back
+    const ld = S.filter((s) => isNum(s[I.lt]) && isNum(s[I.la]) && s[I.lt] > 40);
+    if (ld.length >= 4) {
+        const short = ld.reduce((a, s) => a + (s[I.la] - s[I.lt]) / s[I.lt], 0) / ld.length;
+        stats.loadErr = short;
+        if (short < -0.12) F.push({ sev: 'check', title: 'Torque held back · load ' + Math.round(-short * 100) + ' % under target', detail: 'The engine isn\'t making the load it asks for: a torque limit in the tune, or the engine protecting itself (heat, knock, boost). Check the other findings for why.' });
+        else if (short < -0.06) F.push({ sev: 'watch', title: 'Load a little under target', detail: 'About ' + Math.round(-short * 100) + ' % short of what the engine asks for.' });
+        else F.push({ sev: 'ok', title: 'Load on target', detail: 'The engine makes the load (torque) it asks for.' });
+    }
+
     // ignition timing: a sudden drop is the engine pulling timing (knock)
     const tim = at(I.tim);
     if (tim.length >= 3) {
         let drop = { d: 0, r: 0 };
         for (let i = 1; i < tim.length; i++) { const d = tim[i - 1][I.tim] - tim[i][I.tim]; if (d > drop.d) drop = { d, r: tim[i][I.rpm] }; }
         stats.timMin = Math.min.apply(null, tim.map((s) => s[I.tim]));
+        const topT = tim.filter((s) => s[I.rpm] >= rpm0 + (rpm1 - rpm0) * 0.7), avgTop = topT.length ? topT.reduce((a, s) => a + s[I.tim], 0) / topT.length : null;
+        stats.timTop = avgTop;
+        if (avgTop != null && avgTop < 2) F.push({ sev: 'watch', title: 'Low timing at the top · ' + avgTop.toFixed(1) + '°', detail: 'Little ignition advance near the redline: the engine is protecting itself (fuel quality or heat), so power is down. Higher octane or a cooler engine helps.' });
         if (drop.d > 4) F.push({ sev: 'check', title: 'Timing pulled ' + drop.d.toFixed(1) + '° at ' + rpmFmt(drop.r) + ' rpm', detail: 'The engine is backing off timing (knock). Try higher octane, a cooler engine and intake, or a milder map.' });
         else if (drop.d > 2.5) F.push({ sev: 'watch', title: 'Small timing drop ' + drop.d.toFixed(1) + '° at ' + rpmFmt(drop.r) + ' rpm', detail: 'A little knock correction. Normal now and then; worth watching if it repeats.' });
         else F.push({ sev: 'ok', title: 'No knock seen', detail: 'Ignition timing held steady through the pull.' });
@@ -117,13 +132,16 @@ function wrap(cv, s, size, w, opt) {
     if (cur) lines.push(cur);
     return lines;
 }
+const fitTxt = (cv, s2, size, w, opt) => { if (cv.textWidth(s2, size, opt) <= w) return s2; while (s2.length > 3 && cv.textWidth(s2 + '…', size, opt) > w) s2 = s2.slice(0, -1); return s2 + '…'; };
 const VERDICT = { ok: ['LOOKS HEALTHY', GREEN], watch: ['KEEP AN EYE ON IT', ORANGE], check: ['STOP AND CHECK', RED] };
 
 let cache = { id: null, res: null };
 function drawTune(cv, t, G, ui, lay) {
     lay = lay || {};
-    const W = lay.W || 1600, top = G.TOP + 18, bot = (lay.bottom || G.BOTTOM) - 8;
-    const pull = ui.pull;
+    const W = lay.W || 1600, top = G.TOP + 18, bot = (lay.bottom || G.BOTTOM) - 8, offX = lay.offX || 0;
+    const list = ui.pulls || (ui.pull ? [ui.pull] : []), st0 = ui.state || {};
+    st0.sel = Math.max(0, Math.min(list.length - 1, st0.sel || 0));
+    const pull = list[st0.sel] || null;
     const lx = 24, lw = 700, rx = lx + lw + 24, rw = W - 24 - rx;
     panel(cv, lx, top, lw, bot - top);
     panel(cv, rx, top, rw, bot - top);
@@ -147,19 +165,33 @@ function drawTune(cv, t, G, ui, lay) {
     }
     if (cache.id !== pull.report.id) cache = { id: pull.report.id, res: analyse(pull.samples) };
     const res = cache.res, st = res.stats, P = ui.P || ((b) => b), pU = ui.pU || 'bar';
-    const fill = (s2, f) => s2.replace('{u}', isNum(f.u) ? P(f.u).toFixed(1) + ' ' + pU : '').replace('{t}', isNum(f.t) ? Math.round(ui.tU === '°F' ? f.t * 1.8 : f.t) + ' ' + (ui.tU || '°C') : '');
+    const fill = (s2, f) => s2.replace('{u}', isNum(f.u) ? P(f.u).toFixed(1) + ' ' + pU : '').replace('{t}', isNum(f.t) ? Math.round(ui.tU === '°F' ? f.t * 1.8 : f.t) + ' ' + (ui.tU || '°C') : '')
+        .replace('{t0}', isNum(f.t0) ? Math.round(ui.tU === '°F' ? f.t0 * 1.8 + 32 : f.t0) + ' ' + (ui.tU || '°C') : '');
 
     if (!ui.active) {
         // verdict and findings
-        const v = VERDICT[res.verdict];
+        const v = VERDICT[res.verdict], nC = res.findings.filter((f) => f.sev === 'check').length, nW = res.findings.filter((f) => f.sev === 'watch').length;
         cv.text(v[0], lx + 26, top + 46, 30, v[1], { font: 'bold', spacing: 0.15 });
         const r = pull.report, d = new Date(r.at);
-        cv.text('Gear ' + r.gear + ' · ' + Math.round(st.rpm0 / 10) * 10 + '–' + Math.round(st.rpm1 / 10) * 10 + ' rpm · ' + st.secs.toFixed(1) + ' s · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2), lx + lw - 26, top + 44, 15, DIM, { align: 'right' });
-        let y = top + 74;
-        res.findings.forEach((f) => {
-            const c = SEV[f.sev], lines = wrap(cv, fill(f.detail, f), 15, lw - 160, {});
-            const h = 34 + lines.length * 19;
-            if (y + h > bot - 10) return;
+        // the last pulls: LATEST, 2 .. 5 (tap one to see it)
+        list.forEach((pp, i) => {
+            const bw = i ? 40 : 84, bx = lx + lw - 26 - (list.length - 1) * 48 - 92 + (i ? 92 + (i - 1) * 48 : 0), on = i === st0.sel, by = top + 20;
+            cv.quad([[bx + 6, by], [bx + bw + 6, by], [bx + bw, by + 30], [bx, by + 30]], on ? GOLD : '#1e2126');
+            cv.text(i ? String(i + 1) : 'LATEST', bx + bw / 2 + 3, by + 21, 14, on ? '#111111' : CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
+            if (typeof cv.target === 'function') cv.target(bx + offX, by, bw + 6, 30, () => { st0.sel = i; }, 'tune.h' + i, 6);
+        });
+        cv.text('GEAR ' + r.gear + ' · ' + Math.round(st.rpm0 / 10) * 10 + '–' + Math.round(st.rpm1 / 10) * 10 + ' RPM · ' + st.secs.toFixed(1) + ' S · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2), lx + 26, top + 72, 14, DIM, { font: 'bold', spacing: 0.2 });
+        let y = top + 86;
+        let hidden = 0;
+        res.findings.forEach((f, k) => {
+            const c = SEV[f.sev], left = res.findings.length - k;
+            // two lines of detail while there's room for the rest, else one
+            let lines = wrap(cv, fill(f.detail, f), 15, lw - 160, {});
+            if (lines.length > 1 && (bot - 10 - y) < left * 50 + 20) lines = [fitTxt(cv, lines.join(' '), 15, lw - 160, {})];
+            lines = lines.slice(0, 2);
+            if (f.sev === 'ok' || f.sev === 'info') lines = [];      // the good news: the title says it
+            const h = lines.length ? 34 + lines.length * 19 : 40;
+            if (y + h > bot - 10) { hidden++; return; }
             cv.fillRect(lx + 20, y, lw - 40, h - 6, '#1a1d21');
             cv.fillRect(lx + 20, y, 4, h - 6, c[0]);
             cv.roundRect(lx + 36, y + 9, 70, 22, 5, c[0]);
@@ -168,6 +200,7 @@ function drawTune(cv, t, G, ui, lay) {
             lines.forEach((ln, i) => cv.text(ln, lx + 120, y + 47 + i * 19, 15, '#cfcbc2'));
             y += h;
         });
+        if (hidden) cv.text('+' + hidden + ' MORE', lx + lw - 26, top + 72, 14, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
     }
 
     // the chart over rpm: boost (gold) vs target (white), lambda (blue), timing (green)

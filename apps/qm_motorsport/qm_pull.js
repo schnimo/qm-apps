@@ -69,8 +69,10 @@ class PullCoach {
         if (rpm < p.max - 400 || (gear != null && gear !== p.gear)) return this._end(now, 'shift');
         if (rpm > p.max) p.max = rpm;
         const n = (v) => (isNum(v) ? v : null);
-        // [t, rpm, boost, lambda, iat, timing, boost target, HPFP, LPFP, throttle, speed] (the Tune Analyser reads them all)
-        p.samples.push([now, rpm, n(d.boost), n(d.lambda), n(d.iat), n(d.timing), n(d.boostTarget), n(d.hpfp), n(d.lpfp), n(thr), n(d.speed)]);
+        // [t, rpm, boost, lambda, iat, timing, boost target, HPFP, LPFP, throttle, speed, oil, coolant, load target,
+        //  load actual] (the Tune Analyser reads them all)
+        p.samples.push([now, rpm, n(d.boost), n(d.lambda), n(d.iat), n(d.timing), n(d.boostTarget), n(d.hpfp), n(d.lpfp), n(thr), n(d.speed),
+            n(d.oil), n(d.coolant), n(d.loadTarget), n(d.loadActual)]);
         if (p.samples.length > 1200) this._end(now, 'long');     // a minute at 20 a second: not a pull any more
     }
 
@@ -88,7 +90,8 @@ class PullCoach {
         return { delta: now != null && then != null ? now - then : null, boost: best.p[r[1]] ? best.p[r[1]][1] : null, gear: c.gear };
     }
     report() { return this.last; }
-    lastPull() { return this.data.lastPull || null; }
+    lastPull() { return this.pulls()[0] || null; }
+    pulls() { return this.data.pulls || (this.data.lastPull ? [this.data.lastPull] : []); }
     history() { return this.data.reports; }
 
     _end(now, why) {
@@ -137,7 +140,9 @@ class PullCoach {
             peak, lamMin, lamMax, iatRise, fade, knock, delta, best: isBest, first: !best, notes,
         };
         this.data.reports.unshift(this.last);
-        this.data.lastPull = { report: this.last, samples: S };      // the whole pull, for the Tune Analyser
+        // the whole pull, for the Tune Analyser: the last five
+        this.data.pulls = [{ report: this.last, samples: S }].concat(this.data.pulls || []).slice(0, 5);
+        delete this.data.lastPull;
         this.data.reports = this.data.reports.slice(0, KEEP);
         this._save();
         this.log.info('pull: ' + grade + ' ' + score + ' gear ' + c.gear + ' ' + this.last.rpm0 + '-' + this.last.rpm1 + ' rpm ' + secs.toFixed(2) + ' s' + (delta != null ? ' ' + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' s' : '') + (isBest ? ' BEST' : '') + ' (' + why + ')');
