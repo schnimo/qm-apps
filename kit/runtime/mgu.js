@@ -826,13 +826,21 @@ async function runInner(impl) {
          * Run fn while screen `stateName` is visible: once per screen refresh (up to 60 fps)
          * when the GPU renderer shows it, else about `fps` times a second.
          */
-        loop(stateName, fps, fn) {
+        loop(stateName, fps, fn, opts) {
             canDraw();
-            let timer = null, on = false, running = false, frames = 0, spent = 0;
+            let timer = null, on = false, running = false, frames = 0, spent = 0, lastT = 0;
+            // opts.gpuFps: at most this many frames a second on the GPU renderer (it ticks at the screen's 60):
+            // half the drawing work for a dash that looks just as smooth at 30
+            const gpuGap = opts && opts.gpuFps ? 1000 / opts.gpuFps : 0;
             const gpuOn = () => display.active(stateName);
             const tick = async () => {
                 timer = null;
                 if (!on || running) return;
+                if (gpuGap && gpuOn()) {
+                    const wait = lastT + gpuGap - Date.now();
+                    if (wait > 1) { timer = setTimeout(tick, wait); return; }
+                }
+                lastT = Date.now();
                 running = true;
                 const t0 = Date.now();
                 try { await fn(); } catch (e) { log.error('loop ' + stateName, e); }

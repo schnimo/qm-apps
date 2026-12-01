@@ -103,13 +103,18 @@ function badge(cv, G, x, y, glow) {
     if (glow) {     // gold glow round the shield, swelling as the sweep passes
         const t = (Date.now() % SWEEP_MS) / PASS_MS, g = t <= 1 ? Math.sin(t * Math.PI) : 0;
         const R = badgeRows(em), x0 = x - em.w / 2;
-        for (let i = 3; i >= 1; i--) {
-            const grow = i * 3, col = [245, 184, 20, Math.round((8 + 22 * g) / i)];
-            for (let yy = -grow; yy < em.h + grow; yy++) {
-                const row = R[Math.max(0, Math.min(em.h - 1, yy))];
-                if (row) cv.fillRect(x0 + row[0] - grow, y + yy, row[1] - row[0] + 2 * grow, 1, col);
+        const halo = (c, ox, oy, gg) => {
+            for (let i = 3; i >= 1; i--) {
+                const grow = i * 3, col = [245, 184, 20, Math.round((8 + 22 * gg) / i)];
+                for (let yy = -grow; yy < em.h + grow; yy++) {
+                    const row = R[Math.max(0, Math.min(em.h - 1, yy))];
+                    if (row) c.fillRect(ox + row[0] - grow, oy + yy, row[1] - row[0] + 2 * grow, 1, col);
+                }
             }
-        }
+        };
+        // resting (most of the time): the glow from a layer drawn once; swelling during the sweep: drawn live
+        if (g > 0.01) halo(cv, x0, y, g);
+        else cv.blit(G.layer('qm.side.halo', em.w + 18, em.h + 18, (c) => halo(c, 9, 9, 0)), x0 - 9, y - 9);
     }
     cv.blit(L, x - em.w / 2, y);
     if (glow) sweep(cv, em, x - em.w / 2, y, Date.now());
