@@ -227,6 +227,53 @@ function drawQm(cv, t, d, o) {
     if (full) cv.xf();
 }
 
+/**
+ * Side rails for the pages kept from M Vitals (Engine, Thermals, Fuel, Chassis): those are laid out for the
+ * centred 1600-wide page, so on iDrive 8's wider screen the room left and right of it gets QM panels with live
+ * values instead of staying empty. o = drawQm's options. Draws nothing without the kit's placement.
+ */
+function drawRails(cv, t, d, o) {
+    const G = o.G, pl = cv.place;
+    if (o.full === false || !pl || !pl.full || !(pl.scale > 0)) return;
+    const ext = Math.max(0, Math.min(200, cv.extra || 0));
+    const W = Math.floor(pl.w / pl.scale), mL = Math.floor(pl.ox / pl.scale), mR = W - mL - 1600;
+    if (mL < 180 && mR < 180) return;
+    cv.xf(pl.scale, 0, pl.oy);
+    const top = G.TOP, bot = G.BOTTOM + ext, h = bot - top;
+    const bg = (x, w) => {
+        const L = G.layer('qm.rail.' + w + 'x' + h, w, h, (c) => {
+            c.fillRect(0, 0, w, h, '#0b0c0e');
+            for (let i = -h; i < w; i += 8) { c.line(i, h, i + h, 0, 2.5, [255, 255, 255, 8]); c.line(i + 4, 0, i + 4 + h, h, 2.5, [0, 0, 0, 70]); }
+        });
+        cv.blit(L, x, top);
+    };
+    const stack = (x, w, items) => {
+        const gap = 14, n = items.length, th = (h - 16 - gap * (n - 1)) / n;
+        items.forEach((it, i) => tile(cv, G, x, top + 8 + i * (th + gap), w, th, it));
+    };
+    const b = o.P(d.boost), max = o.boostMax;
+    if (mL >= 180) {
+        bg(0, mL);
+        const gr = o.gearText(d);
+        stack(20, mL - 40, [
+            { label: 'BOOST', value: G.isNum(b) ? G.fmt(b, o.pDec) : '--', unit: o.pU, colour: G.isNum(b) && b >= max * 0.85 ? RED : GOLD, hist: sample('rail.boost', b) },
+            { label: 'RPM', value: G.isNum(d.rpm) ? G.fmt(Math.round(d.rpm / 10) * 10, 0) : '--', unit: '', colour: G.isNum(d.rpm) && d.rpm >= o.red ? RED : CREAM, hist: sample('rail.rpm', d.rpm) },
+            { label: 'GEAR', value: gr ? String(gr.num || gr.letter) : '-', unit: '', colour: GOLD, hist: [] },
+        ]);
+    }
+    if (mR >= 180) {
+        const x = W - mR;
+        bg(x, mR);
+        const gb = G.isNum(d.gearbox) ? d.gearbox : d.egs, temp = (name, v, warn) => ({
+            label: name, value: G.isNum(v) ? G.fmt(o.T(v), 0) : '--', unit: o.tU, colour: G.isNum(v) && v >= warn ? RED : CREAM,
+            state: !G.isNum(v) ? 'NO DATA' : v >= warn ? 'HOT' : v < 50 ? 'COLD' : 'OK', stateColour: !G.isNum(v) ? DIM : v >= warn ? RED : v < 50 ? '#5aa9ff' : GREEN,
+            hist: sample('rail.' + name, v),
+        });
+        stack(x + 20, mR - 40, [temp('OIL', d.oil, 120), temp('COOLANT', d.coolant, 110), temp('GEARBOX', gb, 115)]);
+    }
+    cv.xf();
+}
+
 /** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */
 const EMBLEM_ID = 0x514d01;
 let emblemSet = '';
@@ -254,4 +301,4 @@ function drawBrand(cv, t, right, G) {
     }
 }
 
-module.exports = { registerTheme, drawQm, drawBrand, QM_GOLD };
+module.exports = { registerTheme, drawQm, drawRails, drawBrand, QM_GOLD };

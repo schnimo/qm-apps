@@ -860,6 +860,18 @@ mgu.run({
             });
         }
 
+        function qmOpts() {
+            const pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
+            return {
+                G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
+                red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
+                gearText, full: settings.get('dashFull') !== false,
+            };
+        }
+        function drawRailsPage(cv, t, d) {
+            try { QM.drawRails(cv, t, d, qmOpts()); } catch (e) { log.warn('rails: ' + (e && e.message || e)); }
+        }
+
         function drawEngine(cv, t, d) {
             engineSeen = Date.now();
             if (boostFromDme() || boost2Wanted()) kickFuel();
@@ -1217,6 +1229,7 @@ mgu.run({
             const cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= pageCount()) page = 0;
             [drawQmPage, drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
+            if (page > 0) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
             header(cv, t);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
