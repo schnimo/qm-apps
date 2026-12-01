@@ -1367,7 +1367,7 @@ mgu.run({
                 const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
                 const gr = gearText(d);
                 return {
-                    rpm: d.rpm, speed: V(d.speed), vUnit: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h', boost: P(d.boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
+                    rpm: d.rpm, speed: V(d.speed), vUnit: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h', boost: P(d.boost), peak: P((usingDemo() ? demoPeak : peak).boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(),
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(),
                 };

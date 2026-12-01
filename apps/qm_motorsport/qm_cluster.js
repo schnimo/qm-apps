@@ -116,6 +116,7 @@ function drawWidget(cv, s, fx) {
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), 8);
     else cv.text('QUEENSLAND MOTORSPORT', W / 2, 42, 24, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
+    topRow(cv, s, W, bd ? bd.w : 300);
 
     // boost: number left, LED bar right
     const b = s.boost, max = s.boostMax || 37;
@@ -143,6 +144,31 @@ function drawWidget(cv, s, fx) {
         cv.text(s.tUnit, x + w2 + 6, 418, 18, '#8c9097');
     });
     if (s.demo) cv.text('DEMO', W - 30, 362, 15, ORANGE, { align: 'right', font: 'bold' });
+}
+/**
+ * Beside the badge: shift lights in two halves that close in on it as the revs climb (from 55 % of the redline,
+ * cream -> gold -> orange -> red, all red and flashing at the redline), the rpm over the left half and the boost
+ * peak (held, as on the Dash) over the right.
+ */
+function topRow(cv, s, W, bw) {
+    const red = s.red || 7000, rpm = s.rpm, from = red * 0.55, N = 9, gap = 6;
+    const x0 = 30, x1 = Math.round((W - bw) / 2) - 18, sw = (x1 - x0 - gap * (N - 1)) / N, y = 66, h = 22;
+    const lit = isNum(rpm) ? Math.round(clamp((rpm - from) / (red - from), 0, 1) * N) : 0;
+    const flash = isNum(rpm) && rpm >= red, blink = flash && Math.floor(Date.now() / 120) % 2 === 0;
+    for (let i = 0; i < N; i++) {
+        const f = (i + 1) / N, c = flash ? RED : f > 0.85 ? RED : f > 0.6 ? ORANGE : f > 0.3 ? GOLD : CREAM;
+        const on = flash ? blink : i < lit;
+        // left half fills towards the badge, the right half mirrors it
+        [x0 + i * (sw + gap), W - x0 - sw - i * (sw + gap)].forEach((x) => {
+            if (on) seg(cv, x - 2, y - 2, sw + 4, h + 4, [245, 184, 20, 45]);
+            seg(cv, x, y, sw, h, on ? c : '#22252a');
+        });
+    }
+    cv.text('RPM', x0, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--', x1, 50, 30, flash ? '#ff5a4e' : CREAM, { align: 'right', font: 'num' });
+    const pk = s.peak;
+    cv.text('PEAK', W - x1, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    cv.text(isNum(pk) ? pk.toFixed(1) : '--', W - x0, 50, 30, GOLD, { align: 'right', font: 'num' });
 }
 /** The widget's glow (shown more as boost climbs, by opacity) and the blow-off flash: drawn once. */
 function drawGlow(cv) {
@@ -415,7 +441,7 @@ function start(ctx, src) {
         if (w.widget) {
             const o = out.widget;
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-            const key = [fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
+            const key = [fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
             const bands = [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
             push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, bands, WIDGET);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
