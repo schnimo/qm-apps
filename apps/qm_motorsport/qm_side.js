@@ -142,11 +142,8 @@ function drawSide(cv, G, o) {
     cv.fillRect(0, top, w, bot - top, BG);
     cv.fillRect(w - 1, top, 1, bot - top, [255, 255, 255, 18]);
     const bh = badge(cv, G, cx, top + 10, o.glow !== false);
-    // the badge is tapped too (the Christmas easter egg: 5 taps); under the controller a soft gold frame round it
-    if (o.logoTap && typeof cv.target === 'function') {
-        if (o.logoFocus) cv.strokeRoundRect(cx - w / 2 + 8, top + 4, w - 16, bh + 12, 12, 2, [245, 184, 20, 200]);
-        cv.target(cx - w / 2 + 8 + (o.offX || 0), top + 4, w - 16, bh + 12, o.logoTap, 'side.logo', 12, 0, 'self');
-    }
+    // the badge is tapped too (the Christmas easter egg: 5 taps), by touch only: the controller passes it by
+    if (o.logoTap && typeof cv.target === 'function') cv.target(cx - w / 2 + 8 + (o.offX || 0), top + 4, w - 16, bh + 12, o.logoTap, 'side.logo', 12, 0, 'touch');
     // icons only, evenly spaced under the badge; the open page: its icon gold, a gold bar at the rail's edge and a
     // soft gold tile behind it; the others a quiet grey
     const y0 = top + 10 + bh + 14, ih = Math.min(70, (bot - 6 - y0) / n), ts = Math.min(60, ih - 4);

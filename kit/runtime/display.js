@@ -286,7 +286,8 @@ class Display {
         const tl = this._tabList();
         const tabs = tl.tabs.length > 1 || tl.settings >= 0 ? tl.tabs.map((x, i) => ({ k: 'tab:' + i, tab: i })) : [];
         const scroll = this.pageScroll && this.onScroll ? [{ k: 'scroll', scroll: true }] : [];
-        const tgts = (this.pageTargets || []).map((q) => ({ k: 'tgt:' + q.key, tgt: q }));
+        // (a target marked 'touch' is for the touchscreen only: the controller passes it by)
+        const tgts = (this.pageTargets || []).filter((q) => q.mark !== 'touch').map((q) => ({ k: 'tgt:' + q.key, tgt: q }));
         const top = this.pageScroll && this.pageScroll.y != null ? this.pageScroll.y : -Infinity;
         const over = tgts.filter((p) => p.tgt.y + p.tgt.h <= top);
         return tabs.concat(over, scroll, tgts.filter((p) => over.indexOf(p) < 0), this.buttons().map((b) => ({ k: 'bar:' + b.id, bar: b.id })));
@@ -897,7 +898,7 @@ class Display {
         // the page button (or row) the controller is on, and one just pressed
         const k = pl.scale, onPage = (key) => !this.sheet && key && (this.pageTargets || []).find((q) => 'tgt:' + q.key === key);
         const age = Date.now() - this.pressedT, pt = onPage(this.focusKey), pp = age < PRESS_MS && onPage(this.pressed);
-        if (pp && pp.mark !== 'self') {
+        if (pp && pp.mark !== 'self' && pp.mark !== 'touch') {
             // lit at once and fading; a ring in the selection colour spreading from it and fading (as the Store's)
             const px = pp.x * k + pl.ox, py = pp.y * k + pl.oy, pw = pp.w * k, ph = pp.h * k, pr = (pp.r != null ? pp.r : pp.h / 2) * k;
             const f = age / PRESS_MS, d = (2 + 14 * f) * k;
@@ -919,7 +920,7 @@ class Display {
         if (pt) {
             const S = t.sel || t.accent, fx = pt.x * k + pl.ox, fy = pt.y * k + pl.oy, fw = pt.w * k, fh = pt.h * k, fr = (pt.r != null ? pt.r : pt.h / 2) * k;
             // (QM: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
-            if (pt.mark === 'self') {
+            if (pt.mark === 'self' || pt.mark === 'touch') {
                 // the page draws the mark itself (QM's page menu lights the icon): nothing here
             } else if (pt.mark === 'glow') {
                 // an icon: a smooth halo of the theme's colour (many faint steps: no bands) round a thin bright ring
