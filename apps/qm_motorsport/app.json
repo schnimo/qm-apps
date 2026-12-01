@@ -1,8 +1,8 @@
 {
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
-  "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.11.1",
+  "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; and a custom cluster widget, HUD and boost-reactive ambient lighting.",
+  "version": "0.11.2",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1961,5 +1961,6 @@
         }
       ]
     }
-  }
+  },
+  "author": "Queensland Motorsport"
 }
