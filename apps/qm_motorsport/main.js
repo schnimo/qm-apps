@@ -934,21 +934,7 @@ mgu.run({
         const exActs = {
             oem: flapPress('OEM'), open: flapPress('OPEN'), close: flapPress('CLOSED'), drive: flapPress('DRIVE'),
             map: (n) => tuneAct(() => tune.setMap(n)), cooling: (on) => tuneAct(() => tune.setCooling(on)),
-            pops: (on) => () => popsSet(on),
         };
-        /* Pops on demand: MHD's burble map and back (the maps from Settings), the flap opened with it */
-        const popsMaps = () => ({ pop: +settings.get('popsMap') || 2, quiet: +settings.get('quietMap') || 1 });
-        let popsFlapWas = null;
-        function popsSet(on) {
-            const mp = popsMaps();
-            if (mp.pop === mp.quiet) { log.warn('pops: the pops map and the quiet map are the same'); return; }
-            tune.setMap(on ? mp.pop : mp.quiet).then(() => {
-                if (tune.map !== (on ? mp.pop : mp.quiet) || settings.get('popsFlap') === false) return;    // not accepted: the flap stays
-                const was = autoFlap.selected() || 'OEM';
-                if (on) { if (popsFlapWas === null) popsFlapWas = was === 'OPEN' ? null : was; if (was !== 'OPEN') flapPress('OPEN')(); }
-                else if (popsFlapWas) { flapPress(popsFlapWas)(); popsFlapWas = null; }
-            }).catch((e) => log.warn('pops: ' + (e && e.message || e)));
-        }
         /* ---- Datalogger (qm_logger.js): records in the background, the screen open or not ---- */
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
         // Pull Report + Ghost (qm_pull.js): full-throttle pulls graded, the best per gear run as a ghost
@@ -1029,7 +1015,7 @@ mgu.run({
             const v = flap.view(), tgt = QMEx.targetAngle(v);
             flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
             v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
-            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on', pops: popsMaps() };
+            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on' };
             if (side) {     // full screen, right of the rail
                 cv.xf(side.s, side.w * side.s, side.oy);
                 QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });

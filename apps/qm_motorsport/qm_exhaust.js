@@ -7,8 +7,7 @@
  *
  *   drawExhaust(cv, t, v, acts, G, L)   L = { W (width), bottom, offX } on the full-screen layout
  *     v = { flap: controller.view() (+ selected, note, angle), tune: tune.view(), armed, tuner }
- *     acts = { oem, open, close, drive, map(n), cooling(on), pops(on) } (functions the taps run)
- *     v.pops = { pop, quiet }: Pops on demand switches MHD to the burble map (and opens the flap), OFF back
+ *     acts = { oem, open, close, drive, map(n), cooling(on) } (functions the taps run)
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84', ORANGE = '#ff7a1a';
 const SK = 0.25;
@@ -69,7 +68,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const note = f.note && f.note.text ? f.note.text : v.armed ? 'Close hands back to the car above the rpm set in Settings' : 'Simulated: nothing is sent until Exhaust flap is armed in Settings';
     cv.text(note, lx + 24, bot - 22, 17, f.note && f.note.warn ? ORANGE : DIM);
 
-    /* ---- right: MHD map, Max Cooling, pops & bangs ---- */
+    /* ---- right: MHD map, Max Cooling ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx;
     const mhd = tn.tuner === 'mhd';
     const mapH = 170;
@@ -83,25 +82,16 @@ function drawExhaust(cv, t, v, acts, G, L) {
         const x = rx + 24 + (n - 1) * (tw + 14), on = mhd && tn.map === n;
         button(cv, x, top + 62, tw, 76, 'MAP ' + n, on, acts.map ? acts.map(n) : null, 'map.' + n, !mhd || tn.busy);
     }
-    const y2 = top + mapH + 16, h2 = bot - y2, cw = (rw - 16) / 2;
+    const y2 = top + mapH + 16, h2 = bot - y2, cw = rw, bw2 = Math.min(240, (cw - 62) / 2);
     panel(cv, rx, y2, cw, h2);
     label(cv, 'MAX COOLING', rx + 24, y2 + 34);
     const cOn = mhd && tn.cooling === true;
     cv.text(mhd ? (cOn ? 'ON' : 'OFF') : '—', rx + 24, y2 + 110, 60, cOn ? GOLD : CREAM, { font: 'bold' });
     cv.text(mhd ? 'On only with the engine running' : 'Needs MHD', rx + 24, y2 + 140, 16, DIM);
     const engineOn = typeof tn.rpm === 'number' && tn.rpm > (tn.minCoolingRpm || 500);
-    button(cv, rx + 24, y2 + h2 - 76, (cw - 62) / 2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
-    button(cv, rx + 24 + (cw - 62) / 2 + 14, y2 + h2 - 76, (cw - 62) / 2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
+    button(cv, rx + 24, y2 + h2 - 76, bw2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
+    button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
 
-    const px = rx + cw + 16, pm = v.pops || { pop: 2, quiet: 1 };
-    panel(cv, px, y2, cw, h2);
-    label(cv, 'POPS & BANGS', px + 24, y2 + 34);
-    const pOn = mhd && tn.map === pm.pop, pKnown = mhd && (tn.map === pm.pop || tn.map === pm.quiet);
-    cv.text(!mhd ? '—' : pOn ? 'ON' : pKnown ? 'OFF' : '—', px + 24, y2 + 110, 60, pOn ? GOLD : CREAM, { font: 'bold' });
-    cv.text(!mhd ? 'Needs MHD' : pm.pop === pm.quiet ? 'Pick two different maps in Settings' : 'Map ' + pm.pop + ' on · map ' + pm.quiet + ' off', px + 24, y2 + 140, 16, mhd && pm.pop === pm.quiet ? ORANGE : DIM);
-    const pg = !mhd || tn.busy || pm.pop === pm.quiet;
-    button(cv, px + 24, y2 + h2 - 76, (cw - 62) / 2, 52, 'ON', pOn, acts.pops ? acts.pops(true) : null, 'pops.on', pg);
-    button(cv, px + 24 + (cw - 62) / 2 + 14, y2 + h2 - 76, (cw - 62) / 2, 52, 'OFF', pKnown && !pOn, acts.pops ? acts.pops(false) : null, 'pops.off', pg);
     if (tn.note) cv.text(String(tn.note).slice(0, 70), rx + 24, top + mapH - 12, 15, tn.noteType === 'warn' ? ORANGE : DIM);
 }
 
