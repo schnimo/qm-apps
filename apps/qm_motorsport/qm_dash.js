@@ -179,8 +179,9 @@ function drawQm(cv, t, d, o) {
     cv.text(gs, cx + 3, cy + 54, 156, [245, 184, 20, 60], { align: 'center', font: 'gear' });
     cv.text(gs, cx, cy + 50, 150, GOLD, { align: 'center', font: 'gear' });
     cv.text('GEAR', cx, cy + 84, 16, DIM, { align: 'center', font: 'bold', spacing: 0.4 });
-    const rw0 = cv.text(rpm == null ? '--' : G.fmt(Math.round(rpm / 10) * 10, 0), cx - 24, bot - 6, 62, CREAM, { align: 'center', font: 'num' });
-    cv.text('RPM', cx - 24 + rw0 / 2 + 12, bot - 6, 18, DIM, { font: 'bold', spacing: 0.3 });
+    // the rpm number inside the dial, in the open part at the bottom (between 0 and the top of the scale)
+    cv.text(rpm == null ? '--' : G.fmt(Math.round(rpm / 10) * 10, 0), cx, cy + R - 30, 46, CREAM, { align: 'center', font: 'num' });
+    cv.text('RPM', cx, cy + R - 8, 14, DIM, { align: 'center', font: 'bold', spacing: 0.4 });
 
     /* ---- right: speed, g-force, temperatures ---- */
     const spW = 260 + Math.round(dx * 0.1);
