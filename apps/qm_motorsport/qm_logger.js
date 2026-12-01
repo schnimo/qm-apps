@@ -164,7 +164,8 @@ class Logger {
                 if (f.name === live) continue;
                 const dst = path.join(out, f.name);
                 try { if (fs.statSync(dst).size === f.size) continue; } catch (e) {}
-                fs.writeFileSync(dst, fs.readFileSync(path.join(this.dir, f.name)));
+                // copied in the background (a big log to a slow stick would otherwise hold the app up)
+                await new Promise((res, rej) => fs.copyFile(path.join(this.dir, f.name), dst, (e) => (e ? rej(e) : res())));
                 n++; this.usb.note = 'Copied ' + n + '…';
             }
             this.usb = { busy: false, note: n ? n + ' log' + (n > 1 ? 's' : '') + ' copied to QM_logs on ' + (st.label || 'the stick') : 'All logs already on the stick' };
