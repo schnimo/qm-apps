@@ -89,16 +89,25 @@ class FaultScanner {
     async link() {
         if (this.diag) return this.diag;
         const d = new Diag(this.signals, this.log);
+        // the transport takes one request at a time and turns one away while busy (APP_REQUEST_TEMPORARILY_NOT_ACCEPTED):
+        // more and longer retries than the default here (a scan is rare and can wait a few seconds)
+        d.busyMs = 1500;
+        const send = d.send.bind(d);
+        d.send = (target, sid, data, opts) => send(target, sid, data, Object.assign({ maxRetries: 10 }, opts || {}));
         QMGuard.guard(d, this.log, FAULT_WRITES);
         await d.init();
         this.diag = d;
         return d;
     }
+    /** the app's other diagnostic reads hold off while this page scans or clears (main.js checks .busy); a moment
+     *  for one already on its way to finish */
+    async quiet() { await new Promise((r) => setTimeout(r, 1200)); }
     async scan() {
         if (this.busy) return;
         this.phase = 'scanning'; this.msg = 'Asking every control unit…'; this.replies = 0;
         try {
             const d = await this.link();
+            await this.quiet();
             const res = await d.functional(0x19, [0x02, 0x0C], { onReply: (e, n) => { this.replies = n; } });
             const ecus = [];
             res.forEach((uds, addr) => {
@@ -120,7 +129,8 @@ class FaultScanner {
             this.phase = 'done';
         } catch (e) {
             this.log.warn('faults: scan: ' + e);
-            this.phase = 'error'; this.msg = 'Scan failed: ' + (e.message || e);
+            this.phase = 'error';
+            this.msg = /TEMPORARILY_NOT_ACCEPTED|BUSY/i.test(String(e.message || e)) ? 'The car\'s diagnostic link is busy (another app using it?): try SCAN again in a moment' : 'Scan failed: ' + (e.message || e);
         }
     }
     async clearUnit(d, addr) {
@@ -145,6 +155,7 @@ class FaultScanner {
         const failed = [];
         try {
             const d = await this.link();
+            await this.quiet();
             let all = new Map();
             try { all = await d.functional(0x14, [0xFF, 0xFF, 0xFF], { idleMs: 5000 }); } catch (e) { this.log.warn('faults: clear all: ' + e); }
             for (const e of this.scan_.ecus.filter((x) => x.dtcs.length)) {

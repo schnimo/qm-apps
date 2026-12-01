@@ -511,7 +511,7 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
-        let logger = null, loggerSeen = 0, ambient = null, pulls = null;
+        let logger = null, loggerSeen = 0, ambient = null, pulls = null, faults = null;
         let showSet = false;     // the QM settings page open (page menu: SETTINGS)
         const setState = { group: 'Display', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
@@ -705,6 +705,8 @@ mgu.run({
          * comes from the engine unit), all of them every 5 s otherwise so the history keeps filling.
          */
         async function pollFuel() {
+            // the Fault codes page scanning or clearing: hold off (the transport takes one request at a time)
+            if (faults && faults.busy) { fuelTimer = setTimeout(pollFuel, 500); return; }
             fuelBusy = true; fuelLast = Date.now();
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
@@ -951,7 +953,7 @@ mgu.run({
             cv.xf();
         }
         /* ---- Fault codes (qm_faults.js): its own guarded link, opened on first use ---- */
-        const faults = new QMFaults.FaultScanner({ signals: ctx.signals, log, dataDir: ctx.dataDir });
+        faults = new QMFaults.FaultScanner({ signals: ctx.signals, log, dataDir: ctx.dataDir });
         const faultState = { page: 0 };
         function drawFaultsPage(cv, t) {
             if (side) {
