@@ -517,7 +517,8 @@ class Strobe extends EventEmitter {
 
     _rest(t0) {
         const t1 = this.now();
-        this.restUntil = t1 + Math.max(REST_MS, t1 - t0);
+        // (QM: the rest and the budget can be set: this.restMax (ms, the most a rest lasts), this.budgetMs)
+        this.restUntil = t1 + Math.min(this.restMax || Infinity, Math.max(REST_MS, t1 - t0));
         this.runs = (this.runs || []).filter((r) => r[1] > t1 - BUDGET_WINDOW_MS).concat([[t0, t1]]);
     }
 
@@ -530,11 +531,12 @@ class Strobe extends EventEmitter {
     /** Why the lights must rest, or null. */
     _resting() {
         if (this.restUntil && this.now() < this.restUntil) return 'the lights rest ' + Math.ceil((this.restUntil - this.now()) / 1000) + ' s more';
-        if (this._flashedLately() >= BUDGET_MS) {
+        const budget = this.budgetMs || BUDGET_MS;
+        if (this._flashedLately() >= budget) {
             // the oldest run leaves the window when enough has gone by
-            let need = this._flashedLately() - BUDGET_MS + 1000, wait = 0;
+            let need = this._flashedLately() - budget + 1000, wait = 0;
             for (const r of this.runs) { wait = r[1] + BUDGET_WINDOW_MS - this.now(); need -= r[1] - r[0]; if (need <= 0) break; }
-            return 'the lights have flashed ' + Math.round(BUDGET_MS / 60000) + ' min in the last ' + Math.round(BUDGET_WINDOW_MS / 60000) + ' min; rest ' + Math.ceil(Math.max(wait, 1000) / 60000) + ' min';
+            return 'the lights have flashed ' + Math.round(budget / 60000) + ' min in the last ' + Math.round(BUDGET_WINDOW_MS / 60000) + ' min; rest ' + Math.ceil(Math.max(wait, 1000) / 60000) + ' min';
         }
         return null;
     }

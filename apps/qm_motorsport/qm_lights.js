@@ -121,7 +121,15 @@ class Lights {
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
     /** Why the lights must wait now (the rest after a run, or the flashing budget), or null. */
+    /** The rest and the flashing budget from the settings (lightsRest, lightsBudget), put on the lamp control. */
+    _limits() {
+        if (!this.lamps) return;
+        const r = this.settings.get('lightsRest'), b = +this.settings.get('lightsBudget') || 2;
+        this.lamps.restMax = r === 'short' ? 10000 : r === 'medium' ? 20000 : 0;
+        this.lamps.budgetMs = Math.max(1, Math.min(5, b)) * 60000;
+    }
     resting() {
+        this._limits();
         const r = this.lamps && !this.lamps.running && typeof this.lamps._resting === 'function' ? this.lamps._resting() : null;
         if (!r) return null;
         // short, to fit the panel: 'cooling down 22 s' after a run; 'cooling down 3 min' after 2 min of flashing in 10
