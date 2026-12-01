@@ -1432,7 +1432,10 @@ mgu.run({
                         const k = h / B.h;
                         c.xf(s0 * k, ox0 + x * s0, oy0 + y * s0); c.blit(B.L, 0, 0); c.xf(s0, ox0, oy0);
                     };
-                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, side ? side.W : W, side ? side.bottom : H, e, logo); cv.xf(); } else xmasAt = 0; }
+                    const XW = side ? side.W : W, XH = side ? side.bottom : H;
+                    // the still sky, moon and hills: one layer, drawn once for this size
+                    const bg = (c) => { if (typeof c.blit === 'function' && G.layer) c.blit(G.layer('qm.xmas.bg.' + XW + 'x' + XH, XW, XH, (l) => QMXmas.drawBackground(l, XW, XH)), 0, 0); else QMXmas.drawBackground(c, XW, XH); };
+                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg }); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }

@@ -1,7 +1,7 @@
 'use strict';
 /**
  * qm_xmas.js - the Queensland Motorsport Christmas easter egg: tap the QM badge in the page menu 5 times.
- * 7 s, across three screens: Santa's sleigh flies across the head-up display, then the instrument cluster, then
+ * 10 s, across three screens: Santa's sleigh flies across the head-up display, then the instrument cluster, then
  * lands on the centre screen, where the QM wordmark and MERRY CHRISTMAS come up under a snowy night sky.
  *
  * Plain 2D drawing, the same calls on the kit's recorder (centre screen) and canvas (cluster, HUD): fillRect,
@@ -13,8 +13,9 @@
  *   drawCluster    the cluster's part (the popup, 600 x 470: night sky in a frame, the sleigh across it)
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f';
-const MS = 7000;
-const TIMES = { hud: [0, 2600], cluster: [2100, 4900], main: [4400, MS] };
+// 10 s, unhurried: the centre screen, then the cluster, then the HUD (each overlapping the next a little)
+const MS = 10000;
+const TIMES = { main: [0, 3800], cluster: [3200, 7000], hud: [6400, MS] };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const ease = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
 const A = (rgb, a) => [rgb[0], rgb[1], rgb[2], Math.round(clamp(a, 0, 1) * 255)];
@@ -33,7 +34,15 @@ function toon(cv, str, x, y, size, fill, al, o) {
     const wch = ch.map((c) => cv.textWidth(c, size, { font }) + sp * size);
     const total = wch.reduce((a, b) => a + b, 0) - sp * size;
     let x0 = o.align === 'center' ? x - total / 2 : o.align === 'right' ? x - total : x;
-    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+    // (4 diagonal copies make the outline: half the drawing of 8, the same look at these widths)
+    const dirs = [[0.8, 0.8], [-0.8, 0.8], [0.8, -0.8], [-0.8, -0.8]];
+    if (!o.wave && !o.colors) {       // the whole line at once: 6 text calls, not 6 per letter
+        const opt = { font, spacing: sp, align: o.align === 'center' ? 'center' : o.align === 'right' ? 'right' : 'left' };
+        if (o.shadow !== 0) cv.text(str, x + (o.shadow || size * 0.06), y + (o.shadow || size * 0.06) * 1.3, size, A([0, 0, 0], al * 0.45), opt);
+        if (ow > 0) dirs.forEach((d) => cv.text(str, x + d[0] * ow, y + d[1] * ow, size, A(outline, al), opt));
+        cv.text(str, x, y, size, A(fill, al), opt);
+        return;
+    }
     const pass = (dx, dy, col, i, c) => cv.text(c, x0 + dx, y + dy + (o.wave ? Math.sin(o.wave.t / 160 + i * 0.6) * o.wave.amp : 0), size, col, { font });
     // shadow, outline, face: each pass over every letter, so no letter's outline covers the one before it
     let xs = x0;
@@ -156,84 +165,99 @@ function sky(cv, x, y, w, h, al) {
     }
 }
 
-/** The centre screen, W x H, the whole 7 s (e ms). */
-function drawMain(cv, W, H, e, logo) {
-    const al = clamp(e / 350, 0, 1) * clamp((MS - e) / 450, 0, 1), t = e;
-    sky(cv, 0, 0, W, H, 0.97 * al);
-    stars(cv, W, H, t, 70, al);
-    cv.circle(W - 210, 110, 52, A([255, 248, 220], al * 0.95));                  // the moon
-    cv.circle(W - 190, 98, 50, A([8, 22, 49], al));                               // (a crescent: the sky's colour there)
-    // a warm glow where the wordmark comes up (under the hills)
-    const g0 = e >= TIMES.main[0] ? clamp((e - TIMES.main[0] - 500) / 700, 0, 1) * al : 0;
-    for (let i = 0; i < 8; i++) if (g0 > 0) cv.circle(W / 2, H * 0.42, 230 - i * 24, A([245, 184, 20], g0 * 0.045));
-    // snowy hills, a little town's lights
-    cv.fill([[0, H - 90], [W * 0.18, H - 140], [W * 0.38, H - 100], [W * 0.6, H - 150], [W * 0.82, H - 105], [W, H - 135], [W, H], [0, H]], A([226, 236, 250], al));
-    cv.fill([[0, H - 50], [W * 0.25, H - 80], [W * 0.5, H - 55], [W * 0.75, H - 85], [W, H - 60], [W, H], [0, H]], A([245, 249, 255], al));
-    for (let i = 0; i < 9; i++) cv.fillRect(W * (0.08 + i * 0.1), H - 120 + (i % 3) * 12, 8, 8, A([255, 214, 90], al * (0.6 + 0.4 * Math.sin(t / 300 + i))));
-    snow(cv, W, H, t, 90, al * 0.9);
-    // before the sleigh comes: HO HO HO and where to look
-    if (e < TIMES.main[0]) {
-        const f = clamp((e - 300) / 600, 0, 1) * clamp((TIMES.main[0] - e) / 400, 0, 1);
-        toon(cv, 'HO HO HO!', W / 2, H / 2 - 6, 88, WHITE, f * al, { align: 'center', outline: [150, 14, 24], wave: { t, amp: 6 }, colors: [WHITE, WHITE, [255, 236, 236]], pop: pop(clamp((e - 300) / 600, 0, 1)) });
-        toon(cv, e < TIMES.cluster[0] ? 'LOOK UP AT THE HEAD-UP DISPLAY' : 'NOW ON YOUR CLUSTER', W / 2, H / 2 + 50, 24, GOLDY, f * al, { align: 'center', outline: NAVY, ow: 2.5, spacing: 0.22 });
-        return;
+/**
+ * The centre screen's still part, drawn once into a layer by main.js (o.bg): the sky, stars, the moon, the snowy
+ * hills and the little town's lights. Only the snow, a few twinkling stars, the sleigh, the badge and the words are
+ * drawn each frame.
+ */
+function drawBackground(cv, W, H) {
+    sky(cv, 0, 0, W, H, 1);
+    stars(cv, W, H, 0, 60, 0.8);
+    cv.circle(W - 210, 110, 52, [255, 248, 220, 245]);                       // the moon
+    cv.circle(W - 190, 98, 50, [8, 22, 49, 255]);                            // (a crescent: the sky's colour there)
+    cv.fill([[0, H - 90], [W * 0.18, H - 140], [W * 0.38, H - 100], [W * 0.6, H - 150], [W * 0.82, H - 105], [W, H - 135], [W, H], [0, H]], [226, 236, 250, 255]);
+    cv.fill([[0, H - 50], [W * 0.25, H - 80], [W * 0.5, H - 55], [W * 0.75, H - 85], [W, H - 60], [W, H], [0, H]], [245, 249, 255, 255]);
+    for (let i = 0; i < 9; i++) cv.fillRect(W * (0.08 + i * 0.1), H - 120 + (i % 3) * 12, 8, 8, [255, 214, 90, 220]);
+}
+
+/** The centre screen, W x H, the whole 10 s (e ms). o = { bg(cv): the still part (else drawn here), logo(cv, x, y, h) } */
+function drawMain(cv, W, H, e, o) {
+    o = typeof o === 'function' ? { logo: o } : (o || {});
+    const t = e, al = 1;
+    if (o.bg) o.bg(cv); else drawBackground(cv, W, H);
+    for (let i = 0; i < 8; i++) {                                            // a few stars twinkle
+        const tw = Math.abs(Math.sin(t / 380 + i * 1.7));
+        cv.circle((i * 263.3 + 90) % W, (i * 71.9 + 30) % (H * 0.5), 1.5 + tw * 1.5, [255, 246, 214, Math.round(255 * tw)]);
     }
-    // the sleigh swoops in from the left and up over the wordmark, then on out to the right
-    const f = clamp((e - TIMES.main[0]) / (MS - TIMES.main[0]), 0, 1);
-    const sx = -420 + (W + 600) * ease(f), sy = H * 0.42 - Math.sin(f * Math.PI) * H * 0.22;
-    // the QM badge pops up in the middle wearing a Santa hat on its corner, MERRY CHRISTMAS under it
-    const g = clamp((e - TIMES.main[0] - 500) / 700, 0, 1) * al;
+    snow(cv, W, H, t, 40, 0.9);
+    // the sleigh swoops in from the left, up over the badge and away to the top right (on to the cluster)
+    const f = clamp((e - TIMES.main[0]) / (TIMES.main[1] - TIMES.main[0]), 0, 1);
+    const sx = -420 + (W + 600) * ease(f), sy = H * 0.5 - Math.sin(f * Math.PI * 0.8) * H * 0.38;
+    // the QM badge pops up in the middle wearing a Santa hat on its corner, MERRY CHRISTMAS under it; they stay
+    const gf = clamp((e - 700) / 800, 0, 1), g = gf * al;
     if (g > 0) {
-        const pp = pop(clamp((e - TIMES.main[0] - 500) / 700, 0, 1)), lh = Math.round(H * 0.46 * pp), lw = lh * 133 / 160;
-        const lx = W / 2 - lw / 2, ly = H * 0.40 - lh / 2;
-        if (logo && lh > 4) logo(cv, lx, ly, lh);
-        else {
-            toon(cv, 'QUEENSLAND', W / 2 - 12 * pp, H * 0.42, 68, CREAMY, g, { align: 'right', outline: NAVY, pop: pp });
-            toon(cv, 'MOTORSPORT', W / 2 + 12 * pp, H * 0.42, 68, GOLDY, g, { outline: NAVY, pop: pp });
+        const pp = pop(gf), lh = Math.round(H * 0.46 * pp), lw = lh * 133 / 160;
+        const lx = W / 2 - lw / 2, ly = H * 0.38 - lh / 2;
+        for (let i = 0; i < 5; i++) cv.circle(W / 2, H * 0.40, 220 - i * 36, A([245, 184, 20], g * 0.06));
+        if (o.logo && lh > 4) o.logo(cv, lx, ly, lh);
+        else if (lh > 4) {
+            toon(cv, 'QUEENSLAND', W / 2 - 12 * pp, H * 0.40, 68, CREAMY, g, { align: 'right', outline: NAVY, pop: pp });
+            toon(cv, 'MOTORSPORT', W / 2 + 12 * pp, H * 0.40, 68, GOLDY, g, { outline: NAVY, pop: pp });
         }
-        if (lh > 4) drawHat(cv, lx + lw * 0.17, ly + lh * 0.11, lh / 330, -0.55 + Math.sin(t / 260) * 0.05, g);     // on the shield's top left corner
-        const cy = ly + lh;
-        const m = clamp((e - TIMES.main[0] - 1100) / 600, 0, 1) * al;
-        if (m > 0) {
-            toon(cv, 'MERRY CHRISTMAS', W / 2, cy + 58, 54, REDDY, m, { align: 'center', outline: [255, 255, 255], ow: 3.5, spacing: 0.1, colors: [REDDY, GREENY], wave: { t, amp: 4 }, pop: pop(clamp((e - TIMES.main[0] - 1100) / 600, 0, 1)) });
-            toon(cv, 'FROM ALL OF US AT QUEENSLAND MOTORSPORT', W / 2, cy + 92, 18, CREAMY, m, { align: 'center', outline: NAVY, ow: 2, spacing: 0.25 });
-            // little gold sparkles round the badge
-            for (let i = 0; i < 16; i++) {
-                const a = i / 16 * Math.PI * 2 + t / 700, rx = lw * 0.95, ry = lh * 0.62, tw = Math.abs(Math.sin(t / 200 + i));
-                cv.circle(W / 2 + Math.cos(a) * rx, ly + lh / 2 + Math.sin(a) * ry, 2 + 2 * tw, A([255, 214, 90], m * tw));
+        if (lh > 4) drawHat(cv, lx + lw * 0.17, ly + lh * 0.11, lh / 330, -0.55 + Math.sin(t / 300) * 0.05, g);     // on the shield's top left corner
+        const cy = ly + lh, mf = clamp((e - 1400) / 700, 0, 1);
+        if (mf > 0) {
+            toon(cv, 'MERRY CHRISTMAS', W / 2, cy + 58, 54, REDDY, mf, { align: 'center', outline: [255, 255, 255], ow: 3.5, spacing: 0.1, colors: [REDDY, GREENY], wave: { t, amp: 4 }, pop: pop(mf) });
+            toon(cv, 'FROM ALL OF US AT QUEENSLAND MOTORSPORT', W / 2, cy + 92, 18, CREAMY, mf, { align: 'center', outline: NAVY, ow: 2, spacing: 0.25 });
+            for (let i = 0; i < 12; i++) {                                     // little gold sparkles round the badge
+                const a = i / 12 * Math.PI * 2 + t / 900, tw = Math.abs(Math.sin(t / 260 + i));
+                cv.circle(W / 2 + Math.cos(a) * lw * 0.95, ly + lh / 2 + Math.sin(a) * lh * 0.62, 2 + 2 * tw, A([255, 214, 90], mf * tw));
             }
         }
     }
-    drawSleigh(cv, sx, sy, 1.55, t, al);
+    // where Santa went: the cluster, then the head-up display
+    if (e > TIMES.cluster[0]) {
+        const onHud = e > TIMES.hud[0], cf = clamp((e - (onHud ? TIMES.hud[0] : TIMES.cluster[0])) / 400, 0, 1);
+        toon(cv, onHud ? 'SANTA IS ON YOUR HEAD-UP DISPLAY  ^' : 'SANTA IS ON YOUR CLUSTER  ^', W - 40, 46, 22, GOLDY, cf, { align: 'right', outline: NAVY, ow: 2.5, spacing: 0.2 });
+    }
+    if (f < 1) drawSleigh(cv, sx, sy, 1.55, t, 1);
 }
 
-/** The HUD's part (w x h, dark is see-through): the sleigh across, sparkles, HO HO HO. */
+/** The HUD's part (w x h, dark is see-through): the sleigh across and HO HO HO (no snow: every flake would be sent). */
 function drawHud(cv, e) {
     const w = cv.w, h = cv.h;
     cv.clear([0, 0, 0, 0]);
     const f = clamp((e - TIMES.hud[0]) / (TIMES.hud[1] - TIMES.hud[0]), 0, 1);
     if (f <= 0 || f >= 1) return;
-    snow(cv, w, h, e, 26, 0.8);
     // (the HUD's glass: dark is see-through, so no dark outline: the letters in white with a red edge)
-    toon(cv, 'HO HO HO!', w / 2, 38, 30, WHITE, Math.sin(f * Math.PI), { align: 'center', outline: [230, 30, 40], ow: 1.6, shadow: 0, wave: { t: e, amp: 3 } });
+    toon(cv, 'HO HO HO!', w / 2, 38, 30, WHITE, 1, { align: 'center', outline: [230, 30, 40], ow: 1.6, shadow: 0 });
     drawSleigh(cv, -280 + (w + 380) * f, h * 0.62 - Math.sin(f * Math.PI) * 30, 0.62, e, 1);
 }
 
-/** The cluster's part (the popup, 600 x 470): a framed night sky, snow, the sleigh across it. */
+/*
+ * The cluster's part (the popup, 600 x 470). The night sky, hills, words and frame are drawn once and copied in each
+ * frame; only the sleigh moves, so only its band changes and is sent (the cluster link takes little at a time).
+ */
+const clusterBg = {};
 function drawCluster(cv, e) {
     const w = cv.w, h = cv.h;
-    cv.clear([0, 0, 0, 0]);
     const f = clamp((e - TIMES.cluster[0]) / (TIMES.cluster[1] - TIMES.cluster[0]), 0, 1);
-    if (f <= 0 || f >= 1) return;
-    const al = clamp(f / 0.08, 0, 1) * clamp((1 - f) / 0.08, 0, 1);
-    sky(cv, 0, 0, w, h, al);
-    stars(cv, w, h, e, 40, al);
-    cv.fill([[0, h - 70], [w * 0.3, h - 110], [w * 0.6, h - 80], [w, h - 120], [w, h], [0, h]], A([230, 240, 252], al));
-    snow(cv, w, h, e, 50, al);
-    toon(cv, 'MERRY CHRISTMAS', w / 2, 66, 42, REDDY, al, { align: 'center', outline: [255, 255, 255], ow: 3, spacing: 0.08, colors: [REDDY, GREENY], wave: { t: e, amp: 3 } });
-    toon(cv, 'QUEENSLAND MOTORSPORT', w / 2, 102, 20, GOLDY, al, { align: 'center', outline: NAVY, ow: 2, spacing: 0.22 });
-    drawSleigh(cv, -300 + (w + 420) * f, h * 0.58 - Math.sin(f * Math.PI) * 70, 1.05, e, al);
-    cv.strokeRoundRect(1, 1, w - 2, h - 2, 25, 2, A([245, 184, 20], al * 0.6));
+    if (f <= 0 || f >= 1) { cv.clear([0, 0, 0, 0]); return; }
+    const key = w + 'x' + h;
+    if (!clusterBg[key]) {
+        const Canvas = cv.constructor, b = new Canvas(w, h);
+        b.clear([0, 0, 0, 0]);
+        sky(b, 0, 0, w, h, 1);
+        stars(b, w, h, 0, 40, 0.9);
+        b.fill([[0, h - 70], [w * 0.3, h - 110], [w * 0.6, h - 80], [w, h - 120], [w, h], [0, h]], [230, 240, 252, 255]);
+        snow(b, w, h, 0, 40, 0.8);
+        toon(b, 'MERRY CHRISTMAS', w / 2, 66, 42, REDDY, 1, { align: 'center', outline: [255, 255, 255], ow: 3, spacing: 0.08, colors: [REDDY, GREENY] });
+        toon(b, 'QUEENSLAND MOTORSPORT', w / 2, 102, 20, GOLDY, 1, { align: 'center', outline: NAVY, ow: 2, spacing: 0.22 });
+        b.strokeRoundRect(1, 1, w - 2, h - 2, 25, 2, [245, 184, 20, 150]);
+        clusterBg[key] = b;
+    }
+    cv.d.set(clusterBg[key].d);
+    drawSleigh(cv, -300 + (w + 420) * f, h * 0.6 - Math.sin(f * Math.PI) * 60, 1.05, e, 1);
 }
 
-module.exports = { MS, TIMES, drawSleigh, drawHat, drawMain, drawHud, drawCluster };
+module.exports = { MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
