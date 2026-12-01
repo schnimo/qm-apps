@@ -901,9 +901,9 @@ class Display {
         // the controller's mark: a white ring in a halo of the theme's colour (clear on a filled button too), the button lifted a little
         if (pt) {
             const S = t.sel || t.accent, fx = pt.x * k + pl.ox, fy = pt.y * k + pl.oy, fw = pt.w * k, fh = pt.h * k, fr = (pt.r != null ? pt.r : pt.h / 2) * k;
-            c.roundRect(fx, fy, fw, fh, fr, G.withAlpha('#ffffff', 0.08));
-            c.strokeRoundRect(fx - 8, fy - 8, fw + 16, fh + 16, fr + 8, 6, G.withAlpha(S, 0.55));
-            c.strokeRoundRect(fx - 4, fy - 4, fw + 8, fh + 8, fr + 4, 2.5, '#ffffff');
+            // (QM: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
+            c.roundRect(fx, fy, fw, fh, fr, G.withAlpha(S, 0.12));
+            c.strokeRoundRect(fx - 2, fy - 2, fw + 4, fh + 4, fr + 2, 2.5, G.withAlpha(S, 0.9));
         }
         // the strip's bottom edge continues under the see-through part
         if (!noHead) {

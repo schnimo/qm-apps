@@ -132,7 +132,7 @@ function drawSide(cv, G, o) {
         if (draw) draw(cv, pen(cx, iy, k), c);
         cv.text(it.name, cx, iy + 12 * k + 15, 13, c, { align: 'center', font: 'bold', spacing: 0.25 });
         // a snug touch target (the controller's ring is drawn round it): inside the rail, small corners
-        if (o.pick && typeof cv.target === 'function') cv.target(14 + (o.offX || 0), y + 3, w - 28, ih - 6, () => o.pick(i), 'side.' + i, 10);
+        if (o.pick && typeof cv.target === 'function') cv.target(10 + (o.offX || 0), y + 1, w - 20, ih - 2, () => o.pick(i), 'side.' + i, 8);
     });
 }
 
