@@ -58,14 +58,13 @@ const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
 
 /** Bounding box of the pixels that differ between a and b (w x h RGBA), or null. */
 function changedBox(a, b, w, h) {
+    // compared a pixel (4 bytes) at a time through 32-bit views: about 4x quicker than byte by byte
+    const A = new Uint32Array(a.buffer, a.byteOffset, (a.byteLength >> 2)), B = new Uint32Array(b.buffer, b.byteOffset, (b.byteLength >> 2));
     let x0 = w, x1 = -1, y0 = -1, y1 = -1;
     for (let y = 0; y < h; y++) {
-        const row = y * w * 4;
+        const row = y * w;
         let l = -1, r = -1;
-        for (let i = 0; i < w * 4; i += 4) {
-            const p = row + i;
-            if (a[p] !== b[p] || a[p + 1] !== b[p + 1] || a[p + 2] !== b[p + 2] || a[p + 3] !== b[p + 3]) { if (l < 0) l = i >> 2; r = i >> 2; }
-        }
+        for (let i = 0; i < w; i++) if (A[row + i] !== B[row + i]) { if (l < 0) l = i; r = i; }
         if (l < 0) continue;
         if (y0 < 0) y0 = y;
         y1 = y;
@@ -105,14 +104,30 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
  * "PSSHH!" over the bar, the temperatures in a row under a rule. fx = { rush 0..1, psst bool, t ms }.
  * The glow, the flash and the shake are separate layers / offsets (no pixels per frame).
  */
+/*
+ * The window's background (dark rounded panel, the warm glow from below, the gold line round it) is the same every
+ * frame and was most of a frame's drawing time (about two thirds: big alpha-blended circles in JS): drawn once per
+ * size into a cache and copied in (a buffer copy) on each frame.
+ */
+const BG = {};
+function background(cv, r, a, glowR, glowStep, glowA, cy) {
+    const k = cv.w + 'x' + cv.h;
+    let c = BG[k];
+    if (!c) {
+        c = BG[k] = new Canvas(cv.w, cv.h);
+        c.clear([0, 0, 0, 0]);
+        c.roundRect(0, 0, cv.w, cv.h, r, [11, 12, 14, a]);
+        for (let i = 0; i < 8; i++) c.circle(cv.w / 2, cv.h + cy, glowR - i * glowStep, [42, 34, 8, glowA]);
+        c.strokeRoundRect(1, 1, cv.w - 2, cv.h - 2, r - 1, 2, [245, 184, 20, 70]);
+    }
+    cv.d.set(c.d);
+}
+
 function drawWidget(cv, s, fx) {
     if (cv.w >= 800) return drawWide(cv, s, fx);
     const W = cv.w, H = cv.h;
-    cv.clear([0, 0, 0, 0]);
-    // the window: dark, a warm glow from below, a thin gold line round it
-    cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 240]);
-    for (let i = 0; i < 8; i++) cv.circle(W / 2, H + 120, 360 - i * 30, [42, 34, 8, 30]);
-    cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 2, [245, 184, 20, 70]);
+    // the window: dark, a warm glow from below, a thin gold line round it (cached)
+    background(cv, 26, 240, 360, 30, 30, 120);
     // boost rush: streaks moving right to left
     if (fx.rush > 0) {
         STREAKS.forEach(([y, len, c], i) => {
@@ -168,10 +183,7 @@ function drawWidget(cv, s, fx) {
  */
 function drawWide(cv, s, fx) {
     const W = cv.w, H = cv.h;
-    cv.clear([0, 0, 0, 0]);
-    cv.roundRect(0, 0, W, H, 28, [11, 12, 14, 252]);
-    for (let i = 0; i < 8; i++) cv.circle(W / 2, H + 140, 480 - i * 40, [42, 34, 8, 26]);
-    cv.strokeRoundRect(1, 1, W - 2, H - 2, 27, 2, [245, 184, 20, 70]);
+    background(cv, 28, 252, 480, 40, 26, 140);
     if (fx.rush > 0) {
         STREAKS.forEach(([y, len, c], i) => {
             const speed = 2.4 + (i % 3) * 0.5, x = W + 40 - ((fx.t * speed / 4 + i * 211) % (W + len * 2 + 80)), ln = len * 1.8;
@@ -467,7 +479,9 @@ function start(ctx, src) {
     const geo = () => (settings.get('clusterSize') === 'wide' ? WIDE : WIDGET);
     let geoNow = geo();
     const trace = [];
-    let widgetAt = 0;      // when the widget layer was made (the overlays wait a little after it)      // boost over the last seconds, for the wide widget's trace
+    let widgetAt = 0;
+    /** The trace has something to show moving (boost changed in the last 12 s): else no redraws for it. */
+    const traceMoves = () => { let lo = Infinity, hi = -Infinity; trace.forEach((q) => { if (q[1] < lo) lo = q[1]; if (q[1] > hi) hi = q[1]; }); return hi - lo > 0.3; };      // when the widget layer was made (the overlays wait a little after it)      // boost over the last seconds, for the wide widget's trace
     // boost effects: blow-off flash after a quick drop from high boost
     const fxs = { peakAt: 0, peak: 0, psstUntil: 0, last: null };
     // popups: the start badge once per head-unit start (a marker on tmpfs), warnings each with its own pause
@@ -618,7 +632,7 @@ function start(ctx, src) {
             const key = [s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
             const wide = geoNow === WIDE;
             const bands = wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
-            push(o, 'widget', (cv) => drawWidget(cv, s, fx), wide ? key + '|' + Math.floor(now / 500) + '|' + fmt(s.iat, 0) : key, bands, geoNow);
+            push(o, 'widget', (cv) => drawWidget(cv, s, fx), wide ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
             overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
