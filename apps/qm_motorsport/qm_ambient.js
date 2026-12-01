@@ -43,11 +43,12 @@ function request(n) {
 }
 
 /** The level boost and revs ask for: 'peak', 'boost' or 'calm'. */
-function levelOf(s, shiftOn) {
-    const max = s.boostMax || 37;
+/** from: the share of the boost gauge where the boost colour starts (setting ambientFrom; half by default) */
+function levelOf(s, shiftOn, from) {
+    const max = s.boostMax || 37, f = from > 0 && from < 0.85 ? from : 0.5;
     if (shiftOn && isNum(s.rpm) && isNum(s.red) && s.rpm >= s.red) return 'peak';
     if (isNum(s.boost) && s.boost >= max * 0.85) return 'peak';
-    if (isNum(s.boost) && s.boost >= max * 0.5) return 'boost';
+    if (isNum(s.boost) && s.boost >= max * f) return 'boost';
     return 'calm';
 }
 
@@ -55,6 +56,8 @@ function start(ctx, src) {
     const { settings, log } = ctx;
     let proxy = null, slot = null, own = null, ours = null, busy = false, last = -Infinity, lowSince = 0, level = 'calm', wasOn = false, started = false;
     let prevN = null, prevUntil = 0, restore = false;     // a colour tried from the settings (preview)
+    // what happened, for the settings' status line: did the car's light answer, did the last colour go through
+    let note = '', writes = 0, fails = 0, lastErr = '', watchErr = '';
 
     function write(n, why) {
         if (busy || !proxy || n === slot || Date.now() - last < MIN_GAP_MS) return;
@@ -62,7 +65,8 @@ function start(ctx, src) {
         if (why !== 'own') ours = n; else ours = null;
         log.info('ambient: colour ' + n + ' (' + why + ')');
         Promise.resolve().then(() => ctx.signals.set(proxy, 'ambientLightInteriorColour', request(n)))
-            .catch((e) => log.warn('ambient: colour ' + n + ': ' + (e && e.message || e)))
+            .then(() => { writes++; lastErr = ''; })
+            .catch((e) => { fails++; lastErr = String(e && e.message || e); log.warn('ambient: colour ' + n + ': ' + lastErr); })
             .then(() => { busy = false; });
     }
 
@@ -79,7 +83,7 @@ function start(ctx, src) {
                 },
             }, log, { pollMs: 5000 });
             proxy = w && w.proxy;
-            if (w && w.error) log.warn('ambient: ' + w.error);
+            if (w && w.error) { watchErr = String(w.error); log.warn('ambient: ' + w.error); }
             if (!proxy) log.warn('ambient: the car\'s ambient light does not answer');
         } catch (e) { log.warn('ambient: ' + (e && e.message || e)); }
     }
@@ -104,7 +108,7 @@ function start(ctx, src) {
             begin();
             const s = src.data();
             if (s.demo) return;
-            const want = levelOf(s, settings.get('ambientShift') !== false);
+            const want = levelOf(s, settings.get('ambientShift') !== false, Number(settings.get('ambientFrom')) / 100);
             const now = Date.now();
             if (want !== 'calm') { level = want === 'peak' || level !== 'peak' ? want : level; lowSince = 0; }
             else if (level !== 'calm') { if (!lowSince) lowSince = now; if (now - lowSince >= HOLD_MS) level = 'calm'; }
@@ -122,7 +126,15 @@ function start(ctx, src) {
         prevN = n; prevUntil = Date.now() + PREVIEW_MS;
         last = -Infinity;      // at once, not after the 1.5 s gap
     }
-    return { stop: () => clearInterval(timer), state: () => ({ slot, own, level, preview: prevN, ready: !!proxy }), preview };
+    /** One line for the settings: whether the car's light answers and whether colours go through. */
+    function status() {
+        if (!started) return 'Not connected yet: tap a colour below to test it';
+        if (!proxy) return 'The car\'s ambient light doesn\'t answer' + (watchErr ? ' (' + watchErr.slice(0, 60) + ')' : '') + ': this car may need another way to set it';
+        if (fails && !writes) return 'The car refuses the colour change' + (lastErr ? ' (' + lastErr.slice(0, 60) + ')' : '');
+        if (slot === null) return 'Connected · the car hasn\'t said its colour yet (ambient light switched on?)';
+        return 'Connected · colour ' + slot + ' now' + (own !== null ? ' · yours: ' + own : '') + (writes ? ' · ' + writes + ' set' : '') + (fails ? ', ' + fails + ' refused' : '');
+    }
+    return { stop: () => clearInterval(timer), state: () => ({ slot, own, level, preview: prevN, ready: !!proxy, status: status() }), preview };
 }
 
 module.exports = { start, request, slotOf, levelOf };

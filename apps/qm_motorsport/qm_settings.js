@@ -68,6 +68,7 @@ function cards(ui, group) {
         if (/Colour$/.test(s.key) && group === 'Ambient light') out.push({ kind: 'colour', s });
         else out.push({ kind: 'set', s });
     });
+    if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
     if (group === 'Datalogger' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
@@ -108,11 +109,11 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour', need = big ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status', need = c.kind === 'colour' ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
-        if (big) { row += 2; col = 0; } else if (++col > 1) { col = 0; row++; }
+        if (big) { row += need; col = 0; } else if (++col > 1) { col = 0; row++; }
     });
     S.page = Math.max(0, Math.min(pages.length - 1, S.page || 0));
     if (pages.length > 1 && !S.pick) {
@@ -122,8 +123,15 @@ function drawSettings(cv, t, G, ui, lay) {
     }
     const amb = ui.ambient && ui.ambient.state ? ui.ambient.state() : null;
     if (!S.pick) pages[S.page].forEach((p, i) => {
-        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = p.big ? ch * 2 + gap : ch;
+        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = c.kind === 'colour' ? ch * 2 + gap : ch;
         cv.fillRect(x, y, w, h, CARD);
+        if (c.kind === 'status') {      // the boost light's state: does the car's light answer, do colours go through
+            const st2 = amb ? amb.status : '', ok = /^Connected/.test(st2);
+            cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : /refuses|doesn/.test(st2) ? '#ff7a1a' : DIM);
+            cv.text('BOOST LIGHT STATUS', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text(fit(cv, st2 || '', 16, w - 36, {}), x + 18, y + 47, 16, ok ? CREAM : '#ffb27a');
+            return;
+        }
         if (c.kind === 'kit') {
             cv.fillRect(x, y, 3, h, GOLD);
             cv.text('Kit settings', x + 18, y + 27, 18, CREAM, { font: 'bold' });
