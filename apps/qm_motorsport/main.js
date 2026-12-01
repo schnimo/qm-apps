@@ -777,7 +777,7 @@ mgu.run({
         /** G20-style frame: tab bar with the page names along the top. */
         function header(cv, t) {
             G.frame(cv, t, ['Dash', 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []), page, [usingDemo() && { text: 'DEMO' }]);
-            QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576);
+            QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G);
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */

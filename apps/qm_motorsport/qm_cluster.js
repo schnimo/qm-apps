@@ -31,6 +31,7 @@ const fs = require('fs');
 const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
 const { HudClaim } = require('./kit/hud_claim');
+const ART = require('./qm_art');
 let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
@@ -111,15 +112,13 @@ function drawWidget(cv, s, fx) {
             for (let k = 0; k < 6; k++) cv.fillRect(Math.round(x + k * len / 6), y, Math.ceil(len / 6), 2, c === GOLD ? [245, 184, 20, Math.round(a * (k + 1) / 6)] : [244, 240, 230, Math.round(a * (k + 1) / 6)]);
         });
     }
-    // wordmark: the gold flag, QUEENSLAND MOTORSPORT
+    // wordmark: the logo's own gold emblem (Queensland + flag), QUEENSLAND MOTORSPORT
+    const em = ART.get('emblem36'), ew = em ? em.w + 14 : 0;
     const tw = cv.textWidth('QUEENSLAND', 24, { font: 'bold' }) + cv.textWidth('MOTORSPORT', 24, { font: 'bold' }) + 14;
-    const x0 = Math.round((W - tw - 46) / 2);
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if ((r + c) % 2 === 0) {
-        const X = x0 + c * 10 + (1 - r) * 4, Y = 22 + r * 10;
-        cv.quad([[X + 3, Y], [X + 13, Y - 1], [X + 10, Y + 9], [X, Y + 10]], GOLD);
-    }
-    const qw = cv.text('QUEENSLAND', x0 + 46, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
-    cv.text('MOTORSPORT', x0 + 60 + qw, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
+    const x0 = Math.round((W - tw - ew) / 2);
+    if (em) cv.blit(em, x0, 14);
+    const qw = cv.text('QUEENSLAND', x0 + ew, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
+    cv.text('MOTORSPORT', x0 + ew + 14 + qw, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
 
     // boost: number left, LED bar right
     const b = s.boost, max = s.boostMax || 37;
@@ -187,12 +186,10 @@ function drawPopup(cv, p) {
     cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 4, c);
     cv.fillRect(4, 4, 110, 4, GOLD);
     // wordmark, small
-    const x0 = 160;
-    for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) if ((r + k) % 2 === 0) {
-        const X = x0 + k * 9 + (1 - r) * 3, Y = 30 + r * 9;
-        cv.quad([[X + 3, Y], [X + 12, Y - 1], [X + 9, Y + 8], [X, Y + 9]], GOLD);
-    }
-    cv.text('QUEENSLAND MOTORSPORT', x0 + 40, 48, 20, CREAM, { font: 'bold', spacing: 0.2 });
+    const em = ART.get('emblem30'), tw = cv.textWidth('QUEENSLAND MOTORSPORT', 20, { font: 'bold', spacing: 0.2 }), ew = em ? em.w + 12 : 0;
+    const x0 = Math.round((W - tw - ew) / 2);
+    if (em) cv.blit(em, x0, 24);
+    cv.text('QUEENSLAND MOTORSPORT', x0 + ew, 48, 20, CREAM, { font: 'bold', spacing: 0.2 });
     // warning sign
     cv.triangle([[W / 2, 92], [W / 2 + 46, 172], [W / 2 - 46, 172]], c);
     cv.fillRect(W / 2 - 4, 112, 8, 36, [11, 12, 14, 255]);
@@ -213,13 +210,10 @@ function drawPopup(cv, p) {
 function drawHud(cv, s, o, flash) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    if (o.splash) {          // start-up: the wordmark, big, for a few seconds
-        for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) if ((r + k) % 2 === 0) {
-            const X = W / 2 - 24 + k * 16 + (1 - r) * 5, Y = 30 + r * 16;
-            cv.quad([[X + 5, Y], [X + 21, Y - 1], [X + 16, Y + 15], [X, Y + 16]], GOLD);
-        }
-        cv.text('QUEENSLAND', W / 2, 118, 40, '#f7f4ec', { align: 'center', font: 'bold', spacing: 0.15 });
-        cv.text('MOTORSPORT', W / 2, 162, 40, GOLD, { align: 'center', font: 'bold', spacing: 0.15 });
+    if (o.splash) {          // start-up: the Queensland Motorsport badge for a few seconds
+        const b = ART.get('badge160');
+        if (b) cv.blit(b, Math.round((W - b.w) / 2), Math.round((H - b.h) / 2));
+        else { cv.text('QUEENSLAND', W / 2, 96, 40, '#f7f4ec', { align: 'center', font: 'bold' }); cv.text('MOTORSPORT', W / 2, 140, 40, GOLD, { align: 'center', font: 'bold' }); }
         return;
     }
     const k = W / 640;                                     // the design's box is 640 wide
@@ -260,12 +254,10 @@ function drawHud(cv, s, o, flash) {
     }
     // bottom: the QM wordmark with the flag
     if (o.logo) {
-        const y = H - 12, t1 = cv.textWidth('QUEENSLAND MOTORSPORT', 13, { font: 'bold' }), fx0 = (W - t1 - 26) / 2;
-        for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if ((r + c) % 2 === 0) {
-            const X = fx0 + c * 6 + (1 - r) * 2, Y = y - 12 + r * 6;
-            cv.quad([[X + 2, Y], [X + 8, Y], [X + 6, Y + 6], [X, Y + 6]], GOLD);
-        }
-        cv.text('QUEENSLAND MOTORSPORT', fx0 + 26, y, 13, '#f7f4ec', { font: 'bold', spacing: 0.2 });
+        const em = ART.get('emblem22'), ew = em ? em.w + 8 : 0;
+        const y = H - 10, t1 = cv.textWidth('QUEENSLAND MOTORSPORT', 13, { font: 'bold', spacing: 0.2 }), fx0 = Math.round((W - t1 - ew) / 2);
+        if (em) cv.blit(em, fx0, H - 28);
+        cv.text('QUEENSLAND MOTORSPORT', fx0 + ew, y, 13, '#f7f4ec', { font: 'bold', spacing: 0.2 });
     }
 }
 

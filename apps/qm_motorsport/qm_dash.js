@@ -207,17 +207,29 @@ function drawQm(cv, t, d, o) {
 }
 
 /** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */
-function drawBrand(cv, t, right) {
+const EMBLEM_ID = 0x514d01;
+let emblemSet = '';
+function drawBrand(cv, t, right, G) {
     const x = right, y = 30;
     const mw = cv.textWidth('MOTORSPORT', 22, { font: 'bold' });
     cv.text('MOTORSPORT', x, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
     cv.quad([[x - mw + 6, y + 5], [x + 2, y + 5], [x - 1, y + 9], [x - mw + 3, y + 9]], GOLD);
     const qw = cv.text('QUEENSLAND', x - mw - 14, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
-    // chequered flag, three columns by two rows, leaning like the logo's
-    const fx = x - mw - 14 - qw - 52, fy = 10, s = 9;
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if ((r + c) % 2 === 0) {
-        const X = fx + c * s + (1 - r) * 4, Y = fy + r * s;
-        cv.quad([[X + 3, Y], [X + s + 3, Y - 1], [X + s, Y + s - 1], [X, Y + s]], GOLD);
+    // the logo's own gold emblem (Queensland + flag) in front
+    const em = require('./qm_art').get('emblem30'), ex = x - mw - 14 - qw - (em ? em.w : 0) - 12;
+    if (em) {
+        // GPU renderer (a Recorder): a registered pixel image drawn by id; software canvas: blitted
+        if (typeof cv.image === 'function') {
+            // the image op draws without blending: pre-mix the emblem over the header's colour (theme bg + 7 % white)
+            const { rgba } = require('./kit/canvas'), b = rgba(t.bg || '#0b0c0e'), hb = [0, 1, 2].map((i) => Math.round(b[i] + (255 - b[i]) * 0.07)), key = hb.join();
+            if (emblemSet !== key) {
+                const out = new Uint8Array(em.d.length);
+                for (let i = 0; i < out.length; i += 4) { const a = em.d[i + 3] / 255; for (let k = 0; k < 3; k++) out[i + k] = Math.round(em.d[i + k] * a + hb[k] * (1 - a)); out[i + 3] = 255; }
+                require('./kit/record').setImage(EMBLEM_ID, em.w, em.h, out); emblemSet = key;
+            }
+            cv.image(EMBLEM_ID, ex, 7, em.w, em.h);
+        }
+        else if (typeof cv.blit === 'function') cv.blit(em, ex, 7);
     }
 }
 
