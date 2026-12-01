@@ -15,7 +15,9 @@
  * Its own diagnostic link, guarded (qm_guard.js) to reading plus exactly the requests strobe.js / lamps.js send
  * (LIGHT_WRITES below), opened when the page is first used with the setting on.
  */
-const { Lamps } = require('./lamps');
+const { Lamps, FNS } = require('./lamps');
+const FN_NAME = { high: 'HIGH BEAM', cornL: 'CORNER LIGHT L', cornR: 'CORNER LIGHT R', fog: 'FRONT FOG', indL: 'INDICATOR L', indR: 'INDICATOR R',
+    parkL: 'PARK LIGHT L', parkR: 'PARK LIGHT R', brake: 'BRAKE LIGHTS', reverse: 'REVERSE', rearFog: 'REAR FOG' };
 const { Diag } = require('./kit/diag');
 const QMGuard = require('./qm_guard');
 
@@ -93,6 +95,26 @@ class Lights {
     }
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
+    /** Why the lights must wait now (the rest after a run, or the flashing budget), or null. */
+    resting() { return this.lamps && !this.lamps.running && typeof this.lamps._resting === 'function' ? this.lamps._resting() : null; }
+    /**
+     * Test each light: every light the body controller switches, one at a time (a flash a second, a gap between),
+     * its name on the screen, so the driver sees which ones this car really flashes. A refusal stops it with the
+     * light it stopped at.
+     */
+    testLights() {
+        if (!this.lamps || this.lamps.running) return;
+        const seq = [];
+        FNS.forEach((f) => { seq.push([f], [f], []); });
+        this.testing = true;
+        this.lamps.play(seq, { beatMs: 400, loops: 1 }).catch((e) => this.log.warn('lights: ' + e)).then(() => { this.testing = false; });
+    }
+    /** The light the test is on now (its name), or null. */
+    testingNow() {
+        if (!this.testing || !this.lamps || this.lamps.running !== 'sequence' || this.lamps.beat == null) return null;
+        const i = Math.floor(this.lamps.beat / 3);
+        return FN_NAME[FNS[i]] + '  (' + (i + 1) + ' of ' + FNS.length + ')';
+    }
     stealthOk() { return !!(this.lamps && (this.lamps.headKind === 'flm' || this.lamps.headKind === 'fle')); }
 }
 
@@ -121,22 +143,27 @@ function drawLights(cv, t, G, L, lay) {
     const lines = ['Flashing lights on a public road is illegal.', 'Parked only, someone in the car, at most', '30 s a press with a rest after.',
         'Every flash is the car\'s own light, switched', 'off by the car itself: nothing stays on.'];
     lines.forEach((l, i) => cv.text(l, lx + 26, top + 116 + i * 24, 17, '#cfcbc2'));
-    const why = L.gate(), run = L.running;
+    const why = L.gate(), run = L.running, rest = L.resting(), testNow = L.testingNow();
     let state, sc;
     if (!L.enabled()) { state = 'Switch on in Settings: Exhaust & Tune, Light show'; sc = DIM; }
     else if (L.finding) { state = 'Finding the lamp control...'; sc = GOLD; }
     else if (L.err) { state = 'Lamp control not reached: ' + L.err; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered on this car'; sc = ORANGE; }
+    else if (testNow) { state = 'Testing: ' + testNow; sc = GOLD; }
     else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : run === 'sequence' ? 'Sequence' : 'Strobe') + ' running'; sc = GREEN; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
+    else if (rest) { state = 'Wait: ' + rest; sc = ORANGE; }
     else { state = 'Ready · ' + (L.lamps.kindName || L.lamps.kind); sc = GREEN; }
     cv.fillRect(lx + 26, bot - 92, lw - 52, 2, '#26292f');
     cv.circle(lx + 36, bot - 58, 7, sc);
     cv.text(state, lx + 52, bot - 52, 16, sc === DIM ? DIM : CREAM, { font: 'bold' });
-    if (L.note) cv.text(String(L.note).slice(0, 56), lx + 26, bot - 24, 14, DIM);
+    if (L.note) cv.text(String(L.note).slice(0, 60), lx + 26, bot - 24, 15, /refused|not started|stopped:/i.test(String(L.note)) ? ORANGE : DIM);
+    // test each light (the body controller's light functions): which ones this car really flashes
+    const fnOk1 = L.lamps && L.lamps.kind === 'fn', canT = L.enabled() && fnOk1 && !why && !rest && !run;
+    button(cv, lx + 26, bot - 168, lw - 52 - 18, 54, testNow ? 'TESTING...' : 'TEST EACH LIGHT', canT ? '#1e2126' : '#17191c', canT || testNow ? CREAM : '#4a4e55', canT ? () => L.testLights() : null, 'lt.test', 19);
 
     panel(cv, rx, top, rw, bot - top);
-    const can = L.enabled() && L.lamps && L.lamps.kind && !why;
+    const can = L.enabled() && L.lamps && L.lamps.kind && !why && !rest;
     const go = (k, fn) => (can && !run ? fn : null);
     const bw = (rw - 48 - 3 * 18) / 4, bh = 88, by = top + 60, fnOk0 = L.lamps && L.lamps.kind === 'fn';
     [['POLICE', 'police', () => L.strobe('police')], ['STROBE', 'both', () => L.strobe('both')], ['IN TURN', 'alternate', () => L.strobe('alternate')], ['SLOW HAZARD', 'hazard', () => L.slowHazard(), true]].forEach((b, i) => {

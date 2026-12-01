@@ -254,7 +254,7 @@ function drawFaults(cv, t, G, F, lay, state) {
             cv.quad([[x + 8, y], [x + 48, y], [x + 40, y + 40], [x, y + 40]], ok ? '#2a2d33' : '#191b1f');
             const cx = x + 24, cy = y + 20, c = ok ? CREAM : '#4a4e55';
             cv.polyline(a[0] < 0 ? [[cx + 5, cy - 9], [cx - 5, cy], [cx + 5, cy + 9]] : [[cx - 5, cy - 9], [cx + 5, cy], [cx - 5, cy + 9]], 3, c);
-            if (ok && typeof cv.target === 'function') cv.target(x + OFFX, y, 48, 40, () => { state.page += a[0]; }, 'flt.pg' + a[0], 6);
+            if (ok && typeof cv.target === 'function') cv.target(x + OFFX, y, 48, 40, () => { state.page += a[0]; }, 'flt.pg' + a[0], 6, 8);
         });
     }
     rows.slice(state.page * per, state.page * per + per).forEach((r, i) => {

@@ -90,7 +90,7 @@ function drawMusic(cv, t, G, M, lay) {
     lay = lay || {};
     OFFX = lay.offX || 0;
     const L = M.lights, W = lay.W || 1600, top = G.TOP + 18, bot = (lay.bottom || G.BOTTOM) - 8;
-    const why = L.gate(), ready = L.enabled() && L.lamps && L.lamps.kind === 'fn' && !why, playing = M.playing(), busy = !!L.running;
+    const why = L.gate(), rest = L.resting(), ready = L.enabled() && L.lamps && L.lamps.kind === 'fn' && !why && !rest, playing = M.playing(), busy = !!L.running;
 
     /* ---- left: the six shows, fill / clear, the state ---- */
     const lx = 24, lw = 330;
@@ -115,6 +115,7 @@ function drawMusic(cv, t, G, M, lay) {
     else if (L.lamps && L.lamps.kind && L.lamps.kind !== 'fn') { state = 'Needs the body controller\'s light functions'; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered'; sc = ORANGE; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
+    else if (rest) { state = 'Wait: ' + rest; sc = ORANGE; }
     else if (playing) { state = 'Playing'; sc = GREEN; }
     else { state = 'Ready'; sc = GREEN; }
     cv.circle(lx + 32, bot - 30, 6, sc);

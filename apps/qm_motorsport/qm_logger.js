@@ -225,7 +225,7 @@ function drawLogger(cv, t, L, G, lay) {
             cv.quad([[a[1] + 6, top + 14], [a[1] + 52, top + 14], [a[1] + 46, top + 44], [a[1], top + 44]], ok ? '#2a2d33' : '#191b1f');
             const cx = a[1] + 26, cy = top + 29, c = ok ? CREAM : '#4a4e55';
             cv.polyline(a[0] < 0 ? [[cx + 4, cy - 8], [cx - 4, cy], [cx + 4, cy + 8]] : [[cx - 4, cy - 8], [cx + 4, cy], [cx - 4, cy + 8]], 3, c);
-            if (ok && typeof cv.target === 'function') cv.target(a[1] + OFFX, top + 14, 52, 30, () => { L.chPage += a[0]; }, 'log.pg' + a[0], 6);
+            if (ok && typeof cv.target === 'function') cv.target(a[1] + OFFX, top + 14, 52, 30, () => { L.chPage += a[0]; }, 'log.pg' + a[0], 6, 6);
         });
     }
     CHANNELS.slice(L.chPage * per, L.chPage * per + per).forEach((c, i) => {
