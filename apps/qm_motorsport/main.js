@@ -793,6 +793,9 @@ mgu.run({
         const V = (k) => (k == null ? null : settings.get('speedUnit') === 'mph' ? k * 0.621371 : k);
 
         /* ---------- drawing ---------- */
+        // the app's look is QM Gold, always (the theme setting is hidden; a theme picked before is set back)
+        if (settings.get('theme') !== 'qm_gold') settings.set('theme', 'qm_gold');
+        settings.onChange((k) => { if (k === 'theme' && settings.get('theme') !== 'qm_gold') settings.set('theme', 'qm_gold'); });
         let page = PAGES.indexOf(settings.get('page'));
         if (page < 0) page = 0;
         const trail = [];
