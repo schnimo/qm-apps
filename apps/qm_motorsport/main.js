@@ -32,6 +32,7 @@ const QMPull = require('./qm_pull');
 const QMTune = require('./qm_tune');
 const QMFaults = require('./qm_faults');
 const QMLights = require('./qm_lights');
+const QMMusic = require('./qm_music');
 const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
@@ -988,24 +989,25 @@ mgu.run({
         lights = new QMLights.Lights({ signals: ctx.signals, log, settings,
             parked: () => { const d = data(); if (usingDemo()) return null; return G.isNum(d.speed) ? d.speed < 1 : null; } });
         const exTab = { tab: 'exhaust' };
+        const music = new QMMusic.Music({ lights, log, dataDir: ctx.dataDir });
         /** EXHAUST & TUNE | LIGHTS, top right of the page (slanted tabs as the rest of the app) */
         function exTabs(cv, W, top) {
-            const items = [['EXHAUST & TUNE', 'exhaust'], ['LIGHTS', 'lights']], bw = [170, 110];
-            let x = W - 24 - 22 - bw[0] - bw[1] - 12;
+            const items = [['EXHAUST & TUNE', 'exhaust'], ['LIGHTS', 'lights'], ['LIGHT MUSIC', 'music']], bw = [170, 104, 140];
+            let x = W - 24 - 22 - bw[0] - bw[1] - bw[2] - 24;
             items.forEach((it, i) => {
                 const on = exTab.tab === it[1], y = top + 14, h = 32;
                 cv.quad([[x + 8, y], [x + bw[i] + 8, y], [x + bw[i], y + h], [x, y + h]], on ? '#f5b814' : '#24272c');
                 cv.text(it[0], x + bw[i] / 2 + 4, y + 22, 14, on ? '#111111' : '#f4f0e6', { align: 'center', font: 'bold', spacing: 0.2 });
-                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] === 'lights') lights.ensure(); }, 'ex.tab.' + it[1], 6);
+                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] !== 'exhaust') lights.ensure(); }, 'ex.tab.' + it[1], 6);
                 x += bw[i] + 12;
             });
         }
         function drawExhaustPage(cv, t) {
-            if (exTab.tab === 'lights') {
+            if (exTab.tab !== 'exhaust') {
                 if (lights.enabled() && !lights.lamps && !lights.finding) lights.ensure();
-                const W = side ? Math.max(1600, side.W - side.w) : 1600;
+                const W = side ? Math.max(1600, side.W - side.w) : 1600, lay = side ? { W, bottom: side.bottom, offX: side.w - side.mL } : null;
                 if (side) cv.xf(side.s, side.w * side.s, side.oy);
-                QMLights.drawLights(cv, t, G, lights, side ? { W, bottom: side.bottom, offX: side.w - side.mL } : null);
+                if (exTab.tab === 'music') QMMusic.drawMusic(cv, t, G, music, lay); else QMLights.drawLights(cv, t, G, lights, lay);
                 exTabs(cv, W, G.TOP + 18);
                 if (side) cv.xf();
                 return;

@@ -70,6 +70,22 @@ class Lights {
     }
     strobe(pattern) { if (this.lamps && !this.lamps.running) this.lamps.start({ pattern, lights: 'all', rate: 'fast' }).catch((e) => this.log.warn('lights: ' + e)); }
     show() { if (this.lamps && !this.lamps.running) this.lamps.show({ rate: 'normal' }).catch((e) => this.log.warn('lights: ' + e)); }
+    /**
+     * Aeroplane: random lights flashing, plane style: a double strobe of the high beam every few steps and one or
+     * two random lights between, a new random pattern each press (played as a sequence: the body controller only).
+     */
+    aeroplane() {
+        if (!this.lamps || this.lamps.running) return;
+        const ALL = ['cornL', 'cornR', 'fog', 'indL', 'indR', 'parkL', 'parkR', 'brake', 'reverse', 'rearFog'];
+        const pick = () => ALL[Math.floor(Math.random() * ALL.length)];
+        const seq = [];
+        for (let i = 0; i < 32; i++) {
+            if (i % 8 === 0 || i % 8 === 2) seq.push(['high']);                      // the double strobe
+            else if (Math.random() < 0.75) seq.push(Math.random() < 0.35 ? [pick(), pick()].filter((v, k, a) => a.indexOf(v) === k) : [pick()]);
+            else seq.push([]);
+        }
+        this.lamps.play(seq, { beatMs: 180, loops: 5 }).catch((e) => this.log.warn('lights: ' + e));
+    }
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
     stealthOk() { return !!(this.lamps && (this.lamps.headKind === 'flm' || this.lamps.headKind === 'fle')); }
@@ -106,7 +122,7 @@ function drawLights(cv, t, G, L, lay) {
     else if (L.finding) { state = 'Finding the lamp control…'; sc = GOLD; }
     else if (L.err) { state = 'Lamp control not reached: ' + L.err; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered on this car'; sc = ORANGE; }
-    else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : 'Strobe') + ' running'; sc = GREEN; }
+    else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : run === 'sequence' ? 'Sequence' : 'Strobe') + ' running'; sc = GREEN; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
     else { state = 'Ready · ' + (L.lamps.kindName || L.lamps.kind); sc = GREEN; }
     cv.fillRect(lx + 26, bot - 92, lw - 52, 2, '#26292f');
@@ -123,11 +139,14 @@ function drawLights(cv, t, G, L, lay) {
         button(cv, rx + 24 + i * (bw + 18), by, bw, bh, b[0], can && !run ? '#1e2126' : '#17191c', can && !run ? CREAM : '#4a4e55', go(b[1], b[2]), 'lt.' + b[1], 24);
         void on;
     });
-    const by2 = by + bh + 22, bw2 = (rw - 48 - 18) / 2;
-    button(cv, rx + 24, by2, bw2, bh, 'LIGHT SHOW · 15 S', can && !run ? GOLD : '#17191c', can && !run ? '#111111' : '#4a4e55', go('show', () => L.show()), 'lt.show', 24);
+    const by2 = by + bh + 22, bw2 = (rw - 48 - 2 * 18) / 3;
+    button(cv, rx + 24, by2, bw2, bh, 'LIGHT SHOW · 15 S', can && !run ? GOLD : '#17191c', can && !run ? '#111111' : '#4a4e55', go('show', () => L.show()), 'lt.show', 22);
+    const fnOk = L.lamps && L.lamps.kind === 'fn';
+    button(cv, rx + 24 + bw2 + 18, by2, bw2, bh, 'AEROPLANE', can && !run && fnOk ? '#1e2126' : '#17191c', can && !run && fnOk ? CREAM : '#4a4e55', fnOk ? go('plane', () => L.aeroplane()) : null, 'lt.plane', 22);
     const st = L.stealthOk();
-    button(cv, rx + 24 + bw2 + 18, by2, bw2, bh, 'STEALTH HEADLIGHTS', can && !run && st ? '#1e2126' : '#17191c', can && !run && st ? CREAM : '#4a4e55', st ? go('stealth', () => L.stealth()) : null, 'lt.stealth', 22);
-    if (L.lamps && L.lamps.kind && !st) cv.text('Stealth needs FLM01 / FLE LED headlights', rx + 24 + bw2 + 18 + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
+    button(cv, rx + 24 + 2 * (bw2 + 18), by2, bw2, bh, 'STEALTH', can && !run && st ? '#1e2126' : '#17191c', can && !run && st ? CREAM : '#4a4e55', st ? go('stealth', () => L.stealth()) : null, 'lt.stealth', 22);
+    if (L.lamps && L.lamps.kind && !st) cv.text('Stealth needs FLM01 / FLE LED headlights', rx + 24 + 2 * (bw2 + 18) + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
+    if (L.lamps && L.lamps.kind && !fnOk) cv.text('Aeroplane needs the body controller\'s light functions', rx + 24 + bw2 + 18 + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
     // STOP, always there while something runs
     const sy = bot - 100;
     button(cv, rx + 24, sy, rw - 48 - 22, 74, run ? 'STOP' : 'STOP (nothing running)', run ? RED : '#17191c', run ? '#ffffff' : '#4a4e55', run ? () => L.stop() : null, 'lt.stop', 26);
