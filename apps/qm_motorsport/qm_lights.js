@@ -86,6 +86,11 @@ class Lights {
         }
         this.lamps.play(seq, { beatMs: 180, loops: 5 }).catch((e) => this.log.warn('lights: ' + e));
     }
+    /** Slow hazard: both indicators together, one blink every 1.5 s (each blink the car's own 150 ms most, for safety). */
+    slowHazard() {
+        if (!this.lamps || this.lamps.running) return;
+        this.lamps.play([['indL', 'indR'], []], { beatMs: 750, loops: 10 }).catch((e) => this.log.warn('lights: ' + e));
+    }
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
     stealthOk() { return !!(this.lamps && (this.lamps.headKind === 'flm' || this.lamps.headKind === 'fle')); }
@@ -133,11 +138,10 @@ function drawLights(cv, t, G, L, lay) {
     panel(cv, rx, top, rw, bot - top);
     const can = L.enabled() && L.lamps && L.lamps.kind && !why;
     const go = (k, fn) => (can && !run ? fn : null);
-    const bw = (rw - 48 - 2 * 18) / 3, bh = 88, by = top + 60;
-    [['POLICE', 'police', () => L.strobe('police')], ['STROBE', 'both', () => L.strobe('both')], ['IN TURN', 'alternate', () => L.strobe('alternate')]].forEach((b, i) => {
-        const on = run === 'strobe';
-        button(cv, rx + 24 + i * (bw + 18), by, bw, bh, b[0], can && !run ? '#1e2126' : '#17191c', can && !run ? CREAM : '#4a4e55', go(b[1], b[2]), 'lt.' + b[1], 24);
-        void on;
+    const bw = (rw - 48 - 3 * 18) / 4, bh = 88, by = top + 60, fnOk0 = L.lamps && L.lamps.kind === 'fn';
+    [['POLICE', 'police', () => L.strobe('police')], ['STROBE', 'both', () => L.strobe('both')], ['IN TURN', 'alternate', () => L.strobe('alternate')], ['SLOW HAZARD', 'hazard', () => L.slowHazard(), true]].forEach((b, i) => {
+        const ok = can && !run && (!b[3] || fnOk0);
+        button(cv, rx + 24 + i * (bw + 18), by, bw, bh, b[0], ok ? '#1e2126' : '#17191c', ok ? CREAM : '#4a4e55', b[3] && !fnOk0 ? null : go(b[1], b[2]), 'lt.' + b[1], 21);
     });
     const by2 = by + bh + 22, bw2 = (rw - 48 - 2 * 18) / 3;
     button(cv, rx + 24, by2, bw2, bh, 'LIGHT SHOW · 15 S', can && !run ? GOLD : '#17191c', can && !run ? '#111111' : '#4a4e55', go('show', () => L.show()), 'lt.show', 22);
@@ -146,7 +150,7 @@ function drawLights(cv, t, G, L, lay) {
     const st = L.stealthOk();
     button(cv, rx + 24 + 2 * (bw2 + 18), by2, bw2, bh, 'STEALTH', can && !run && st ? '#1e2126' : '#17191c', can && !run && st ? CREAM : '#4a4e55', st ? go('stealth', () => L.stealth()) : null, 'lt.stealth', 22);
     if (L.lamps && L.lamps.kind && !st) cv.text('Stealth needs FLM01 / FLE LED headlights', rx + 24 + 2 * (bw2 + 18) + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
-    if (L.lamps && L.lamps.kind && !fnOk) cv.text('Aeroplane needs the body controller\'s light functions', rx + 24 + bw2 + 18 + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
+    if (L.lamps && L.lamps.kind && !fnOk) cv.text('Aeroplane / slow hazard need the body controller\'s light functions', rx + 24 + bw2 + 18 + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
     // STOP, always there while something runs
     const sy = bot - 100;
     button(cv, rx + 24, sy, rw - 48 - 22, 74, run ? 'STOP' : 'STOP (nothing running)', run ? RED : '#17191c', run ? '#ffffff' : '#4a4e55', run ? () => L.stop() : null, 'lt.stop', 26);
