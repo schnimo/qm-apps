@@ -253,35 +253,11 @@ function drawHud(cv, s, o, flash) {
     }
     // bottom: the QM wordmark with the flag
     if (o.logo) {
-        // plain wordmark: QUEENSLAND white, MOTORSPORT gold
-        const y = H - 10, qw = cv.textWidth('QUEENSLAND ', 15, { font: 'bold', spacing: 0.2 }), mw = cv.textWidth('MOTORSPORT', 15, { font: 'bold', spacing: 0.2 }), x0 = Math.round((W - qw - mw) / 2);
-        cv.text('QUEENSLAND ', x0, y, 15, '#cfcabf', { font: 'bold', spacing: 0.2 });
-        cv.text('MOTORSPORT', x0 + qw, y, 15, GOLD, { font: 'bold', spacing: 0.2 });
-        // shine: a slanted band of light sweeping across the letters (o.shine 0..1 while it runs)
-        if (o.shine >= 0) shine(cv, x0 - 10, y - 16, qw + mw + 20, 20, o.shine);
-    }
-}
-
-/**
- * A light band sweeping over what is drawn in the box (x, y, w, h): at pos 0..1 it is that far across, leaning
- * like the logo's letters. Only lit pixels brighten, so the dark (see-through) background stays dark.
- */
-function shine(cv, x, y, w, h, pos) {
-    const d = cv.d, W = cv.w, band = 30, cx = x - band + pos * (w + 2 * band);
-    for (let yy = Math.max(0, y); yy < Math.min(cv.h, y + h); yy++) {
-        const lean = (y + h - yy) * 0.5;
-        for (let xx = Math.max(0, x); xx < Math.min(W, x + w); xx++) {
-            const dist = Math.abs(xx - (cx + lean));
-            if (dist > band) continue;
-            const i = (yy * W + xx) * 4, q = 1 - dist / band;
-            if (d[i + 3] < 40) {
-                // between the letters: a faint streak of light, so the sweep reads as a swoosh
-                if (q > 0.6) { const a2 = Math.round(70 * (q - 0.6) / 0.4); if (a2 > d[i + 3]) { d[i] = 255; d[i + 1] = 250; d[i + 2] = 235; d[i + 3] = a2; } }
-                continue;
-            }
-            const k = q * q;
-            d[i] += (255 - d[i]) * k; d[i + 1] += (255 - d[i + 1]) * k; d[i + 2] += (255 - d[i + 2]) * k;
-        }
+        // plain wordmark: QUEENSLAND cream, MOTORSPORT gold; it grows with boost (o.logoSize 15..22)
+        const fs = o.logoSize || 15, y = H - 8;
+        const qw = cv.textWidth('QUEENSLAND ', fs, { font: 'bold', spacing: 0.2 }), mw = cv.textWidth('MOTORSPORT', fs, { font: 'bold', spacing: 0.2 }), x0 = Math.round((W - qw - mw) / 2);
+        cv.text('QUEENSLAND ', x0, y, fs, '#f7f4ec', { font: 'bold', spacing: 0.2 });
+        cv.text('MOTORSPORT', x0 + qw, y, fs, GOLD, { font: 'bold', spacing: 0.2 });
     }
 }
 
@@ -454,12 +430,12 @@ function start(ctx, src) {
         if (w.hud !== 'off') {
             const o = out.hud, sz = sizes.hud || HUD_DEFAULT;
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; }
-            const SH = settings.get('hudShine') !== false ? (now % 4000) / 900 : 9;
-            const opts = { shine: SH <= 1 ? Math.round(SH * 20) / 20 : -1, splash: now < splashUntil, shift: settings.get('hudShift') !== false, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
+            const grow = settings.get('hudGrow') !== false && isNum(s.boost) ? clamp(s.boost / (s.boostMax || 37), 0, 1) : 0;
+            const opts = { logoSize: Math.round((15 + 7 * grow) * 2) / 2, splash: now < splashUntil, shift: settings.get('hudShift') !== false, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]]);
             else {
-                const key = [opts.shine, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
+                const key = [opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]]);
             }
             claim.hold(true);
