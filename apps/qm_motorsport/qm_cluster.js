@@ -211,17 +211,21 @@ function drawHud(cv, s, o, flash) {
         else { cv.text('QUEENSLAND', W / 2, 96, 40, '#f7f4ec', { align: 'center', font: 'bold' }); cv.text('MOTORSPORT', W / 2, 140, 40, GOLD, { align: 'center', font: 'bold' }); }
         return;
     }
-    const k = W / 640;                                     // the design's box is 640 wide
-    // shift indicator: 10 slanted segments, cream cream gold gold gold orange orange red, then unlit
-    const N = 10, sw = 30 * k * 1.25, g = 8 * k * 1.25, tot = N * sw + (N - 1) * g, sx = (W - tot) / 2;
-    const cols = [CREAM, CREAM, GOLD, GOLD, GOLD, ORANGE, ORANGE, RED, RED, RED];
-    const rpm = s.rpm, from = s.red * 0.6, lit = isNum(rpm) ? Math.round(clamp((rpm - from) / (s.red - from), 0, 1) * N) : 0;
-    const shift = isNum(rpm) && rpm >= s.red;
-    if (o.shift !== false) for (let i = 0; i < N; i++) {
-        const on = shift ? flash : i < lit;
-        seg(cv, sx + i * (sw + g), 8, sw, 10, on ? (shift ? RED : cols[i]) : [75, 85, 98, 255]);
-    }
-    const lx = 12, rx = W - 12, y0 = 52;
+    // two bars across the top: RPM (to the redline, flashing red there) and boost (to the boost limit)
+    const rpm = s.rpm, red = s.red || 7000, max = s.boostMax || 37;
+    const shift = isNum(rpm) && rpm >= red;
+    const hbar = (y, frac, cols, lbl, flashRed) => {
+        const N = 16, x0 = 52, w = W - x0 - 18, g = 4, sw = (w - g * (N - 1)) / N, lit = Math.round(clamp(frac, 0, 1) * N);
+        cv.text(lbl, 8, y + 10, 11, '#c8d2dd', { font: 'bold', spacing: 0.2 });
+        for (let i = 0; i < N; i++) {
+            const on = flashRed ? flash : i < lit;
+            seg(cv, x0 + i * (sw + g), y, sw, 10, on ? (flashRed ? RED : cols(i / N)) : [75, 85, 98, 255]);
+        }
+    };
+    const rpmCol = (f) => (f >= 0.875 ? RED : f >= 0.75 ? ORANGE : f >= 0.5 ? GOLD : CREAM);
+    if (o.shift !== false) hbar(6, isNum(rpm) ? rpm / red : 0, rpmCol, 'RPM', shift);
+    if (o.boost) hbar(22, isNum(s.boost) ? s.boost / max : 0, (f) => (f >= 0.865 ? RED : f >= 0.7 ? ORANGE : f >= 0.32 ? GOLD : CREAM), 'BOOST', false);
+    const lx = 12, rx = W - 12, y0 = 58;
     // left: RPM (gold) and BOOST
     cv.text('RPM', lx, y0, 12, '#c8d2dd', { font: 'bold', spacing: 0.3 });
     cv.text(isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '--', lx, y0 + 30, 30, GOLD, { font: 'num' });
@@ -249,8 +253,10 @@ function drawHud(cv, s, o, flash) {
     }
     // bottom: the QM wordmark with the flag
     if (o.logo) {
-        const bd = ART.get('badge44');
-        if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), H - bd.h - 4);
+        // plain wordmark: QUEENSLAND white, MOTORSPORT gold
+        const y = H - 10, qw = cv.textWidth('QUEENSLAND ', 15, { font: 'bold', spacing: 0.2 }), mw = cv.textWidth('MOTORSPORT', 15, { font: 'bold', spacing: 0.2 }), x0 = Math.round((W - qw - mw) / 2);
+        cv.text('QUEENSLAND ', x0, y, 15, '#f7f4ec', { font: 'bold', spacing: 0.2 });
+        cv.text('MOTORSPORT', x0 + qw, y, 15, GOLD, { font: 'bold', spacing: 0.2 });
     }
 }
 
