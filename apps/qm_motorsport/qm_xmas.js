@@ -43,7 +43,14 @@ function toon(cv, str, x, y, size, fill, al, o) {
         cv.text(str, x, y, size, A(fill, al), opt);
         return;
     }
-    const pass = (dx, dy, col, i, c) => cv.text(c, x0 + dx, y + dy + (o.wave ? Math.sin(o.wave.t / 160 + i * 0.6) * o.wave.amp : 0), size, col, { font });
+    // o.stagger { t, step, dur }: the letters drop in one after another, each with its own bounce
+    const st = (i) => (o.stagger ? clamp((o.stagger.t - i * o.stagger.step) / o.stagger.dur, 0, 1) : 1);
+    const pass = (dx, dy, col, i, c) => {
+        const f = st(i);
+        if (f <= 0) return;
+        const k = o.stagger ? pop(f) : 1, drop = o.stagger ? -(1 - ease(Math.min(1, f * 1.4))) * size * 0.9 : 0;
+        cv.text(c, x0 + wch[i] / 2 - sp * size / 2 + dx, y + dy + drop + (o.wave ? Math.sin(o.wave.t / 160 + i * 0.6) * o.wave.amp : 0), size * k, col, { font, align: 'center' });
+    };
     // shadow, outline, face: each pass over every letter, so no letter's outline covers the one before it
     let xs = x0;
     const each = (fn) => { x0 = xs; ch.forEach((c, i) => { fn(c, i); x0 += wch[i]; }); };
@@ -56,9 +63,12 @@ const pop = (f) => (f <= 0 ? 0 : f >= 1 ? 1 : f < 0.7 ? 1.12 * ease(f / 0.7) : 1
 const WHITE = [255, 255, 255], CREAMY = [247, 244, 236], GOLDY = [245, 184, 20], REDDY = [232, 34, 48], GREENY = [46, 190, 104], NAVY = [8, 20, 44];
 
 /** The sleigh at x, y (the sleigh's back runner end), s: scale, t: ms (animation), al: 0..1 */
-function drawSleigh(cv, x, y, s, t, al) {
+function drawSleigh(cv, x, y, s, t, al, ang) {
     al = al == null ? 1 : al;
-    const P = (px, py) => [x + px * s, y + py * s];
+    // ang: the bank (radians), the whole team turned round the sleigh's middle as it climbs or dives
+    const ca = Math.cos(ang || 0), sa = Math.sin(ang || 0), mx = 40, my = 0;
+    const P = (px, py) => { const qx = px - mx, qy = py - my; return [x + (mx + qx * ca - qy * sa) * s, y + (my + qx * sa + qy * ca) * s]; };
+    const rect = (px, py, w, h, col) => cv.quad([P(px, py), P(px + w, py), P(px + w, py + h), P(px, py + h)], col);
     const W = (w) => Math.max(1, w * s);
     const c = (rgb) => A(rgb, al);
     // the sparkle trail behind
@@ -78,7 +88,7 @@ function drawSleigh(cv, x, y, s, t, al) {
         // body, neck, head
         cv.circle(...P(bx + 4, by + 2), 10 * s, c([139, 90, 43]));
         cv.circle(...P(bx + 22, by + 1), 11 * s, c([139, 90, 43]));
-        cv.fillRect(...P(bx + 4, by - 8), 18 * s, 18 * s, c([139, 90, 43]));
+        rect(bx + 4, by - 8, 18, 18, c([139, 90, 43]));
         cv.circle(...P(bx - 6, by - 2), 3.5 * s, c([245, 240, 230]));                        // tail
         cv.quad([P(bx + 26, by - 6), P(bx + 34, by - 18), P(bx + 40, by - 14), P(bx + 32, by + 2)], c([139, 90, 43]));
         cv.circle(...P(bx + 40, by - 18), 7 * s, c([150, 98, 48]));                          // head
@@ -97,25 +107,25 @@ function drawSleigh(cv, x, y, s, t, al) {
     // the sleigh: red body with a curl at the back, a gold runner
     cv.quad([P(0, -6), P(62, -6), P(72, 14), P(6, 20)], c([214, 24, 40]));
     cv.circle(...P(2, -6), 8 * s, c([214, 24, 40]));
-    cv.fillRect(...P(4, 6), 62 * s, 3 * s, c([245, 184, 20]));
+    rect(4, 6, 62, 3, c([245, 184, 20]));
     cv.polyline([P(-6, 28), P(70, 28), P(78, 22), P(80, 16)], W(3), c([245, 184, 20]));
     cv.polyline([P(14, 20), P(14, 28)], W(2.4), c([245, 184, 20]));
     cv.polyline([P(56, 18), P(56, 28)], W(2.4), c([245, 184, 20]));
     // the sack of presents
     cv.circle(...P(16, -14), 14 * s, c([130, 86, 46]));
-    cv.fillRect(...P(10, -32), 8 * s, 8 * s, c([61, 220, 132]));
-    cv.fillRect(...P(19, -34), 7 * s, 9 * s, c([245, 184, 20]));
+    rect(10, -32, 8, 8, c([61, 220, 132]));
+    rect(19, -34, 7, 9, c([245, 184, 20]));
     // Santa: red coat, black belt, face, white beard, hat with pompom, waving
     cv.circle(...P(42, -18), 14 * s, c([214, 24, 40]));
-    cv.fillRect(...P(29, -16), 26 * s, 4 * s, c([25, 22, 20]));
-    cv.fillRect(...P(40, -17), 5 * s, 6 * s, c([245, 184, 20]));
+    rect(29, -16, 26, 4, c([25, 22, 20]));
+    rect(40, -17, 5, 6, c([245, 184, 20]));
     cv.circle(...P(46, -36), 8 * s, c([242, 200, 160]));
     cv.circle(...P(48, -29), 7.5 * s, c([250, 250, 250]));
     cv.circle(...P(52, -38), 1.3 * s, c([30, 24, 20]));
     cv.quad([P(37, -41), P(55, -41), P(44, -54), P(40, -52)], c([214, 24, 40]));
     cv.polyline([P(43, -53), P(33, -57)], W(4), c([214, 24, 40]));
     cv.circle(...P(32, -57), 4 * s, c([250, 250, 250]));
-    cv.fillRect(...P(36, -44), 20 * s, 4.5 * s, c([250, 250, 250]));
+    rect(36, -44, 20, 4.5, c([250, 250, 250]));
     const wave = Math.sin(t / 130) * 7;
     cv.polyline([P(52, -22), P(62, -34 + wave)], W(5), c([214, 24, 40]));
     cv.circle(...P(63, -36 + wave), 4 * s, c([25, 22, 20]));
@@ -165,6 +175,27 @@ function sky(cv, x, y, w, h, al) {
     }
 }
 
+/** Gold rays turning slowly behind the badge (n wedges from the middle out to r). */
+function rays(cv, cx, cy, r, t, al) {
+    const n = 12, a0 = t / 4000;
+    for (let i = 0; i < n; i++) {
+        const a = a0 + i / n * Math.PI * 2, w = Math.PI / n * 0.55;
+        cv.fill([[cx, cy], [cx + Math.cos(a - w) * r, cy + Math.sin(a - w) * r], [cx + Math.cos(a + w) * r, cy + Math.sin(a + w) * r]], A([255, 214, 90], al * 0.05));
+    }
+}
+/** Confetti bursting out from cx, cy at e0 (ms): 44 pieces, thrown out, falling, spinning, fading; nothing after 2.2 s */
+function confetti(cv, cx, cy, e, sc) {
+    if (e <= 0 || e > 2200) return;
+    const cols = [REDDY, GREENY, GOLDY, WHITE, [90, 170, 255]], ts = e / 1000;
+    for (let i = 0; i < 44; i++) {
+        const a = (i * 137.5) * Math.PI / 180, v = (260 + (i * 53) % 220) * sc, vx = Math.cos(a) * v, vy = Math.sin(a) * v - 180 * sc;
+        const x = cx + vx * ts, y = cy + vy * ts + 420 * sc * ts * ts, al = clamp(1 - e / 2200, 0, 1);
+        const r = (4 + i % 3 * 2) * sc, sp = ts * (6 + i % 5) + i;
+        const dx = Math.cos(sp) * r, dy = Math.sin(sp) * r * 0.5;
+        cv.quad([[x - dx, y - dy], [x + dy, y - dx * 0.4], [x + dx, y + dy], [x - dy, y + dx * 0.4]], A(cols[i % cols.length], al));
+    }
+}
+
 /**
  * The centre screen's still part, drawn once into a layer by main.js (o.bg): the sky, stars, the moon, the snowy
  * hills and the little town's lights. Only the snow, a few twinkling stars, the sleigh, the badge and the words are
@@ -192,13 +223,16 @@ function drawMain(cv, W, H, e, o) {
     snow(cv, W, H, t, 40, 0.9);
     // the sleigh swoops in from the left, up over the badge and away to the top right (on to the cluster)
     const f = clamp((e - TIMES.main[0]) / (TIMES.main[1] - TIMES.main[0]), 0, 1);
-    const sx = -420 + (W + 600) * ease(f), sy = H * 0.5 - Math.sin(f * Math.PI * 0.8) * H * 0.38;
+    const path = (q) => [-420 + (W + 600) * ease(q), H * 0.5 - Math.sin(ease(q) * Math.PI * 0.8) * H * 0.38];
+    const pa = path(f), pb = path(Math.min(1, f + 0.01));
+    const sx = pa[0], sy = pa[1], bank = clamp(Math.atan2(pb[1] - pa[1], Math.max(1, pb[0] - pa[0])) * 0.7, -0.45, 0.45);
     // the QM badge pops up in the middle wearing a Santa hat on its corner, MERRY CHRISTMAS under it; they stay
     const gf = clamp((e - 700) / 800, 0, 1), g = gf * al;
     if (g > 0) {
         const pp = pop(gf), lh = Math.round(H * 0.46 * pp), lw = lh * 133 / 160;
         const lx = W / 2 - lw / 2, ly = H * 0.38 - lh / 2;
-        for (let i = 0; i < 5; i++) cv.circle(W / 2, H * 0.40, 220 - i * 36, A([245, 184, 20], g * 0.06));
+        rays(cv, W / 2, H * 0.38, H * 0.95, t, g);
+        for (let i = 0; i < 5; i++) cv.circle(W / 2, H * 0.38, 220 - i * 36, A([245, 184, 20], g * 0.06));
         if (o.logo && lh > 4) o.logo(cv, lx, ly, lh);
         else if (lh > 4) {
             toon(cv, 'QUEENSLAND', W / 2 - 12 * pp, H * 0.40, 68, CREAMY, g, { align: 'right', outline: NAVY, pop: pp });
@@ -207,7 +241,7 @@ function drawMain(cv, W, H, e, o) {
         if (lh > 4) drawHat(cv, lx + lw * 0.17, ly + lh * 0.11, lh / 330, -0.55 + Math.sin(t / 300) * 0.05, g);     // on the shield's top left corner
         const cy = ly + lh, mf = clamp((e - 1400) / 700, 0, 1);
         if (mf > 0) {
-            toon(cv, 'MERRY CHRISTMAS', W / 2, cy + 58, 54, REDDY, mf, { align: 'center', outline: [255, 255, 255], ow: 3.5, spacing: 0.1, colors: [REDDY, GREENY], wave: { t, amp: 4 }, pop: pop(mf) });
+            toon(cv, 'MERRY CHRISTMAS', W / 2, cy + 58, 54, REDDY, 1, { align: 'center', outline: [255, 255, 255], ow: 3.5, spacing: 0.1, colors: [REDDY, GREENY], wave: { t, amp: 4 }, stagger: { t: e - 1400, step: 55, dur: 450 } });
             toon(cv, 'FROM ALL OF US AT QUEENSLAND MOTORSPORT', W / 2, cy + 92, 18, CREAMY, mf, { align: 'center', outline: NAVY, ow: 2, spacing: 0.25 });
             for (let i = 0; i < 12; i++) {                                     // little gold sparkles round the badge
                 const a = i / 12 * Math.PI * 2 + t / 900, tw = Math.abs(Math.sin(t / 260 + i));
@@ -220,7 +254,11 @@ function drawMain(cv, W, H, e, o) {
         const onHud = e > TIMES.hud[0], cf = clamp((e - (onHud ? TIMES.hud[0] : TIMES.cluster[0])) / 400, 0, 1);
         toon(cv, onHud ? 'SANTA IS ON YOUR HEAD-UP DISPLAY  ^' : 'SANTA IS ON YOUR CLUSTER  ^', W - 40, 46, 22, GOLDY, cf, { align: 'right', outline: NAVY, ow: 2.5, spacing: 0.2 });
     }
-    if (f < 1) drawSleigh(cv, sx, sy, 1.55, t, 1);
+    confetti(cv, W / 2, H * 0.38, e - 1050, 1);
+    if (f < 1) drawSleigh(cv, sx, sy, 1.55, t, 1, bank);
+    // in from dark and back out to dark (the first 0.4 s, the last 0.5 s)
+    const dark = Math.max(clamp(1 - e / 400, 0, 1), clamp((e - (MS - 500)) / 500, 0, 1));
+    if (dark > 0) cv.fillRect(0, 0, W, H, A([4, 10, 24], dark));
 }
 
 /** The HUD's part (w x h, dark is see-through): the sleigh across and HO HO HO (no snow: every flake would be sent). */
@@ -231,7 +269,7 @@ function drawHud(cv, e) {
     if (f <= 0 || f >= 1) return;
     // (the HUD's glass: dark is see-through, so no dark outline: the letters in white with a red edge)
     toon(cv, 'HO HO HO!', w / 2, 38, 30, WHITE, 1, { align: 'center', outline: [230, 30, 40], ow: 1.6, shadow: 0 });
-    drawSleigh(cv, -280 + (w + 380) * f, h * 0.62 - Math.sin(f * Math.PI) * 30, 0.62, e, 1);
+    drawSleigh(cv, -280 + (w + 380) * ease(f), h * 0.62 - Math.sin(ease(f) * Math.PI) * 30, 0.62, e, 1, -Math.cos(ease(f) * Math.PI) * 0.12);
 }
 
 /*
@@ -257,7 +295,7 @@ function drawCluster(cv, e) {
         clusterBg[key] = b;
     }
     cv.d.set(clusterBg[key].d);
-    drawSleigh(cv, -300 + (w + 420) * f, h * 0.6 - Math.sin(f * Math.PI) * 60, 1.05, e, 1);
+    drawSleigh(cv, -300 + (w + 420) * ease(f), h * 0.6 - Math.sin(ease(f) * Math.PI) * 60, 1.05, e, 1, -Math.cos(ease(f) * Math.PI) * 0.18);
 }
 
 module.exports = { MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };

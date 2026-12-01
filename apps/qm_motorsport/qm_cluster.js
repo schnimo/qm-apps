@@ -710,6 +710,27 @@ function start(ctx, src) {
         if (isNum(s.oil) && s.oil < 60 && isNum(s.rpm) && s.rpm > 4500 && onW.warmup && due('warmup')) return fire('warmup', { title: 'WARM UP', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'OIL COLD · KEEP UNDER 4500 RPM', colour: '#5aa9ff' });
     }
 
+    /*
+     * The Christmas easter egg (qm_xmas.js): the sleigh across the cluster, then over the HUD, 20 frames a second while
+     * it runs (its own timer: the frame tick is 10 a second); each its own layer on top, dropped when its part is over.
+     * Only the sleigh's band changes from frame to frame, so little is sent.
+     */
+    function eggFrame(now) {
+        if (!xmasAt || !connected || !cr) return;
+        const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 50);
+        if (e >= T.hud[0] && e < T.hud[1]) {
+            const o = out.xHud, sz = sizes.hud || HUD_DEFAULT;
+            if (!o.cur) { o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); }
+            push(o, 'hud', (cv) => XMAS.drawHud(cv, e), 'x' + fr, [[0, 60], [60, sz.h]], null, 'overlay', 5);
+        } else if (out.xHud.layer) { drop(out.xHud); out.xHud.cur = null; }
+        if (e >= T.cluster[0] && e < T.cluster[1]) {
+            const o = out.xPop;
+            if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
+            push(o, 'popup', (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], WIDGET, 'alert', 5);
+        } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
+        if (e > XMAS.MS) { xmasAt = 0; if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
+    }
+    let eggTimer = null;
     const tick = safe('frame', () => {
         const w = want();
         if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !xmasAt) { disconnect(); return; }
@@ -783,22 +804,7 @@ function start(ctx, src) {
             watch(o, 'guide', now);
         } else drop(out.guide);
 
-        // the Christmas easter egg (qm_xmas.js): the sleigh over the HUD, then across the cluster, 10 frames a second;
-        // each its own layer on top, dropped when its part is over
-        if (xmasAt) {
-            const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 100);
-            if (e >= T.hud[0] && e < T.hud[1]) {
-                const o = out.xHud, sz = sizes.hud || HUD_DEFAULT;
-                if (!o.cur) { o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); }
-                push(o, 'hud', (cv) => XMAS.drawHud(cv, e), 'x' + fr, [[0, sz.h]], null, 'overlay', 5);
-            } else if (out.xHud.layer) { drop(out.xHud); out.xHud.cur = null; }
-            if (e >= T.cluster[0] && e < T.cluster[1]) {
-                const o = out.xPop;
-                if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-                push(o, 'popup', (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], WIDGET, 'alert', 5);
-            } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
-            if (e > XMAS.MS) xmasAt = 0;
-        }
+        if (xmasAt) eggFrame(now);
     });
 
     timer = setInterval(tick, FRAME_MS);
@@ -807,7 +813,7 @@ function start(ctx, src) {
     return {
         stop: () => { clearInterval(timer); disconnect(); },
         // the Christmas easter egg's cluster and HUD parts, from now
-        xmas: () => { xmasAt = Date.now(); },
+        xmas: () => { xmasAt = Date.now(); if (!eggTimer) { eggTimer = setInterval(safe('egg', () => eggFrame(Date.now())), 50); if (eggTimer.unref) eggTimer.unref(); } },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),
         // for previews: draw the pictures without a renderer
         _draw: { drawWidget, drawGlow, drawFlash, drawHud, drawHudTest, drawGuide },
