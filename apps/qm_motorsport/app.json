@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -953,6 +953,13 @@
     {
       "key": "hudLogo",
       "label": "HUD: Queensland Motorsport logo",
+      "type": "bool",
+      "default": true,
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "hudShine",
+      "label": "HUD: shine across the logo text",
       "type": "bool",
       "default": true,
       "group": "Cluster & HUD"
