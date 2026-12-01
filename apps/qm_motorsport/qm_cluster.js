@@ -481,6 +481,30 @@ function start(ctx, src) {
     let geoNow = geo();
     const trace = [];
     let widgetAt = 0;
+    const layerState = {}, lastRedo = {}, targetState = {};
+    /*
+     * The watchdog: the HUD (and the widget) were sometimes lost for good (the car took the HUD for navigation or a
+     * call and the layer never came back) until the setting was switched off and on. A layer that hasn't been shown
+     * for WATCH_MS, or that the service stalled or refused, is made again (at most once each REDO_MS), and every
+     * FULL_MS the whole picture is sent again in any case.
+     */
+    const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000;
+    function watch(o, name, now) {
+        if (!o.layer) return;
+        const st = layerState[o.layer], tg = targetState[name];
+        // (while the car has the target itself, parked: wait for it, the layer comes back when the target does)
+        const parked = tg && tg.state !== 'shown';
+        const bad = st && st.state !== 'shown' && (st.state === 'error' || st.state === 'stalled' || (!parked && now - Math.max(st.since, tg ? tg.since : 0) > WATCH_MS));
+        if (bad && now - (lastRedo[name] || 0) > REDO_MS) {
+            lastRedo[name] = now;
+            log.info('cluster: ' + name + ' layer ' + st.state + ' for ' + Math.round((now - st.since) / 1000) + ' s: made again');
+            delete layerState[o.layer];
+            drop(o);
+            return;
+        }
+        if (!o.fullAt) o.fullAt = now;
+        if (now - o.fullAt > FULL_MS) { o.fullAt = now; o.first = true; o.key = ''; }
+    }
     /** The trace has something to show moving (boost changed in the last 12 s): else no redraws for it. */
     const traceMoves = () => { let lo = Infinity, hi = -Infinity; trace.forEach((q) => { if (q[1] < lo) lo = q[1]; if (q[1] > hi) hi = q[1]; }); return hi - lo > 0.3; };      // when the widget layer was made (the overlays wait a little after it)      // boost over the last seconds, for the wide widget's trace
     // boost effects: blow-off flash after a quick drop from high boost
@@ -514,7 +538,20 @@ function start(ctx, src) {
             out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
         cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
-        cr.on('target', safe('target', (name, state, holder, reason) => { const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : ''); if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); } }));
+        cr.on('target', safe('target', (name, state, holder, reason) => {
+            const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : '');
+            if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); }
+            // a target shown again (after the car took it for navigation, a call, a layout change ...): send the whole
+            // picture again, the frames sent meanwhile may not have reached it
+            const o = name === 'hud' ? out.hud : name === 'widget' ? out.widget : null;
+            targetState[name] = { state, since: Date.now() };
+            if (o && state === 'shown') { o.first = true; o.key = ''; }
+        }));
+        // each layer's state (shown, waiting, suspended, stalled, hidden, error), for the watchdog in the frame tick
+        cr.on('layer', safe('layer', (ref, state, reason) => {
+            const was = layerState[ref];
+            if (!was || was.state !== state) { layerState[ref] = { state, since: Date.now() }; log.info('cluster: layer ' + ref + ' ' + state + (reason ? ' (' + reason + ')' : '')); }
+        }));
         cr.on('refused', safe('refused', (op, ref, reason) => log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason)));
         cr.on('error', safe('error', (e) => log.warn('cluster: ' + (e && e.message || e))));
         cr.connect();
@@ -640,6 +677,7 @@ function start(ctx, src) {
             const sh = peakNow ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
             if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
+            watch(o, 'widget', now);
         } else { drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; }
 
         // HUD
@@ -655,6 +693,7 @@ function start(ctx, src) {
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]]);
             }
             claim.hold(true);
+            watch(o, 'hud', now);
         } else { drop(out.hud); claim.hold(false); }
     });
 
