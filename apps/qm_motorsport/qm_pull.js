@@ -68,7 +68,9 @@ class PullCoach {
         if (thr < END_THR) { if (!this.lowAt) this.lowAt = now; if (now - this.lowAt > 250) return this._end(now, 'lift'); } else this.lowAt = 0;
         if (rpm < p.max - 400 || (gear != null && gear !== p.gear)) return this._end(now, 'shift');
         if (rpm > p.max) p.max = rpm;
-        p.samples.push([now, rpm, isNum(d.boost) ? d.boost : null, isNum(d.lambda) ? d.lambda : null, isNum(d.iat) ? d.iat : null, isNum(d.timing) ? d.timing : null]);
+        const n = (v) => (isNum(v) ? v : null);
+        // [t, rpm, boost, lambda, iat, timing, boost target, HPFP, LPFP, throttle, speed] (the Tune Analyser reads them all)
+        p.samples.push([now, rpm, n(d.boost), n(d.lambda), n(d.iat), n(d.timing), n(d.boostTarget), n(d.hpfp), n(d.lpfp), n(thr), n(d.speed)]);
         if (p.samples.length > 1200) this._end(now, 'long');     // a minute at 20 a second: not a pull any more
     }
 
@@ -86,6 +88,7 @@ class PullCoach {
         return { delta: now != null && then != null ? now - then : null, boost: best.p[r[1]] ? best.p[r[1]][1] : null, gear: c.gear };
     }
     report() { return this.last; }
+    lastPull() { return this.data.lastPull || null; }
     history() { return this.data.reports; }
 
     _end(now, why) {
@@ -134,6 +137,7 @@ class PullCoach {
             peak, lamMin, lamMax, iatRise, fade, knock, delta, best: isBest, first: !best, notes,
         };
         this.data.reports.unshift(this.last);
+        this.data.lastPull = { report: this.last, samples: S };      // the whole pull, for the Tune Analyser
         this.data.reports = this.data.reports.slice(0, KEEP);
         this._save();
         this.log.info('pull: ' + grade + ' ' + score + ' gear ' + c.gear + ' ' + this.last.rpm0 + '-' + this.last.rpm1 + ' rpm ' + secs.toFixed(2) + ' s' + (delta != null ? ' ' + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' s' : '') + (isBest ? ' BEST' : '') + ' (' + why + ')');

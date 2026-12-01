@@ -19,6 +19,7 @@ const ICONS = {
     fuel: (cv, P, c) => { cv.polyline([P.pt(4, 21), P.pt(4, 5), P.pt(13, 5), P.pt(13, 21)], 2.4, c); cv.line(...P.pt(2, 21), ...P.pt(15, 21), 2.4, c); cv.line(...P.pt(4, 11), ...P.pt(13, 11), 2.4, c); cv.polyline([P.pt(13, 9), P.pt(17, 11), P.pt(17, 17), P.pt(19, 17), P.pt(19, 8), P.pt(17, 6)], 2.4, c); },
     chassis: (cv, P, c) => { cv.polyline(P.arc(12, 12, 8, 0, 360), 2.4, c); cv.polyline(P.arc(12, 12, 2.5, 0, 360), 2.4, c); cv.line(...P.pt(12, 4), ...P.pt(12, 9.5), 2.4, c); cv.line(...P.pt(5, 15.5), ...P.pt(10, 13.3), 2.4, c); cv.line(...P.pt(19, 15.5), ...P.pt(14, 13.3), 2.4, c); },
     logger: (cv, P, c) => { cv.polyline([P.pt(3, 17), P.pt(8, 11), P.pt(12, 14), P.pt(17, 7), P.pt(21, 11)], 2.4, c); },
+    tune: (cv, P, c) => { cv.polyline(P.arc(12, 13, 9, 180, 360), 2.4, c); cv.line(...P.pt(12, 13), ...P.pt(17, 7), 2.4, c); cv.line(...P.pt(5, 18), ...P.pt(19, 18), 2.4, c); cv.polyline([P.pt(7, 21), P.pt(10, 18)], 2.4, c); },
     settings: (cv, P, c) => {
         cv.polyline(P.arc(12, 12, 3, 0, 360), 2.4, c);
         const pts = [];
