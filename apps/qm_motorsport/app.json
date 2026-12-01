@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -116,6 +116,10 @@
         [
           "qm",
           "Dash"
+        ],
+        [
+          "exhaust",
+          "Exhaust & Tune"
         ],
         [
           "engine",
@@ -890,6 +894,122 @@
       "type": "bool",
       "default": true,
       "group": "Screen"
+    },
+    {
+      "key": "sideNav",
+      "label": "Page menu down the left with the logo (off: tabs along the top)",
+      "type": "bool",
+      "default": true,
+      "group": "Screen"
+    },
+    {
+      "key": "arm",
+      "label": "Exhaust flap",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Disarmed · simulated (safe)"
+        ],
+        [
+          "on",
+          "Armed · moves the real flap"
+        ]
+      ],
+      "group": "Exhaust & Tune"
+    },
+    {
+      "key": "platform",
+      "label": "Tune on the engine unit",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Stock / detect"
+        ],
+        [
+          "mhd",
+          "MHD flash (flap through MHD, holds while driving)"
+        ]
+      ],
+      "group": "Exhaust & Tune"
+    },
+    {
+      "key": "hold",
+      "label": "Hold Open / Close",
+      "type": "choice",
+      "default": "on",
+      "options": [
+        [
+          "on",
+          "On · sent again every 15 s"
+        ],
+        [
+          "off",
+          "Off · the car takes over after ~20 s"
+        ]
+      ],
+      "group": "Exhaust & Tune"
+    },
+    {
+      "key": "closeLimit",
+      "label": "Close: hand back to the car above",
+      "type": "choice",
+      "default": "4000",
+      "options": [
+        [
+          "2500",
+          "2,500 rpm"
+        ],
+        [
+          "3000",
+          "3,000 rpm"
+        ],
+        [
+          "3500",
+          "3,500 rpm"
+        ],
+        [
+          "4000",
+          "4,000 rpm"
+        ],
+        [
+          "4500",
+          "4,500 rpm"
+        ],
+        [
+          "5000",
+          "5,000 rpm"
+        ],
+        [
+          "5500",
+          "5,500 rpm"
+        ],
+        [
+          "off",
+          "Never (not recommended)"
+        ]
+      ],
+      "group": "Exhaust & Tune"
+    },
+    {
+      "key": "tuner",
+      "label": "Tuning software (MHD map, Max Cooling)",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off · nothing is sent (safe)"
+        ],
+        [
+          "mhd",
+          "MHD · map switch, Max Cooling"
+        ]
+      ],
+      "group": "Exhaust & Tune"
     },
     {
       "key": "clusterWidget",

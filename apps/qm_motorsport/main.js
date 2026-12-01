@@ -24,6 +24,13 @@ const mgu = require('./kit/mgu');
 const QM = require('./qm_dash');
 const QMCluster = require('./qm_cluster');
 const QMAmbient = require('./qm_ambient');
+const QMEx = require('./qm_exhaust');
+const QMSide = require('./qm_side');
+const QMGuard = require('./qm_guard');
+// exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
+const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
+const { TuneControl } = require('./tune');
+const { AutoFlap } = require('./auto');
 QM.registerTheme(require('./kit/themes'));
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
@@ -42,7 +49,7 @@ const W = 1600, H = 520;
  * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
  */
 const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
-const PAGES = ['qm', 'engine', 'thermal', 'fuel', 'chassis'];
+const PAGES = ['qm', 'exhaust', 'engine', 'thermal', 'fuel', 'chassis'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
@@ -775,8 +782,34 @@ mgu.run({
         const GO = '#2fd27a';
 
         /** G20-style frame: tab bar with the page names along the top. */
+        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []);
+        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['CHASSIS', 'chassis']]
+            .concat(mixOn() ? [['MIX', 'mix']] : []).map((a) => ({ name: a[0], icon: a[1] }));
+        /*
+         * The design's page rail on the left (qm_side.js), in the room iDrive 8 leaves left of the centred page;
+         * null where there is no such room (or setting sideNav off): the tabs along the top then.
+         */
+        const SIDE_W = 132;
+        function sideRoom(cv) {
+            if (settings.get('sideNav') === false || settings.get('dashFull') === false) return null;
+            const pl = cv.place;
+            if (!pl || !pl.full || !(pl.scale > 0)) return null;
+            const mL = Math.floor(pl.ox / pl.scale);
+            if (mL < 110) return null;
+            const w = Math.min(SIDE_W, mL), ext = Math.max(0, Math.min(200, cv.extra || 0));
+            return { w, mL, s: pl.scale, oy: pl.oy, W: Math.floor(pl.w / pl.scale), bottom: G.BOTTOM + ext };
+        }
+        let side = null;
+        function drawSidePage(cv) {
+            if (!side) return;
+            cv.xf(side.s, 0, side.oy);
+            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: page, offX: -side.mL,
+                pick: (i) => { page = i; return render(); } });
+            cv.xf();
+        }
         function header(cv, t) {
-            G.frame(cv, t, ['Dash', 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []), page, [usingDemo() && { text: 'DEMO' }]);
+            if (side && cv.chrome) { G.frame(cv, t, [], -1, [usingDemo() && { text: 'DEMO' }]); return; }   // pages: the rail
+            G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }]);
             if (!cv.chrome) QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G);   // the kit's own header (chrome) shows the app's name itself
         }
 
@@ -856,16 +889,55 @@ mgu.run({
                 G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
                 red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
                 gearText, peakBoost: settings.get('peaks') ? pk.boost : null,
-                full: settings.get('dashFull') !== false,
+                full: settings.get('dashFull') !== false, left: side ? side.w : 0,
             });
         }
+
+        /* ---- Exhaust & Tune (qm_exhaust.js): the flap and the MHD tune ---- */
+        const liveRpm = () => (usingDemo() || !G.isNum(live.rpm) ? null : live.rpm);
+        const flap = new FlapController(ctx);
+        const tune = new TuneControl(ctx, { rpm: liveRpm });
+        const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
+        let flapAngle = 0.18;
+        const flapPress = (mode) => () => autoFlap.press(mode).catch((e) => log.warn('flap: ' + (e && e.message || e)));
+        const tuneAct = (fn) => () => fn().catch((e) => log.warn('tune: ' + (e && e.message || e)));
+        const exActs = {
+            oem: flapPress('OEM'), open: flapPress('OPEN'), close: flapPress('CLOSED'), drive: flapPress('DRIVE'),
+            map: (n) => tuneAct(() => tune.setMap(n)), cooling: (on) => tuneAct(() => tune.setCooling(on)),
+        };
+        function drawExhaustPage(cv, t) {
+            const v = flap.view(), tgt = QMEx.targetAngle(v);
+            flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
+            v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
+            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on' };
+            if (side) {     // full screen, right of the rail
+                cv.xf(side.s, side.w * side.s, side.oy);
+                QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
+                cv.xf();
+            } else QMEx.drawExhaust(cv, t, ex, exActs, G);
+        }
+        // start: detect the engine unit (read-only), then lock its link to the exact flap / MHD writes (qm_guard.js)
+        (async () => {
+            await flap.start();
+            if (flap.link && flap.link.diag) QMGuard.guard(flap.link.diag, log, QMGuard.WRITES);
+            await tune.start(flap.link);
+            if (flap.link && flap.link.onAvailable) flap.link.onAvailable((on) => flap.refresh().then(() => tune.refresh()).then(() => (on ? autoFlap.linkUp() : null)).catch((e) => log.warn('flap link: ' + e)));
+            log.info('exhaust: ' + flap.source + ', ' + flap.adapter.name);
+        })().catch((e) => log.warn('exhaust start: ' + (e && e.stack || e)));
+        ctx.signals.watch('de.bmw.infotainment.drivingexcitement.FES', '1', {
+            statusFESVehicleDynamicSwitchHMI: (s) => { const p = autoFlap.driveMode(s && s.actualValueModeDrivingExperience); if (p && p.catch) p.catch(() => {}); },
+        }, log).catch(() => {});
+        setInterval(() => { autoFlap.tick().catch((e) => log.warn('flap rpm: ' + e)); }, 250);
+        settings.onChange((key) => Promise.resolve(FLAP_KEYS.indexOf(key) >= 0 && flap.refresh())
+            .then(() => key === 'tuner' && tune.refresh()).then(() => autoFlap.settingsChanged(key))
+            .catch((e) => log.warn('exhaust settings: ' + e)));
 
         function qmOpts() {
             const pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
             return {
                 G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
                 red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
-                gearText, full: settings.get('dashFull') !== false,
+                gearText, full: settings.get('dashFull') !== false, side: !!side,
             };
         }
         function drawRailsPage(cv, t, d) {
@@ -1228,8 +1300,10 @@ mgu.run({
             const t = ctx.theme(), d = data();
             const cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= pageCount()) page = 0;
-            [drawQmPage, drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
-            if (page > 0) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
+            side = sideRoom(cv);
+            [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
+            if (page > 1) drawRailsPage(cv, t, d);     // QM side panels in the room beside the M Vitals pages
+            drawSidePage(cv);
             header(cv, t);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);

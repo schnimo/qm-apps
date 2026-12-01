@@ -92,8 +92,10 @@ function drawQm(cv, t, d, o) {
     let W = 1600;
     const full = o.full !== false && pl && pl.full && pl.scale > 0;
     if (full) {
-        W = Math.max(1600, Math.floor(pl.w / pl.scale));
-        cv.xf(pl.scale, 0, pl.oy);           // iDrive 8: the surface starts at the area's left edge (x 0)
+        // o.left: the page rail's width (qm_side.js), left of the page; the page starts right of it
+        const left = Math.max(0, o.left || 0);
+        W = Math.max(1600, Math.floor(pl.w / pl.scale) - left);
+        cv.xf(pl.scale, left * pl.scale, pl.oy);           // iDrive 8: the surface starts at the area's left edge (x 0)
     }
     const dx = W - 1600, B = G.BOTTOM + ext;
     background(cv, G, W, B - T0 + 8);
@@ -252,7 +254,7 @@ function drawRails(cv, t, d, o) {
         items.forEach((it, i) => tile(cv, G, x, top + 8 + i * (th + gap), w, th, it));
     };
     const b = o.P(d.boost), max = o.boostMax;
-    if (mL >= 180) {
+    if (mL >= 180 && !o.side) {
         bg(0, mL);
         const gr = o.gearText(d);
         stack(20, mL - 40, [
