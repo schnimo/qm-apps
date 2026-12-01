@@ -152,13 +152,19 @@ function drawTune(cv, t, G, ui, lay) {
     if (!pull || !pull.samples || pull.samples.length < 5) {
         if (!ui.active) {
             cv.text('TUNE ANALYSER', lx + 26, top + 44, 28, CREAM, { font: 'bold', spacing: 0.1 });
-            const steps = ['Warm up: oil over 80 °C.', 'Somewhere safe and legal: a track or a closed road.', '3rd gear, about 2,500 rpm, then full throttle.', 'Hold it to near the redline, then lift.', 'The analysis shows here, and on the cluster.'];
+            // the steps, live: done ones ticked green, the one you're on gold, the rest grey
+            const oil = ui.oil, warm = isNum(oil) && oil >= 80;
+            const oilTxt = isNum(oil) ? ' · now ' + Math.round(ui.tU === '°F' ? oil * 1.8 + 32 : oil) + ' ' + (ui.tU || '°C') : '';
+            const steps = ['Warm up: oil over ' + (ui.tU === '°F' ? '176 °F' : '80 °C') + (oilTxt || '.'), 'Somewhere safe and legal: a track or a closed road.', '3rd gear, about 2,500 rpm, then full throttle.', 'Hold it to near the redline, then lift.', 'The analysis shows here, and on the cluster.'];
+            const at = warm ? 2 : 0;       // step 2 can't be seen from the car: it counts as done once warm
             steps.forEach((s2, i) => {
-                const y = top + 100 + i * 62;
-                cv.circle(lx + 46, y - 6, 18, i === 2 ? GOLD : '#2a2d33');
-                cv.text(String(i + 1), lx + 46, y + 1, 18, i === 2 ? '#111111' : CREAM, { align: 'center', font: 'bold' });
-                cv.text(s2, lx + 80, y + 1, 19, CREAM);
+                const y = top + 100 + i * 62, done = i < at, now = i === at;
+                cv.circle(lx + 46, y - 6, 18, done ? GREEN : now ? GOLD : '#2a2d33');
+                if (done) cv.polyline([[lx + 38, y - 6], [lx + 44, y], [lx + 55, y - 13]], 3, '#111111');
+                else cv.text(String(i + 1), lx + 46, y + 1, 18, now ? '#111111' : CREAM, { align: 'center', font: 'bold' });
+                cv.text(s2, lx + 80, y + 1, 19, done ? DIM : now ? CREAM : '#cfcbc2', now ? { font: 'bold' } : undefined);
             });
+            cv.text(warm ? 'Ready: do a full-throttle pull' : 'Warming up…', lx + 26, bot - 24, 16, warm ? GREEN : ORANGE, { font: 'bold', spacing: 0.2 });
         }
         cv.text('WAITING FOR A PULL', rx + rw / 2, top + (bot - top) / 2, 26, '#5a5e66', { align: 'center', font: 'bold', spacing: 0.3 });
         return;
