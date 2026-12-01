@@ -43,10 +43,11 @@ function pen(cx, cy, k) {
  * kit's renderer (mgu-render/1) takes no pixel images, so the picture is drawn as rectangles once, into a layer.
  */
 let runs = null;
-function badgeRuns(em) {
-    if (runs) return runs;
-    runs = [];
-    const bg = [8, 9, 11], Q = 12;
+function badgeRuns(em, bgc) {
+    if (runs && !bgc) return runs;
+    const out = [];
+    if (!bgc) runs = out;
+    const bg = bgc || [8, 9, 11], Q = 12;
     const col = (i) => { const a = em.d[i + 3] / 255; return [0, 1, 2].map((k) => Math.min(255, Math.round((em.d[i + k] * a + bg[k] * (1 - a)) / Q) * Q)); };
     for (let y = 0; y < em.h; y++) {
         let x = 0;
@@ -54,11 +55,24 @@ function badgeRuns(em) {
             const c = col((y * em.w + x) * 4), key = c.join();
             let e = x + 1;
             while (e < em.w && col((y * em.w + e) * 4).join() === key) e++;
-            if (c[0] + c[1] + c[2] > 3 * Q) runs.push([x, y, e - x, c]);
+            if (bgc ? em.d[(y * em.w + x) * 4 + 3] > 40 : c[0] + c[1] + c[2] > 3 * Q) out.push([x, y, e - x, c]);
             x = e;
         }
     }
-    return runs;
+    return out;
+}
+/**
+ * The big badge (badge160, 133 x 160) as a layer of runs mixed over bg (the Christmas easter egg's night sky):
+ * { L, w, h } to blit (scaled with the recorder's xf), or null.
+ */
+const bigCache = {};
+function bigBadge(G, bg) {
+    const em = require('./qm_art').get('badge160');
+    if (!em) return null;
+    const key = 'qm.badge160.' + bg.join('_');
+    if (!bigCache[key]) { const R = badgeRuns(em, bg); bigCache[key] = R; }
+    const R = bigCache[key];
+    return { L: G.layer(key, em.w, em.h, (c) => R.forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3]))), w: em.w, h: em.h };
 }
 /** Each row's opaque part of the badge [left, right] (null: none), for the sweep to stay on the shield. */
 let rows = null;
@@ -156,4 +170,4 @@ function drawSide(cv, G, o) {
     });
 }
 
-module.exports = { drawSide, ICONS };
+module.exports = { drawSide, ICONS, bigBadge };

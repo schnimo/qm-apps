@@ -1424,7 +1424,15 @@ mgu.run({
             drawSidePage(cv);
             header(cv, t);
             // the Christmas easter egg over the whole screen, 7 s
-            if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { if (side) { cv.xf(side.s, 0, side.oy); QMXmas.drawMain(cv, side.W, side.bottom, e); } else { cv.xf(); QMXmas.drawMain(cv, W, H, e); } cv.xf(); } else xmasAt = 0; }
+            if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
+                    // the badge: a layer of runs over the night sky's middle colour, scaled up with the recorder's xf
+                    const logo = (c, x, y, h) => {
+                        const B = QMSide.bigBadge(G, [13, 32, 66]);
+                        if (!B || typeof c.blit !== 'function') return;
+                        const k = h / B.h;
+                        c.xf(s0 * k, ox0 + x * s0, oy0 + y * s0); c.blit(B.L, 0, 0); c.xf(s0, ox0, oy0);
+                    };
+                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, side ? side.W : W, side ? side.bottom : H, e, logo); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
