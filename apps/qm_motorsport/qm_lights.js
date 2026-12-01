@@ -107,7 +107,7 @@ function button(cv, x, y, w, h, text, fill, tc, run, key, size) {
     const s = h * 0.25;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], fill);
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, size || 20, tc, { align: 'center', font: 'bold', spacing: 0.15 });
-    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6);
+    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s);
 }
 
 function drawLights(cv, t, G, L, lay) {
@@ -123,8 +123,8 @@ function drawLights(cv, t, G, L, lay) {
     lines.forEach((l, i) => cv.text(l, lx + 26, top + 116 + i * 24, 17, '#cfcbc2'));
     const why = L.gate(), run = L.running;
     let state, sc;
-    if (!L.enabled()) { state = 'Switch on in Settings › Exhaust & Tune › Light show'; sc = DIM; }
-    else if (L.finding) { state = 'Finding the lamp control…'; sc = GOLD; }
+    if (!L.enabled()) { state = 'Switch on in Settings: Exhaust & Tune, Light show'; sc = DIM; }
+    else if (L.finding) { state = 'Finding the lamp control...'; sc = GOLD; }
     else if (L.err) { state = 'Lamp control not reached: ' + L.err; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered on this car'; sc = ORANGE; }
     else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : run === 'sequence' ? 'Sequence' : 'Strobe') + ' running'; sc = GREEN; }

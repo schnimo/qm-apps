@@ -94,6 +94,17 @@ const CTL_RETRIES = 3, CTL_RETRY_MS = 30000;   // connecting again for the contr
 // the HMI's page animation when a screen opens (the picture shows after it)
 const SHOW_DELAY_MS = 350;
 
+/**
+ * A slanted button's corners (the target's box x, y, w, h, its top edge moved right by sl), grown by d all round
+ * (d keeps the sides parallel: the slanted sides move out along x by d times the slope's length); closed adds the first corner again.
+ */
+function slantPts(x, y, w, h, sl, d, closed) {
+    const e = d * Math.sqrt(1 + (sl / h) * (sl / h));
+    const p = [[x + sl - e + d * sl / h, y - d], [x + w + e + d * sl / h, y - d], [x + w - sl + e - d * sl / h, y + h + d], [x - e - d * sl / h, y + h + d]];
+    if (closed) p.push(p[0]);
+    return p;
+}
+
 class Display {
     constructor(ui, log, spec, settings, themeFn) {
         this.ui = ui; this.log = log; this.spec = spec; this.settings = settings; this.theme = themeFn;
@@ -890,8 +901,14 @@ class Display {
             // lit at once and fading; a ring in the selection colour spreading from it and fading (as the Store's)
             const px = pp.x * k + pl.ox, py = pp.y * k + pl.oy, pw = pp.w * k, ph = pp.h * k, pr = (pp.r != null ? pp.r : pp.h / 2) * k;
             const f = age / PRESS_MS, d = (2 + 14 * f) * k;
-            c.roundRect(px, py, pw, ph, pr, G.withAlpha(t.sel || t.accent, 0.35 * (1 - f)));
-            c.strokeRoundRect(px - d, py - d, pw + 2 * d, ph + 2 * d, pr + d, (3 * (1 - f) + 1) * k, G.withAlpha(t.sel || t.accent, 0.7 * (1 - f)));
+            if (pp.slant) {
+                const sl = pp.slant * k;
+                c.quad(slantPts(px, py, pw, ph, sl, 0), G.withAlpha(t.sel || t.accent, 0.35 * (1 - f)));
+                c.polyline(slantPts(px, py, pw, ph, sl, d, true), (3 * (1 - f) + 1) * k, G.withAlpha(t.sel || t.accent, 0.7 * (1 - f)));
+            } else {
+                c.roundRect(px, py, pw, ph, pr, G.withAlpha(t.sel || t.accent, 0.35 * (1 - f)));
+                c.strokeRoundRect(px - d, py - d, pw + 2 * d, ph + 2 * d, pr + d, (3 * (1 - f) + 1) * k, G.withAlpha(t.sel || t.accent, 0.7 * (1 - f)));
+            }
         }
         // the controller on a page that scrolls: a frame round the page; on a list (cv.scroll = { y, bar }) its
         // scroll bar in the colour of the selection (bar: where the page drew it, so it moves with the list)
@@ -902,8 +919,15 @@ class Display {
         if (pt) {
             const S = t.sel || t.accent, fx = pt.x * k + pl.ox, fy = pt.y * k + pl.oy, fw = pt.w * k, fh = pt.h * k, fr = (pt.r != null ? pt.r : pt.h / 2) * k;
             // (QM: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
-            c.roundRect(fx, fy, fw, fh, fr, G.withAlpha(S, 0.12));
-            c.strokeRoundRect(fx - 2, fy - 2, fw + 4, fh + 4, fr + 2, 2.5, G.withAlpha(S, 0.9));
+            if (pt.slant) {
+                // a slanted button: the mark takes its shape (a soft fill and an outline just outside it)
+                const sl = pt.slant * k;
+                c.quad(slantPts(fx, fy, fw, fh, sl, 0), G.withAlpha(S, 0.12));
+                c.polyline(slantPts(fx, fy, fw, fh, sl, 3, true), 2.5, G.withAlpha(S, 0.9));
+            } else {
+                c.roundRect(fx, fy, fw, fh, fr, G.withAlpha(S, 0.12));
+                c.strokeRoundRect(fx - 2, fy - 2, fw + 4, fh + 4, fr + 2, 2.5, G.withAlpha(S, 0.9));
+            }
         }
         // the strip's bottom edge continues under the see-through part
         if (!noHead) {

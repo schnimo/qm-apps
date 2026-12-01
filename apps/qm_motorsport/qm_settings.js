@@ -35,10 +35,10 @@ let OFFX = 0;
 const groupOf = (s) => GROUP_OF[s.key] || GROUP_OF[s.group] || s.group || 'System';
 function fit(cv, s, size, w, opt) {
     if (cv.textWidth(s, size, opt) <= w) return s;
-    while (s.length > 3 && cv.textWidth(s + '…', size, opt) > w) s = s.slice(0, -1);
-    return s + '…';
+    while (s.length > 3 && cv.textWidth(s + '...', size, opt) > w) s = s.slice(0, -1);
+    return s + '...';
 }
-function target(cv, x, y, w, h, run, key, r) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r); }
+function target(cv, x, y, w, h, run, key, r, sl) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl); }
 function panel(cv, x, y, w, h) {
     const k = 22;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
@@ -48,7 +48,7 @@ function arrowBtn(cv, x, y, s, dir, on, run, key) {
     cv.quad([[x + 8, y], [x + s + 8, y], [x + s, y + s], [x, y + s]], on ? '#2a2d33' : '#191b1f');
     const cx = x + s / 2 + 4, cy = y + s / 2, c = on ? CREAM : '#4a4e55';
     cv.polyline(dir < 0 ? [[cx + 5, cy - 9], [cx - 5, cy], [cx + 5, cy + 9]] : [[cx - 5, cy - 9], [cx + 5, cy], [cx - 5, cy + 9]], 3, c);
-    if (on) target(cv, x, y, s + 8, s, run, key);
+    if (on) target(cv, x, y, s + 8, s, run, key, 6, 8);
 }
 /** previous value of a choice / number setting (the kit only has next: cycle) */
 function prev(settings, s) {
@@ -151,7 +151,7 @@ function drawSettings(cv, t, G, ui, lay) {
         if (c.kind === 'colour') {
             const v = Number(st.get(s.key));
             cv.text(fit(cv, s.label.replace(/ \(number in the car's ambient menu\)/, ''), 17, w - 300, { font: 'bold' }), x + 18, y + 28, 17, CREAM, { font: 'bold' });
-            cv.text(amb && amb.preview ? 'Showing colour ' + amb.preview + ' in the cabin…' : 'Tap a colour to pick it and see it in the cabin', x + w - 18, y + 28, 14, amb && amb.preview ? GOLD : DIM, { align: 'right' });
+            cv.text(amb && amb.preview ? 'Showing colour ' + amb.preview + ' in the cabin...' : 'Tap a colour to pick it and see it in the cabin', x + w - 18, y + 28, 14, amb && amb.preview ? GOLD : DIM, { align: 'right' });
             const n = SWATCH.length, sg = 10, sw = Math.min(90, (w - 36 - sg * (n - 1)) / n), sy = y + 46, sh = h - 60;
             for (let k = 0; k < n; k++) {
                 const sx = x + 18 + k * (sw + sg), sel = v === k + 1;
@@ -197,7 +197,7 @@ function drawPicker(cv, ui, rx, top, rw, bot) {
     const bx = rx + rw - 150, by = top + 16;
     cv.quad([[bx + 8, by], [bx + 128, by], [bx + 120, by + 36], [bx, by + 36]], '#2a2d33');
     cv.text('BACK', bx + 64, by + 25, 16, CREAM, { align: 'center', font: 'bold', spacing: 0.2 });
-    target(cv, bx, by, 128, 36, () => { S.pick = null; }, 'set.back');
+    target(cv, bx, by, 128, 36, () => { S.pick = null; }, 'set.back', 6, 8);
     const vals = valuesOf(st, s), cur = st.get(s.key);
     const cols = vals.length > 8 ? 3 : 2, bw = (rw - 48 - (cols - 1) * 12) / cols, bh = 54, y0 = top + 70;
     const rows = Math.max(1, Math.floor((bot - 16 - y0 + 10) / (bh + 10))), per = rows * cols, pages = Math.ceil(vals.length / per);

@@ -73,7 +73,7 @@ class Music {
 
 /* ---------------- the page ---------------- */
 let OFFX = 0;
-const target = (cv, x, y, w, h, run, key, r) => { if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r); };
+const target = (cv, x, y, w, h, run, key, r, sl) => { if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl); };
 function panel(cv, x, y, w, h) {
     const k = 22;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
@@ -83,7 +83,7 @@ function button(cv, x, y, w, h, text, fill, tc, run, key, size) {
     const s = h * 0.25;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], fill);
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, size || 18, tc, { align: 'center', font: 'bold', spacing: 0.15 });
-    target(cv, x, y, w + s, h, run, key);
+    target(cv, x, y, w + s, h, run, key, 6, s);
 }
 
 function drawMusic(cv, t, G, M, lay) {
@@ -110,8 +110,8 @@ function drawMusic(cv, t, G, M, lay) {
     button(cv, lx + 20, fy, fw, 40, 'FILL', '#1e2126', playing ? '#4a4e55' : GOLD, playing ? null : () => M.fill(), 'mu.fill', 15);
     button(cv, lx + 20 + fw + 22, fy, fw, 40, 'CLEAR', '#1e2126', playing ? '#4a4e55' : CREAM, playing ? null : () => M.clear(), 'mu.clear', 15);
     let state, sc;
-    if (!L.enabled()) { state = 'Switch on: Settings › Exhaust & Tune'; sc = DIM; }
-    else if (L.finding) { state = 'Finding the lamp control…'; sc = GOLD; }
+    if (!L.enabled()) { state = 'Switch on in Settings: Exhaust & Tune'; sc = DIM; }
+    else if (L.finding) { state = 'Finding the lamp control...'; sc = GOLD; }
     else if (L.lamps && L.lamps.kind && L.lamps.kind !== 'fn') { state = 'Needs the body controller\'s light functions'; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered'; sc = ORANGE; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
@@ -156,7 +156,7 @@ function drawMusic(cv, t, G, M, lay) {
         }
     });
     const busyStep = lit.reduce((a, b) => Math.max(a, b.length), 0), ms = M.stepMs();
-    if (busyStep * 200 > ms) cv.text('Some steps light ' + busyStep + ' lights: the car switches about 5 a second, so those steps run long', rx + 26, bot - 8, 13, ORANGE);
+    if (busyStep * 200 > ms) cv.text('Busy steps (' + busyStep + ' lights) play a little slow', rx + 26, bot - 8, 13, ORANGE);
 }
 
 module.exports = { Music, drawMusic };

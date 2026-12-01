@@ -149,7 +149,7 @@ class Logger {
         const st0 = this.usbStatus();
         if (!st0) { this.usb.note = 'Needs the mdev-usb tool from the MGU Store'; return; }
         if (!st0.mount) { this.usb.note = 'Plug in a USB stick (FAT32 / exFAT)'; return; }
-        this.usb = { busy: true, note: 'Getting the stick ready…' };
+        this.usb = { busy: true, note: 'Getting the stick ready...' };
         const ask = () => { try { fs.writeFileSync(path.join(USB, 'request'), String(Math.floor(Date.now() / 1000))); } catch (e) {} };
         const keep = setInterval(ask, 1000); ask();
         try {
@@ -166,7 +166,7 @@ class Logger {
                 try { if (fs.statSync(dst).size === f.size) continue; } catch (e) {}
                 // copied in the background (a big log to a slow stick would otherwise hold the app up)
                 await new Promise((res, rej) => fs.copyFile(path.join(this.dir, f.name), dst, (e) => (e ? rej(e) : res())));
-                n++; this.usb.note = 'Copied ' + n + '…';
+                n++; this.usb.note = 'Copied ' + n + '...';
             }
             this.usb = { busy: false, note: n ? n + ' log' + (n > 1 ? 's' : '') + ' copied to QM_logs on ' + (st.label || 'the stick') : 'All logs already on the stick' };
         } catch (e) {
@@ -187,7 +187,7 @@ function button(cv, x, y, w, h, text, fill, tc, run, key, size) {
     const s = h * 0.25;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], fill);
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, size || 18, tc, { align: 'center', font: 'bold', spacing: 0.15 });
-    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6);
+    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s);
 }
 const fmtT = (ms) => { const s = ms / 1000, m = Math.floor(s / 60); return pad(m) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60).toFixed(1); };
 const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
@@ -293,7 +293,7 @@ function drawLogger(cv, t, L, G, lay) {
     });
     if (!files.length) cv.text('No logs yet: press START, or turn on auto-record', rx + 24, ry2 + 72, 16, DIM);
     const ex = rx + rw - ew - 34;
-    button(cv, ex, ry2 + 22, ew - 20, 66, L.usb.busy ? 'EXPORTING…' : 'EXPORT TO USB', GOLD, '#111111', () => { L.exportUsb().catch(() => {}); }, 'log.usb', 18);
+    button(cv, ex, ry2 + 22, ew - 20, 66, L.usb.busy ? 'EXPORTING...' : 'EXPORT TO USB', GOLD, '#111111', () => { L.exportUsb().catch(() => {}); }, 'log.usb', 18);
     cv.text(L.usb.note || 'CSV · opens in Datazap / Excel', ex + (ew - 20) / 2 + 8, ry2 + 110, 13, L.usb.note && /USB:|Needs|Plug/.test(L.usb.note) ? ORANGE : DIM, { align: 'center' });
 }
 

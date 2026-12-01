@@ -122,7 +122,7 @@ class PullCoach {
         if (lamMax != null && lamMax > 0.9) { const pen = Math.min(40, (lamMax - 0.9) * 500); score -= pen; if (pen >= 8) notes.push('LEAN ' + lamMax.toFixed(2)); }
         if (iatRise != null && iatRise > 8) { const pen = Math.min(20, (iatRise - 8) * 2); score -= pen; if (pen >= 6) notes.push('IAT +' + Math.round(iatRise) + '°'); }
         if (fade != null && fade > 0.15) { const pen = Math.min(20, (fade - 0.15) * 100); score -= pen; if (pen >= 5) notes.push('BOOST FADE ' + Math.round(fade * 100) + '%'); }
-        if (knock > 3) { const pen = Math.min(20, (knock - 3) * 5); score -= pen; notes.push('TIMING −' + knock.toFixed(1) + '°'); }
+        if (knock > 3) { const pen = Math.min(20, (knock - 3) * 5); score -= pen; notes.push('TIMING -' + knock.toFixed(1) + '°'); }
         score = Math.max(0, Math.round(score));
         const grade = score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F';
         // against the best in this gear, over the rpm both covered

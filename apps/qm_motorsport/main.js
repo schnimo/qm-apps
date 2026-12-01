@@ -998,7 +998,7 @@ mgu.run({
                 const on = exTab.tab === it[1], y = top + 14, h = 32;
                 cv.quad([[x + 8, y], [x + bw[i] + 8, y], [x + bw[i], y + h], [x, y + h]], on ? '#f5b814' : '#24272c');
                 cv.text(it[0], x + bw[i] / 2 + 4, y + 22, 14, on ? '#111111' : '#f4f0e6', { align: 'center', font: 'bold', spacing: 0.2 });
-                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] !== 'exhaust') lights.ensure(); }, 'ex.tab.' + it[1], 6);
+                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] !== 'exhaust') lights.ensure(); }, 'ex.tab.' + it[1], 6, 8);
                 x += bw[i] + 12;
             });
         }

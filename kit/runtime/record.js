@@ -113,7 +113,9 @@ class Recorder {
      * key names it from frame to frame (the controller stays on it). Drawn by the caller; where the kit
      * runs the screen (display.js) it rings the one the controller is on.
      */
-    target(x, y, w, h, run, key, r) { this.targets.push({ x, y, w, h, run, key: String(key), r }); return this; }
+    // slant (optional): a slanted button (its top edge moved right by slant, the target's box holding it all): the
+    // controller's mark follows that shape instead of a rounded box
+    target(x, y, w, h, run, key, r, slant) { this.targets.push({ x, y, w, h, run, key: String(key), r, slant: slant > 0 ? slant : 0 }); return this; }
 
     /* ---------- canvas.js API ---------- */
     /** Draw pixel image `id` (see setImage) scaled into x, y, w, h (nearest pixel). */

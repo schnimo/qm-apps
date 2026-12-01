@@ -24,7 +24,7 @@ function button(cv, x, y, w, h, text, on, run, key, grey) {
     const s = h * SK;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], grey ? '#191b1f' : on ? GOLD : '#1e2126');
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, 19, grey ? '#4a4e55' : on ? '#111111' : CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
-    if (run && !grey && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key);
+    if (run && !grey && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s);
 }
 function tag(cv, text, x, y, c) {
     const w = cv.textWidth(text, 14, { font: 'bold', spacing: 0.2 }) + 28;
@@ -58,7 +58,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const state = f.confirmed && f.confirmed !== 'UNKNOWN' ? f.confirmed : f.requested;
     const word = WORD[state] || String(state || '—');
     cv.text(word, lx + 250, top + 182, 104, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
-    const sub = f.busy ? 'Sending…' : f.error ? String(f.error).slice(0, 48) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
+    const sub = f.busy ? 'Sending...' : f.error ? String(f.error).slice(0, 48) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
     cv.text(sub, lx + 254, top + 218, 20, f.error ? ORANGE : '#cfcbc2');
     // modes: AUTO (hand back to the car), OPEN, CLOSED, DRIVE MODE (follows the driving mode)
     const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4, by = top + 270;

@@ -104,7 +104,7 @@ class FaultScanner {
     async quiet() { await new Promise((r) => setTimeout(r, 1200)); }
     async scan() {
         if (this.busy) return;
-        this.phase = 'scanning'; this.msg = 'Asking every control unit…'; this.replies = 0;
+        this.phase = 'scanning'; this.msg = 'Asking every control unit...'; this.replies = 0;
         try {
             const d = await this.link();
             await this.quiet();
@@ -151,7 +151,7 @@ class FaultScanner {
         if (!this.scan_ || !this.count()) { this.msg = this.scan_ ? 'Nothing to clear' : 'Scan first'; return; }
         if (!this.armed || Date.now() - this.armed > 5000) { this.armed = Date.now(); return; }
         this.armed = 0;
-        this.phase = 'clearing'; this.msg = 'Clearing every control unit…';
+        this.phase = 'clearing'; this.msg = 'Clearing every control unit...';
         const failed = [];
         try {
             const d = await this.link();
@@ -161,7 +161,7 @@ class FaultScanner {
             for (const e of this.scan_.ecus.filter((x) => x.dtcs.length)) {
                 const r = all.get(e.addr);
                 if (r && r[0] === 0x54) continue;
-                this.msg = 'Clearing ' + ecuName(e.addr) + '…';
+                this.msg = 'Clearing ' + ecuName(e.addr) + '...';
                 try { const why = await this.clearUnit(d, e.addr); if (why) failed.push(ecuName(e.addr) + ': ' + why); } catch (err) { failed.push(ecuName(e.addr) + ': ' + (err.message || err)); }
             }
             if ((this.scan_.pcodes || []).length) { try { await d.physical(0x12, 0x04, [], 4000, (u) => u[0] === 0x44 || (u[0] === 0x7F && u[1] === 0x04)); } catch (e) { this.log.warn('faults: OBD 04: ' + e); } }
@@ -187,12 +187,12 @@ function button(cv, x, y, w, h, text, fill, tc, run, key) {
     const s = h * 0.25;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], fill);
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, 19, tc, { align: 'center', font: 'bold', spacing: 0.15 });
-    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6);
+    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s);
 }
 function fit(cv, s, size, w, opt) {
     if (cv.textWidth(s, size, opt) <= w) return s;
-    while (s.length > 3 && cv.textWidth(s + '…', size, opt) > w) s = s.slice(0, -1);
-    return s + '…';
+    while (s.length > 3 && cv.textWidth(s + '...', size, opt) > w) s = s.slice(0, -1);
+    return s + '...';
 }
 const SEVC = { crit: RED, warn: ORANGE, dim: DIM };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
