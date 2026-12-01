@@ -919,7 +919,12 @@ class Display {
         if (pt) {
             const S = t.sel || t.accent, fx = pt.x * k + pl.ox, fy = pt.y * k + pl.oy, fw = pt.w * k, fh = pt.h * k, fr = (pt.r != null ? pt.r : pt.h / 2) * k;
             // (QM: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
-            if (pt.slant) {
+            if (pt.mark === 'glow') {
+                // an icon: a soft glow of the theme's colour spreading round it, brightest in the middle, no outline
+                for (let i = 5; i >= 1; i--) { const g = i * 3 * k; c.roundRect(fx - g, fy - g, fw + 2 * g, fh + 2 * g, fr + g, G.withAlpha(S, 0.05)); }
+                c.roundRect(fx, fy, fw, fh, fr, G.withAlpha(S, 0.22));
+                c.roundRect(fx + fw * 0.2, fy + fh - 3 * k, fw * 0.6, 3 * k, 1.5 * k, G.withAlpha(S, 0.95));
+            } else if (pt.slant) {
                 // a slanted button: the mark takes its shape (a soft fill and an outline just outside it)
                 const sl = pt.slant * k;
                 c.quad(slantPts(fx, fy, fw, fh, sl, 0), G.withAlpha(S, 0.12));
