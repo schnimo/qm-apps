@@ -396,10 +396,13 @@ function drawPopup(cv, p) {
 function drawHud(cv, s, o, flash) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    if (o.splash) {          // start-up: the Queensland Motorsport badge for a few seconds
-        const b = ART.get('badge160');
-        if (b) cv.blit(b, Math.round((W - b.w) / 2), Math.round((H - b.h) / 2));
-        else { cv.text('QUEENSLAND', W / 2, 96, 40, '#f7f4ec', { align: 'center', font: 'bold' }); cv.text('MOTORSPORT', W / 2, 140, 40, GOLD, { align: 'center', font: 'bold' }); }
+    if (o.splash) {          // start-up, 4 s: the plain wordmark, big (white over gold, a gold underline)
+        const fs1 = Math.min(52, Math.floor(W / 7)), fw = cv.textWidth('QUEENSLAND', fs1, { font: 'bold', spacing: 0.06 });
+        const k = Math.min(1, (W - 24) / fw), size = Math.floor(fs1 * k), cy = H / 2;
+        cv.text('QUEENSLAND', W / 2, cy - 6, size, '#f7f4ec', { align: 'center', font: 'bold', spacing: 0.06 });
+        cv.text('MOTORSPORT', W / 2, cy + size * 0.95, size, GOLD, { align: 'center', font: 'bold', spacing: 0.06 });
+        const uw = cv.textWidth('MOTORSPORT', size, { font: 'bold', spacing: 0.06 });
+        seg(cv, W / 2 - uw / 2 + 8, cy + size * 0.95 + 8, uw - 8, 5, GOLD);
         return;
     }
     // two bars across the top: RPM (to the redline, flashing red there) and boost (to the boost limit)
@@ -518,10 +521,9 @@ function start(ctx, src) {
     // boost effects: blow-off flash after a quick drop from high boost
     const fxs = { peakAt: 0, peak: 0, psstUntil: 0, last: null };
     // popups: the start badge once per head-unit start (a marker on tmpfs), warnings each with its own pause
-    const START_MARK = '/dev/shm/qm_motorsport.started';
     const PAUSE = { overboost: 20000, oil: 60000, coolant: 60000, warmup: 45000 };
     const lastPop = {};
-    let splashUntil = 0, lastReport = null;
+    let splashUntil = 0, lastReport = null, welcomed = false, connectedAt = 0;
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
     const want = () => ({
@@ -541,7 +543,7 @@ function start(ctx, src) {
         if (cr || !ClusterRender) { if (!ClusterRender) log.warn('cluster: no cluster-render client'); return; }
         cr = new ClusterRender('qm_motorsport');
         cr.on('ready', safe('ready', () => {
-            connected = true; sizes = parseTargets(cr.targets);
+            connected = true; sizes = parseTargets(cr.targets); if (!connectedAt) connectedAt = Date.now();
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
             out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
@@ -622,14 +624,15 @@ function start(ctx, src) {
     function popups(w, s, now) {
         const o = out.popup;
         if (o.layer && now > o.until) drop(o);
-        if (s.demo || o.layer) return;                        // never from demo data; one at a time
-        const live = isNum(s.rpm) || isNum(s.speed);
-        if (w.start && live && !fs.existsSync(START_MARK)) {
-            try { fs.writeFileSync(START_MARK, String(now)); } catch (e) { /* tmpfs missing: shown once per app start */ }
-            showPopup({ kind: 'start' }, 4000);
+        // the welcome: each time the app starts, a moment after the cluster connects: the badge on the cluster and
+        // the plain wordmark big on the HUD, 4 s, together
+        if (!welcomed && connectedAt && now - connectedAt > 1500 && !o.layer) {
+            welcomed = true;
             splashUntil = now + 4000;
-            return;
+            if (w.start) { showPopup({ kind: 'start' }, 4000); return; }
         }
+        if (!welcomed) return;                                 // the welcome first
+        if (s.demo || o.layer) return;                        // never from demo data; one at a time
         if (s.report && s.report.id !== lastReport) {
             lastReport = s.report.id;
             if (settings.get('pullPopup') !== false) { showPopup({ kind: 'pull', r: s.report }, 7000); return; }
