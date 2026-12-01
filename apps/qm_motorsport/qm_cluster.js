@@ -320,12 +320,12 @@ function topRow(cv, s, W, bw, segs) {
     }
 }
 /** The widget's glow (shown more as boost climbs, by opacity) and the blow-off flash: drawn once. */
-function drawGlow(cv) {
-    const W = cv.w, H = cv.h;
+function drawGlow(cv, k) {
+    const W = cv.w, H = cv.h, n = Math.max(6, Math.round(14 * (k || 1)));
     cv.clear([0, 0, 0, 0]);
-    for (let i = 0; i < 14; i++) cv.strokeRoundRect(i * 2, i * 2, W - i * 4, H - i * 4, 26 - i, 2, [245, 184, 20, Math.round(150 * (1 - i / 14))]);
+    for (let i = 0; i < n; i++) cv.strokeRoundRect(i * 2, i * 2, W - i * 4, H - i * 4, Math.max(2, 26 * (k || 1) - i), 2, [245, 184, 20, Math.round(150 * (1 - i / n))]);
 }
-function drawFlash(cv) { cv.clear([0, 0, 0, 0]); cv.roundRect(0, 0, cv.w, cv.h, 26, [244, 240, 230, 255]); }
+function drawFlash(cv, k) { cv.clear([0, 0, 0, 0]); cv.roundRect(0, 0, cv.w, cv.h, Math.max(2, 26 * (k || 1)), [244, 240, 230, 255]); }
 
 /** The QM badge (qm_logo.js), decoded once: { w, h, d } as the canvas blits it. */
 let LOGO = null;
@@ -464,7 +464,8 @@ function start(ctx, src) {
     const claim = new HudClaim('qm_motorsport', log);
     const geo = () => (settings.get('clusterSize') === 'wide' ? WIDE : WIDGET);
     let geoNow = geo();
-    const trace = [];      // boost over the last seconds, for the wide widget's trace
+    const trace = [];
+    let widgetAt = 0;      // when the widget layer was made (the overlays wait a little after it)      // boost over the last seconds, for the wide widget's trace
     // boost effects: blow-off flash after a quick drop from high boost
     const fxs = { peakAt: 0, peak: 0, psstUntil: 0, last: null };
     // popups: the start badge once per head-unit start (a marker on tmpfs), warnings each with its own pause
@@ -511,10 +512,16 @@ function start(ctx, src) {
 
     function drop(o) { if (o.layer && cr) { try { cr.drop(o.layer); } catch (e) { /* gone */ } } o.layer = 0; o.first = true; o.key = ''; o.op = -1; o.sent = false; }
     /** A layer drawn once (glow, flash) whose opacity follows op (0..1); dropped when not wanted. */
-    function overlay(o, z, draw, op) {
+    /*
+     * The glow and the flash: made only once first needed, and not in the widget's first seconds, at a fraction of the
+     * widget's size (the cluster scales them up): uploading three full-size pictures at once is more than the
+     * cluster link takes (the wide widget's three made it go black). k: the fraction.
+     */
+    function overlay(o, z, draw, op, k) {
         if (!o.layer) {
-            const G0 = geoNow, cv = new Canvas(G0.w, G0.h); draw(cv);
-            o.layer = cr.image({ target: 'widget', klass: 'overlay', z, x: G0.x, y: G0.y, w: G0.w, h: G0.h, iw: G0.w, ih: G0.h, fps: 1, opacity: 0 });
+            if (!(op > 0) || Date.now() - widgetAt < 3000) return;
+            const G0 = geoNow, iw = Math.round(G0.w * k), ih = Math.round(G0.h * k), cv = new Canvas(iw, ih); draw(cv, k);
+            o.layer = cr.image({ target: 'widget', klass: 'overlay', z, x: G0.x, y: G0.y, w: G0.w, h: G0.h, iw, ih, fps: 1, opacity: 0, sampling: 'bilinear' });
             o.sent = cr.pixels(o.layer, null, asBuffer(cv.d)); o.op = 0;
         }
         const v = Math.round(clamp(op, 0, 1) * 20) / 20;
@@ -523,6 +530,7 @@ function start(ctx, src) {
 
     function push(o, target, draw, key, bands, place) {
         if (!o.layer) {
+            if (target === 'widget') widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
             o.layer = cr.image({ target, klass: 'overlay', z: 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear' });
             o.first = true; o.key = '';
@@ -608,10 +616,10 @@ function start(ctx, src) {
             const key = [s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
             const wide = geoNow === WIDE;
             const bands = wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
-            push(o, 'widget', (cv) => drawWidget(cv, s, fx), wide ? key + '|' + Math.floor(now / 250) + '|' + fmt(s.iat, 0) : key, bands, geoNow);
+            push(o, 'widget', (cv) => drawWidget(cv, s, fx), wide ? key + '|' + Math.floor(now / 500) + '|' + fmt(s.iat, 0) : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
-            overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0);
-            overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0);
+            overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
+            overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
             const sh = peakNow ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
             if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
