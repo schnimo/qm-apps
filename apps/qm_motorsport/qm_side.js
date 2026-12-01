@@ -5,7 +5,7 @@
  * screen; the rail goes in the empty room on its left (main.js works out the room from cv.place), so the pages
  * keep their full width. Drawn by the caller inside its transform (local x 0 = the screen area's left edge).
  *
- *   drawSide(cv, G, { w, top, bottom, items: [{ name, icon }], sel, pick(i), offX })
+ *   drawSide(cv, G, { w, top, bottom, items: [{ name, icon }], sel, pick(i), offX, glow })
  *     offX: local x -> the page's x for touch targets (the targets are in page px)
  */
 const GOLD = '#f5b814', DIM = '#8c9097', BG = '#08090b';
@@ -56,14 +56,61 @@ function badgeRuns(em) {
     }
     return runs;
 }
-function badge(cv, G, x, y) {
+/** Each row's opaque part of the badge [left, right] (null: none), for the sweep to stay on the shield. */
+let rows = null;
+function badgeRows(em) {
+    if (rows) return rows;
+    rows = [];
+    for (let y = 0; y < em.h; y++) {
+        let l = -1, r = -1;
+        for (let x = 0; x < em.w; x++) if (em.d[(y * em.w + x) * 4 + 3] > 140) { if (l < 0) l = x; r = x + 1; }
+        rows.push(l < 0 ? null : [l, r]);
+    }
+    return rows;
+}
+/**
+ * The glow sweep: a slanted band of light crossing the badge every few seconds (soft edges, bright core), only on
+ * the shield's own pixels, row by row; a faint gold glow under the badge swells as it passes.
+ */
+const SWEEP_MS = 4200, PASS_MS = 1100;
+function sweep(cv, em, x0, y0, now) {
+    const t = (now % SWEEP_MS) / PASS_MS;
+    if (t > 1) return;
+    const ease = t * t * (3 - 2 * t), slope = 0.45, span = em.w + em.h * slope + 40;
+    const head = -20 + ease * span;           // the band's centre at the badge's top row
+    const fade = Math.sin(t * Math.PI);       // in and out
+    const bands = [[13, 18], [7, 34], [2.5, 70]];     // [half width, alpha] soft to bright
+    const R = badgeRows(em);
+    for (let y = 0; y < em.h; y++) {
+        const row = R[y];
+        if (!row) continue;
+        const c = head - y * slope + em.h * slope * 0.5;
+        bands.forEach((b) => {
+            const a = Math.max(row[0], c - b[0]), z = Math.min(row[1], c + b[0]);
+            if (z > a) cv.fillRect(x0 + a, y0 + y, z - a, 1, [255, 246, 214, Math.round(b[1] * fade)]);
+        });
+    }
+}
+
+function badge(cv, G, x, y, glow) {
     const em = require('./qm_art').get('badge100');
     if (!em || typeof cv.blit !== 'function') return 0;
     const L = G.layer('qm.side.badge', em.w, em.h, (c) => {
-        c.fillRect(0, 0, em.w, em.h, BG);
         badgeRuns(em).forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3]));
     });
+    if (glow) {     // gold glow round the shield, swelling as the sweep passes
+        const t = (Date.now() % SWEEP_MS) / PASS_MS, g = t <= 1 ? Math.sin(t * Math.PI) : 0;
+        const R = badgeRows(em), x0 = x - em.w / 2;
+        for (let i = 3; i >= 1; i--) {
+            const grow = i * 3, col = [245, 184, 20, Math.round((8 + 22 * g) / i)];
+            for (let yy = -grow; yy < em.h + grow; yy++) {
+                const row = R[Math.max(0, Math.min(em.h - 1, yy))];
+                if (row) cv.fillRect(x0 + row[0] - grow, y + yy, row[1] - row[0] + 2 * grow, 1, col);
+            }
+        }
+    }
     cv.blit(L, x - em.w / 2, y);
+    if (glow) sweep(cv, em, x - em.w / 2, y, Date.now());
     return em.h;
 }
 
@@ -71,7 +118,7 @@ function drawSide(cv, G, o) {
     const w = o.w, top = o.top, bot = o.bottom, cx = w / 2, n = o.items.length;
     cv.fillRect(0, top, w, bot - top, BG);
     cv.fillRect(w - 1, top, 1, bot - top, [255, 255, 255, 18]);
-    const bh = badge(cv, G, cx, top + 10);
+    const bh = badge(cv, G, cx, top + 10, o.glow !== false);
     const y0 = top + 10 + bh + 8, ih = Math.min(76, (bot - 6 - y0) / n);
     o.items.forEach((it, i) => {
         const y = y0 + i * ih, on = i === o.sel, c = on ? GOLD : DIM;

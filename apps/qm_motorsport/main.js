@@ -804,7 +804,7 @@ mgu.run({
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
-            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: page, offX: -side.mL,
+            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: page, offX: -side.mL, glow: settings.get('logoSweep') !== false,
                 pick: (i) => {
                     if (i >= pageCount()) { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); return null; }   // SETTINGS
                     page = i; return render();
