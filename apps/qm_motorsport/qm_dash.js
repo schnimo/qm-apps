@@ -215,8 +215,8 @@ function drawBrand(cv, t, right, G) {
     cv.text('MOTORSPORT', x, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
     cv.quad([[x - mw + 6, y + 5], [x + 2, y + 5], [x - 1, y + 9], [x - mw + 3, y + 9]], GOLD);
     const qw = cv.text('QUEENSLAND', x - mw - 14, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
-    // the logo's own gold emblem (Queensland + flag) in front
-    const em = require('./qm_art').get('emblem30'), ex = x - mw - 14 - qw - (em ? em.w : 0) - 12;
+    // the Queensland Motorsport badge in front
+    const em = require('./qm_art').get('badge40'), ex = x - mw - 14 - qw - (em ? em.w : 0) - 12;
     if (em) {
         // GPU renderer (a Recorder): a registered pixel image drawn by id; software canvas: blitted
         if (typeof cv.image === 'function') {
@@ -227,9 +227,9 @@ function drawBrand(cv, t, right, G) {
                 for (let i = 0; i < out.length; i += 4) { const a = em.d[i + 3] / 255; for (let k = 0; k < 3; k++) out[i + k] = Math.round(em.d[i + k] * a + hb[k] * (1 - a)); out[i + 3] = 255; }
                 require('./kit/record').setImage(EMBLEM_ID, em.w, em.h, out); emblemSet = key;
             }
-            cv.image(EMBLEM_ID, ex, 7, em.w, em.h);
+            cv.image(EMBLEM_ID, ex, 2, em.w, em.h);
         }
-        else if (typeof cv.blit === 'function') cv.blit(em, ex, 7);
+        else if (typeof cv.blit === 'function') cv.blit(em, ex, 2);
     }
 }
 

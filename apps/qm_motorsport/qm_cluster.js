@@ -89,7 +89,7 @@ function packRects(d, w, rs) {
  * Streak rows of the "boost rush": thin lines that fly across the widget above ~16 psi (design: Cluster
  * centre display). They sit in the gaps between the rows, so a frame with streaks only sends those strips.
  */
-const STREAKS = [[64, 180, GOLD], [78, 120, CREAM], [300, 220, GOLD], [314, 140, CREAM], [448, 160, GOLD], [460, 110, CREAM]];
+const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 140, CREAM], [448, 160, GOLD], [460, 110, CREAM]];
 
 /**
  * Cluster widget, 600 x 500, after the design's centre display: the QM wordmark, boost number left with the
@@ -112,22 +112,19 @@ function drawWidget(cv, s, fx) {
             for (let k = 0; k < 6; k++) cv.fillRect(Math.round(x + k * len / 6), y, Math.ceil(len / 6), 2, c === GOLD ? [245, 184, 20, Math.round(a * (k + 1) / 6)] : [244, 240, 230, Math.round(a * (k + 1) / 6)]);
         });
     }
-    // wordmark: the logo's own gold emblem (Queensland + flag), QUEENSLAND MOTORSPORT
-    const em = ART.get('emblem36'), ew = em ? em.w + 14 : 0;
-    const tw = cv.textWidth('QUEENSLAND', 24, { font: 'bold' }) + cv.textWidth('MOTORSPORT', 24, { font: 'bold' }) + 14;
-    const x0 = Math.round((W - tw - ew) / 2);
-    if (em) cv.blit(em, x0, 14);
-    const qw = cv.text('QUEENSLAND', x0 + ew, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
-    cv.text('MOTORSPORT', x0 + ew + 14 + qw, 42, 24, CREAM, { font: 'bold', spacing: 0.15 });
+    // the Queensland Motorsport badge, top middle
+    const bd = ART.get('badge100');
+    if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), 8);
+    else cv.text('QUEENSLAND MOTORSPORT', W / 2, 42, 24, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
 
     // boost: number left, LED bar right
     const b = s.boost, max = s.boostMax || 37;
     const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
-    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 128, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
-    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 28, 250, 118, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
-    const bx = 262, bw = W - bx - 30 - Math.ceil(78 * SK), N = 26, g = 4, sw = (bw - g * (N - 1)) / N, base = 248;
-    if (fx.psst) cv.text('PSSHH!', W - 30, 140, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
-    else if (peak) cv.text('MAX BOOST', W - 30, 140, 24, '#ff5a4e', { align: 'right', font: 'bold', spacing: 0.2 });
+    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 150, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
+    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 28, 268, 112, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
+    const bx = 262, bw = W - bx - 30 - Math.ceil(78 * SK), N = 26, g = 4, sw = (bw - g * (N - 1)) / N, base = 266;
+    if (fx.psst) cv.text('PSSHH!', W - 30, 162, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
+    else if (peak) cv.text('MAX BOOST', W - 30, 162, 24, '#ff5a4e', { align: 'right', font: 'bold', spacing: 0.2 });
     for (let i = 0; i < N; i++) {
         const thr = (i + 1) / N * max, on = isNum(b) && b >= thr - 0.01, h = 26 + 52 * (i / (N - 1));
         const c = thr > max * 0.865 ? RED : thr > max * 0.7 ? ORANGE : thr > max * 0.32 ? GOLD : CREAM;
@@ -138,14 +135,14 @@ function drawWidget(cv, s, fx) {
     cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
 
     // temperatures under a rule
-    cv.fillRect(30, 320, W - 60, 2, '#26292f');
+    cv.fillRect(30, 330, W - 60, 2, '#26292f');
     [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115]].forEach(([n, v, warn], i) => {
         const x = 32 + i * ((W - 64) / 3);
-        cv.text(n, x, 356, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 414, 52, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
-        cv.text(s.tUnit, x + w2 + 6, 414, 18, '#8c9097');
+        cv.text(n, x, 362, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 418, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 6, 418, 18, '#8c9097');
     });
-    if (s.demo) cv.text('DEMO', W - 30, 356, 15, ORANGE, { align: 'right', font: 'bold' });
+    if (s.demo) cv.text('DEMO', W - 30, 362, 15, ORANGE, { align: 'right', font: 'bold' });
 }
 /** The widget's glow (shown more as boost climbs, by opacity) and the blow-off flash: drawn once. */
 function drawGlow(cv) {
@@ -186,10 +183,8 @@ function drawPopup(cv, p) {
     cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 4, c);
     cv.fillRect(4, 4, 110, 4, GOLD);
     // wordmark, small
-    const em = ART.get('emblem30'), tw = cv.textWidth('QUEENSLAND MOTORSPORT', 20, { font: 'bold', spacing: 0.2 }), ew = em ? em.w + 12 : 0;
-    const x0 = Math.round((W - tw - ew) / 2);
-    if (em) cv.blit(em, x0, 24);
-    cv.text('QUEENSLAND MOTORSPORT', x0 + ew, 48, 20, CREAM, { font: 'bold', spacing: 0.2 });
+    const bd = ART.get('badge100');
+    if (bd) cv.blit(bd, 22, 18);
     // warning sign
     cv.triangle([[W / 2, 92], [W / 2 + 46, 172], [W / 2 - 46, 172]], c);
     cv.fillRect(W / 2 - 4, 112, 8, 36, [11, 12, 14, 255]);
@@ -254,10 +249,8 @@ function drawHud(cv, s, o, flash) {
     }
     // bottom: the QM wordmark with the flag
     if (o.logo) {
-        const em = ART.get('emblem22'), ew = em ? em.w + 8 : 0;
-        const y = H - 10, t1 = cv.textWidth('QUEENSLAND MOTORSPORT', 13, { font: 'bold', spacing: 0.2 }), fx0 = Math.round((W - t1 - ew) / 2);
-        if (em) cv.blit(em, fx0, H - 28);
-        cv.text('QUEENSLAND MOTORSPORT', fx0 + ew, y, 13, '#f7f4ec', { font: 'bold', spacing: 0.2 });
+        const bd = ART.get('badge44');
+        if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), H - bd.h - 4);
     }
 }
 
@@ -416,7 +409,7 @@ function start(ctx, src) {
             const o = out.widget;
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
             const key = [fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
-            const bands = [[0, 60], [60, 92], [92, 296], [296, 318], [318, 440], [440, WIDGET.h]];
+            const bands = [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
             push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, bands, WIDGET);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0);
