@@ -229,32 +229,36 @@ function drawMain(cv, W, H, e, o) {
     // the QM badge pops up in the middle wearing a Santa hat on its corner, MERRY CHRISTMAS under it; they stay
     const gf = clamp((e - 700) / 800, 0, 1), g = gf * al;
     if (g > 0) {
-        const pp = pop(gf), lh = Math.round(H * 0.46 * pp), lw = lh * 133 / 160;
-        const lx = W / 2 - lw / 2, ly = H * 0.38 - lh / 2;
-        rays(cv, W / 2, H * 0.38, H * 0.95, t, g);
-        for (let i = 0; i < 5; i++) cv.circle(W / 2, H * 0.38, 220 - i * 36, A([245, 184, 20], g * 0.06));
+        // the block (badge, MERRY CHRISTMAS, the line under it) centred across the screen and in the sky above the
+        // hills; the badge scales round its own middle as it pops
+        const LH = Math.round(H * 0.40), blockH = LH + 104, top = Math.max(60, (H - 120 - blockH) / 2 + 30);     // (room above for the hat)
+        const bcx = W / 2, bcy = top + LH / 2;
+        const pp = pop(gf), lh = Math.round(LH * pp), lw = Math.round(lh * 133 / 160);
+        const lx = Math.round(bcx - lw / 2), ly = Math.round(bcy - lh / 2);
+        rays(cv, bcx, bcy, H * 0.95, t, g);
+        for (let i = 0; i < 5; i++) cv.circle(bcx, bcy, 220 - i * 36, A([245, 184, 20], g * 0.06));
         if (o.logo && lh > 4) o.logo(cv, lx, ly, lh);
         else if (lh > 4) {
-            toon(cv, 'QUEENSLAND', W / 2 - 12 * pp, H * 0.40, 68, CREAMY, g, { align: 'right', outline: NAVY, pop: pp });
-            toon(cv, 'MOTORSPORT', W / 2 + 12 * pp, H * 0.40, 68, GOLDY, g, { outline: NAVY, pop: pp });
+            toon(cv, 'QUEENSLAND', W / 2 - 12 * pp, bcy + 20, 68, CREAMY, g, { align: 'right', outline: NAVY, pop: pp });
+            toon(cv, 'MOTORSPORT', W / 2 + 12 * pp, bcy + 20, 68, GOLDY, g, { outline: NAVY, pop: pp });
         }
         if (lh > 4) drawHat(cv, lx + lw * 0.17, ly + lh * 0.11, lh / 330, -0.55 + Math.sin(t / 300) * 0.05, g);     // on the shield's top left corner
-        const cy = ly + lh, mf = clamp((e - 1400) / 700, 0, 1);
+        const cy = top + LH, mf = clamp((e - 1400) / 700, 0, 1);
         if (mf > 0) {
             toon(cv, 'MERRY CHRISTMAS', W / 2, cy + 58, 54, REDDY, 1, { align: 'center', outline: [255, 255, 255], ow: 3.5, spacing: 0.1, colors: [REDDY, GREENY], wave: { t, amp: 4 }, stagger: { t: e - 1400, step: 55, dur: 450 } });
             toon(cv, 'FROM ALL OF US AT QUEENSLAND MOTORSPORT', W / 2, cy + 92, 18, CREAMY, mf, { align: 'center', outline: NAVY, ow: 2, spacing: 0.25 });
             for (let i = 0; i < 12; i++) {                                     // little gold sparkles round the badge
                 const a = i / 12 * Math.PI * 2 + t / 900, tw = Math.abs(Math.sin(t / 260 + i));
-                cv.circle(W / 2 + Math.cos(a) * lw * 0.95, ly + lh / 2 + Math.sin(a) * lh * 0.62, 2 + 2 * tw, A([255, 214, 90], mf * tw));
+                cv.circle(bcx + Math.cos(a) * lw * 0.95, bcy + Math.sin(a) * lh * 0.62, 2 + 2 * tw, A([255, 214, 90], mf * tw));
             }
         }
     }
     // where Santa went: the cluster, then the head-up display
     if (e > TIMES.cluster[0]) {
         const onHud = e > TIMES.hud[0], cf = clamp((e - (onHud ? TIMES.hud[0] : TIMES.cluster[0])) / 400, 0, 1);
-        toon(cv, onHud ? 'SANTA IS ON YOUR HEAD-UP DISPLAY  ^' : 'SANTA IS ON YOUR CLUSTER  ^', W - 40, 46, 22, GOLDY, cf, { align: 'right', outline: NAVY, ow: 2.5, spacing: 0.2 });
+        toon(cv, onHud ? 'SANTA IS ON YOUR HEAD-UP DISPLAY  ^' : 'SANTA IS ON YOUR CLUSTER  ^', 44, 46, 22, GOLDY, cf, { align: 'left', outline: NAVY, ow: 2.5, spacing: 0.2 });
     }
-    confetti(cv, W / 2, H * 0.38, e - 1050, 1);
+    { const LH = Math.round(H * 0.40), top = Math.max(60, (H - 120 - LH - 104) / 2 + 30); confetti(cv, W / 2, top + LH / 2, e - 1050, 1); }
     if (f < 1) drawSleigh(cv, sx, sy, 1.55, t, 1, bank);
     // in from dark and back out to dark (the first 0.4 s, the last 0.5 s)
     const dark = Math.max(clamp(1 - e / 400, 0, 1), clamp((e - (MS - 500)) / 500, 0, 1));
