@@ -32,6 +32,7 @@ const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
+const XMAS = require('./qm_xmas');
 let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
@@ -534,7 +535,10 @@ function start(ctx, src) {
         popup: { layer: 0, until: 0, kind: '' },
         hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
         guide: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
+        xHud: { layer: 0, cur: null, prev: null, first: true, key: '' },       // the Christmas easter egg (qm_xmas.js)
+        xPop: { layer: 0, cur: null, prev: null, first: true, key: '' },
     };
+    let xmasAt = 0;
     const claim = new HudClaim('qm_motorsport', log);
     const geo = () => (settings.get('clusterSize') === 'wide' ? WIDE : WIDGET);
     /*
@@ -650,11 +654,11 @@ function start(ctx, src) {
         if (v !== o.op) { cr.set(o.layer, { opacity: v }); o.op = v; }
     }
 
-    function push(o, target, draw, key, bands, place) {
+    function push(o, target, draw, key, bands, place, klass, z) {
         if (!o.layer) {
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
-            o.layer = cr.image({ target, klass: 'overlay', z: 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear' });
+            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear' });
             o.first = true; o.key = '';
         }
         if (!o.first && key === o.key) return;
@@ -708,7 +712,7 @@ function start(ctx, src) {
 
     const tick = safe('frame', () => {
         const w = want();
-        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start) { disconnect(); return; }
+        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !xmasAt) { disconnect(); return; }
         connect();
         if (!connected) return;
         const s = src.data(w.widget || w.hud !== 'off' || w.guide !== 'off'), now = Date.now();
@@ -778,6 +782,23 @@ function start(ctx, src) {
             push(o, 'guide', (cv) => drawGuide(cv, s, { mode: w.guide }, flash), key, [[0, 70], [70, 160], [160, sz.h]]);
             watch(o, 'guide', now);
         } else drop(out.guide);
+
+        // the Christmas easter egg (qm_xmas.js): the sleigh over the HUD, then across the cluster, 10 frames a second;
+        // each its own layer on top, dropped when its part is over
+        if (xmasAt) {
+            const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 100);
+            if (e >= T.hud[0] && e < T.hud[1]) {
+                const o = out.xHud, sz = sizes.hud || HUD_DEFAULT;
+                if (!o.cur) { o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); }
+                push(o, 'hud', (cv) => XMAS.drawHud(cv, e), 'x' + fr, [[0, sz.h]], null, 'overlay', 5);
+            } else if (out.xHud.layer) { drop(out.xHud); out.xHud.cur = null; }
+            if (e >= T.cluster[0] && e < T.cluster[1]) {
+                const o = out.xPop;
+                if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
+                push(o, 'popup', (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], WIDGET, 'alert', 5);
+            } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
+            if (e > XMAS.MS) xmasAt = 0;
+        }
     });
 
     timer = setInterval(tick, FRAME_MS);
@@ -785,6 +806,8 @@ function start(ctx, src) {
     settings.onChange(safe('settings', (k) => { if (/^hud|^clusterWidget|^boostFx|^clusterGuide/.test(k)) { out.hud.key = out.widget.key = out.guide.key = ''; } }));
     return {
         stop: () => { clearInterval(timer); disconnect(); },
+        // the Christmas easter egg's cluster and HUD parts, from now
+        xmas: () => { xmasAt = Date.now(); },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),
         // for previews: draw the pictures without a renderer
         _draw: { drawWidget, drawGlow, drawFlash, drawHud, drawHudTest, drawGuide },

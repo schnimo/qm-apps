@@ -24,6 +24,8 @@ const mgu = require('./kit/mgu');
 const QM = require('./qm_dash');
 const QMCluster = require('./qm_cluster');
 const QMStrip = require('./qm_strip');
+const QMXmas = require('./qm_xmas');
+let xmasAt = 0, clusterOut = null;
 let stripNote = '';
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
@@ -832,7 +834,7 @@ mgu.run({
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
-            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
+            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, logoTap: xmasTap, logoFocus: !!(ctx.display && ctx.display.focusKey === 'tgt:side.logo'), focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
                 offX: -side.mL, glow: settings.get('logoSweep') !== false,
                 pick: (i) => {
                     if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the QM settings page
@@ -1421,6 +1423,8 @@ mgu.run({
             }     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);
             header(cv, t);
+            // the Christmas easter egg over the whole screen, 7 s
+            if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { if (side) { cv.xf(side.s, 0, side.oy); QMXmas.drawMain(cv, side.W, side.bottom, e); } else { cv.xf(); QMXmas.drawMain(cv, W, H, e); } cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
@@ -1436,6 +1440,19 @@ mgu.run({
             if (k === 'page') page = Math.max(0, PAGES.indexOf(settings.get('page')));
         });
         // Queensland Motorsport on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
+        /* the Christmas easter egg (qm_xmas.js): the QM badge tapped 5 times within 3 s; 7 s on the HUD, the cluster
+         * and the centre screen */
+        const xmasTaps = [];
+        function xmasTap() {
+            const now = Date.now();
+            while (xmasTaps.length && now - xmasTaps[0] > 3000) xmasTaps.shift();
+            xmasTaps.push(now);
+            if (xmasTaps.length >= 5 && !(xmasAt && now - xmasAt < QMXmas.MS)) {
+                xmasTaps.length = 0; xmasAt = now;
+                log.info('easter egg: merry christmas');
+                if (clusterOut && clusterOut.xmas) clusterOut.xmas();
+            }
+        }
         const clusterSrc = {
             data: (fast) => {
                 // boost from the engine unit is read fast only while the widget or the HUD shows (popups alone don't)
@@ -1452,7 +1469,7 @@ mgu.run({
                 };
             },
         };
-        QMCluster.start(ctx, clusterSrc);
+        clusterOut = QMCluster.start(ctx, clusterSrc);
         // QM in the climate bar (IterioDev Overlays, qm_strip.js): the slot's live picture, and the one-tap add
         QMStrip.live({ settings, log, get: () => clusterSrc.data(false) });
         const stripAdd = () => {
