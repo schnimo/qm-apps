@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "Queensland Motorsport race dash: rpm, boost to 37 psi, oil / coolant / gearbox temps, shift lights, plus engine, thermal, fuel and chassis pages",
-  "version": "0.8.4",
+  "version": "0.9.0",
   "vendor": "qm",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1053,6 +1053,34 @@
         ]
       ],
       "group": "Datalogger"
+    },
+    {
+      "key": "pullCoach",
+      "label": "Pull Report: grade every full-throttle pull",
+      "type": "bool",
+      "default": true,
+      "group": "Pull Report"
+    },
+    {
+      "key": "pullPopup",
+      "label": "Show the report on the cluster after a pull",
+      "type": "bool",
+      "default": true,
+      "group": "Pull Report"
+    },
+    {
+      "key": "pullGhost",
+      "label": "Ghost: race your best pull in each gear",
+      "type": "bool",
+      "default": true,
+      "group": "Pull Report"
+    },
+    {
+      "key": "pullReset",
+      "label": "Clear my best pulls",
+      "type": "bool",
+      "default": false,
+      "group": "Pull Report"
     },
     {
       "key": "clusterWidget",

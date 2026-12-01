@@ -15,7 +15,7 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', CARD = '#1a1d21';
 
 /** Which group each setting is in (app.json's own "group", else this), in the order shown. */
-const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Datalogger', 'Cluster & HUD', 'Ambient light', 'Tiles', 'Fuel mix', 'System'];
+const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Tiles', 'Fuel mix', 'System'];
 const GROUP_OF = {
     page: 'Display', theme: 'Display', Screen: 'Display',
     tempUnit: 'Units', pressUnit: 'Units', speedUnit: 'Units', powerUnit: 'Units', torqueUnit: 'Units',

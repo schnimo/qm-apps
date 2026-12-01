@@ -28,6 +28,7 @@ const QMEx = require('./qm_exhaust');
 const QMSide = require('./qm_side');
 const QMLog = require('./qm_logger');
 const QMSet = require('./qm_settings');
+const QMPull = require('./qm_pull');
 const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
@@ -508,7 +509,7 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
-        let logger = null, loggerSeen = 0, ambient = null;
+        let logger = null, loggerSeen = 0, ambient = null, pulls = null;
         let showSet = false;     // the QM settings page open (page menu: SETTINGS)
         const setState = { group: 'Display', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
@@ -716,8 +717,9 @@ mgu.run({
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
             // the Dash page: boost (when from the engine unit), intake air, lambda and throttle
             const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
-            const logging = logger && (logger.rec || now - loggerSeen < 1500);
-            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'egs'].filter((k) => logger.channels().indexOf(k === 'egs' ? 'gearbox' : k) >= 0
+            const pulling = pulls && pulls.active();
+            const logging = logger && (logger.rec || now - loggerSeen < 1500 || pulling);
+            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'egs'].filter((k) => (logger.channels().indexOf(k === 'egs' ? 'gearbox' : k) >= 0 || (pulling && ['iat', 'lambda', 'throttle', 'timing'].indexOf(k) >= 0))
                 && (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             const fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
@@ -924,7 +926,17 @@ mgu.run({
         };
         /* ---- Datalogger (qm_logger.js): records in the background, the screen open or not ---- */
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
-        setInterval(() => { try { const d = data(); logger.feed(d, gearText(d), Date.now()); } catch (e) { log.warn('logger: ' + e.message); } }, 50);
+        // Pull Report + Ghost (qm_pull.js): full-throttle pulls graded, the best per gear run as a ghost
+        pulls = new QMPull.PullCoach({ dir: ctx.dataDir, log });
+        if (settings.get('pullReset') === true) { pulls.reset(); settings.set('pullReset', false); }
+        settings.onChange((k) => { if (k === 'pullReset' && settings.get('pullReset') === true) { pulls.reset(); settings.set('pullReset', false); log.info('pull: best pulls cleared'); } });
+        setInterval(() => {
+            try {
+                const d = data(), now = Date.now(), gr = gearText(d);
+                logger.feed(d, gr, now);
+                if (settings.get('pullCoach') !== false && !usingDemo()) pulls.feed(d, gr && gr.num != null ? Number(gr.num) : null, now);
+            } catch (e) { log.warn('logger: ' + e.message); }
+        }, 50);
         function drawSettingsPage(cv, t) {
             const ui = { settings, state: setState, logger, ambient, openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             cv.xf(side.s, side.w * side.s, side.oy);
@@ -1367,7 +1379,9 @@ mgu.run({
                 const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
                 const gr = gearText(d);
                 return {
-                    rpm: d.rpm, speed: V(d.speed), vUnit: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h', boost: P(d.boost), peak: P((usingDemo() ? demoPeak : peak).boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
+                    rpm: d.rpm, speed: V(d.speed), vUnit: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h', boost: P(d.boost), peak: P((usingDemo() ? demoPeak : peak).boost),
+                    ghost: pulls && settings.get('pullGhost') !== false ? (function () { const g = pulls.ghost(); return g ? { delta: g.delta, boost: P(g.boost) } : null; })() : null,
+                    report: pulls && pulls.report() ? Object.assign({}, pulls.report(), { peakP: P(pulls.report().peak), pUnit: pU(), tUnit: tU(), iatDelta: G.isNum(pulls.report().iatRise) ? (tU() === '°F' ? pulls.report().iatRise * 1.8 : pulls.report().iatRise) : null }) : null, boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(), throttle: d.throttle, lambda: d.lambda, brake: !usingDemo() && Date.now() - brakeAt < 2000 ? !!live.brakeOn : false,
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(),
                 };

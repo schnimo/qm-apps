@@ -133,6 +133,12 @@ function drawWidget(cv, s, fx) {
         seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
     }
     [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'bold' }));
+    // the ghost's boost at this rpm: a white marker over the bar
+    if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) {
+        const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 26 + 52 * clamp(s.ghost.boost / max, 0, 1);
+        seg(cv, gx - 3, base - gh2 - 14, 6, gh2 + 14, [255, 255, 255, 220]);
+        cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
+    }
     cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
 
     // temperatures under a rule
@@ -158,6 +164,48 @@ function bottomRow(cv, s, W, H) {
     cv.text('LAMBDA', W - 156, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     cv.text(isNum(lam) ? lam.toFixed(2) : '--', W - 30, y + 16, 26, lc, { align: 'right', font: 'num' });
 }
+const GRADE_COL = { A: '#3ddc84', B: GOLD, C: ORANGE, D: '#ff5a4e', F: RED };
+/**
+ * The Pull Report popup (qm_pull.js): the grade big on the left, the pull and its numbers on the right, the time
+ * against the best pull in that gear at the bottom. r = report with peakP / pUnit / T / tUnit added (main.js).
+ */
+function drawPullReport(cv, r) {
+    const W = cv.w, H = cv.h, gc = GRADE_COL[r.grade] || CREAM;
+    cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 3, [245, 184, 20, 140]);
+    cv.fillRect(4, 4, 110, 4, GOLD);
+    cv.text('PULL REPORT', 34, 52, 22, CREAM, { font: 'bold', spacing: 0.35 });
+    cv.text('GEAR ' + r.gear + ' · ' + fmt(r.rpm0, 0) + '–' + fmt(r.rpm1, 0) + ' RPM · ' + r.secs.toFixed(1) + ' S', 34, 80, 15, '#bdb9b0', { font: 'bold', spacing: 0.2 });
+    // the grade
+    const gr = require('./kit/canvas').rgba(gc);
+    cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
+    cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
+    cv.text(r.grade, 130, 282, 180, gc, { align: 'center', font: 'bold' });
+    cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
+    // the numbers
+    const rows = [
+        ['PEAK BOOST', isNum(r.peakP) ? r.peakP.toFixed(1) + ' ' + (r.pUnit || 'psi') : '--', CREAM],
+        ['LAMBDA', isNum(r.lamMin) ? r.lamMin.toFixed(2) + (isNum(r.lamMax) && r.lamMax - r.lamMin > 0.02 ? '–' + r.lamMax.toFixed(2) : '') : '--', isNum(r.lamMax) && r.lamMax > 0.92 ? '#ff5a4e' : CREAM],
+        ['IAT RISE', isNum(r.iatRise) ? (r.iatRise >= 0 ? '+' : '') + Math.round(r.iatDelta != null ? r.iatDelta : r.iatRise) + ' ' + (r.tUnit || '°C') : '--', isNum(r.iatRise) && r.iatRise > 15 ? ORANGE : CREAM],
+        ['BOOST HOLD', isNum(r.fade) ? Math.round((1 - r.fade) * 100) + ' %' : '--', isNum(r.fade) && r.fade > 0.2 ? ORANGE : CREAM],
+    ];
+    rows.forEach(([n, v, c], i) => {
+        const y = 130 + i * 52;
+        cv.text(n, 254, y, 14, '#8c9097', { font: 'bold', spacing: 0.3 });
+        cv.text(v, W - 34, y + 4, 30, c, { align: 'right', font: 'num' });
+        cv.fillRect(254, y + 16, W - 288, 1, '#22252a');
+    });
+    cv.text(r.notes && r.notes.length ? r.notes.join(' · ') : 'CLEAN PULL', 254, 344, 15, r.notes && r.notes.length ? ORANGE : '#3ddc84', { font: 'bold', spacing: 0.2 });
+    // against the best
+    cv.fillRect(30, 362, W - 60, 2, '#26292f');
+    if (r.best) {
+        cv.text(r.first ? 'FIRST PULL IN GEAR ' + r.gear + ' · NOW YOUR GHOST' : 'NEW BEST IN GEAR ' + r.gear + '!', W / 2, 406, 26, GOLD, { align: 'center', font: 'bold', spacing: 0.15 });
+        if (isNum(r.delta)) cv.text(Math.abs(r.delta).toFixed(2) + ' S QUICKER THAN YOUR LAST BEST', W / 2, 436, 15, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
+    } else if (isNum(r.delta)) {
+        cv.text('+' + r.delta.toFixed(2) + ' S', W / 2 - 10, 418, 40, '#ff5a4e', { align: 'right', font: 'num' });
+        cv.text('BEHIND YOUR GHOST', W / 2 + 4, 412, 18, '#bdb9b0', { font: 'bold', spacing: 0.2 });
+    } else cv.text('NOT ENOUGH RPM IN COMMON WITH YOUR BEST', W / 2, 412, 16, '#8c9097', { align: 'center', font: 'bold', spacing: 0.2 });
+}
+
 /**
  * Beside the badge: shift lights in two halves that close in on it as the revs climb (from 55 % of the redline,
  * cream -> gold -> orange -> red, all red and flashing at the redline), the rpm over the left half and the boost
@@ -179,9 +227,14 @@ function topRow(cv, s, W, bw) {
     }
     cv.text('RPM', x0, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--', x1, 50, 30, flash ? '#ff5a4e' : CREAM, { align: 'right', font: 'num' });
-    const pk = s.peak;
-    cv.text('PEAK', W - x1, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-    cv.text(isNum(pk) ? pk.toFixed(1) : '--', W - x0, 50, 30, GOLD, { align: 'right', font: 'num' });
+    const pk = s.peak, gh = s.ghost;
+    if (gh && isNum(gh.delta)) {      // a pull with a ghost: ahead (green, -) or behind (red, +) your best in this gear
+        cv.text('GHOST', W - x1, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+        cv.text((gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - x0, 50, 30, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { align: 'right', font: 'num' });
+    } else {
+        cv.text(gh ? 'PULL' : 'PEAK', W - x1, 48, 15, gh ? GOLD : '#bdb9b0', { font: 'bold', spacing: 0.3 });
+        cv.text(isNum(pk) ? pk.toFixed(1) : '--', W - x0, 50, 30, GOLD, { align: 'right', font: 'num' });
+    }
 }
 /** The widget's glow (shown more as boost climbs, by opacity) and the blow-off flash: drawn once. */
 function drawGlow(cv) {
@@ -218,6 +271,7 @@ function drawPopup(cv, p) {
         cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 2, [245, 184, 20, 110]);
         return;
     }
+    if (p.kind === 'pull') return drawPullReport(cv, p.r);
     const c = p.colour || RED;
     cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 4, c);
     cv.fillRect(4, 4, 110, 4, GOLD);
@@ -280,7 +334,8 @@ function drawHud(cv, s, o, flash) {
     const sx2 = cx - (spw + 14 + gw) / 2;
     cv.text(isNum(s.speed) ? String(Math.round(s.speed)) : '--', sx2, y0 + 62, 64, '#f7f4ec', { font: 'num' });
     cv.text(s.gear || '', sx2 + spw + 14, y0 + 62, 64, GOLD, { font: 'gear' });
-    cv.text((s.vUnit || 'km/h').toUpperCase() + ' · GEAR', cx, y0 + 84, 11, '#c8d2dd', { align: 'center', font: 'bold', spacing: 0.4 });
+    if (s.ghost && isNum(s.ghost.delta)) cv.text('GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', cx, y0 + 86, 15, s.ghost.delta <= 0 ? '#3ddc84' : '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.2 });
+    else cv.text((s.vUnit || 'km/h').toUpperCase() + ' · GEAR', cx, y0 + 84, 11, '#c8d2dd', { align: 'center', font: 'bold', spacing: 0.4 });
     // right: temperatures
     if (o.temps) {
         [['OIL', s.oil], ['COOLANT', s.coolant], ['GEARBOX', s.gearbox]].forEach(([n, v], i) => {
@@ -330,7 +385,7 @@ function start(ctx, src) {
     const START_MARK = '/dev/shm/qm_motorsport.started';
     const PAUSE = { overboost: 20000, oil: 60000, coolant: 60000, warmup: 45000 };
     const lastPop = {};
-    let splashUntil = 0;
+    let splashUntil = 0, lastReport = null;
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
     const want = () => ({
@@ -419,6 +474,10 @@ function start(ctx, src) {
             splashUntil = now + 4000;
             return;
         }
+        if (s.report && s.report.id !== lastReport) {
+            lastReport = s.report.id;
+            if (settings.get('pullPopup') !== false) { showPopup({ kind: 'pull', r: s.report }, 7000); return; }
+        }
         if (!w.popups) return;
         const due = (k) => !lastPop[k] || now - lastPop[k] > PAUSE[k];
         const fire = (k, p) => { lastPop[k] = now; showPopup(Object.assign({ kind: 'warn' }, p), 3500); };
@@ -454,7 +513,7 @@ function start(ctx, src) {
         if (w.widget) {
             const o = out.widget;
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-            const key = [fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
+            const key = [s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
             const bands = [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
             push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, bands, WIDGET);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
@@ -474,7 +533,7 @@ function start(ctx, src) {
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]]);
             else {
-                const key = [opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
+                const key = [s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]]);
             }
             claim.hold(true);
@@ -492,4 +551,4 @@ function start(ctx, src) {
     };
 }
 
-module.exports = { start, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, WIDGET };
+module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, WIDGET };
