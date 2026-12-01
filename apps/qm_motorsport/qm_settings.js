@@ -94,7 +94,7 @@ function drawSettings(cv, t, G, ui, lay) {
         const y = top + 6 + i * gh, on = g === S.group;
         if (on) { cv.fillRect(gx, y + 6, 4, gh - 12, GOLD); cv.fillRect(gx + 4, y + 6, gw - 20, gh - 12, '#2a230b'); }
         cv.text(g.toUpperCase(), gx + 24, y + gh / 2 + 6, 16, on ? GOLD : '#cfcbc2', { font: 'bold', spacing: 0.2 });
-        target(cv, gx + 4, y + 4, gw - 16, gh - 8, () => { S.group = g; S.page = 0; }, 'set.g.' + i, 6);
+        target(cv, gx + 4, y + 4, gw - 16, gh - 8, () => { S.group = g; S.page = 0; S.pick = null; }, 'set.g.' + i, 6);
     });
 
     /* ---- the group's cards ---- */
@@ -115,13 +115,13 @@ function drawSettings(cv, t, G, ui, lay) {
         if (big) { row += 2; col = 0; } else if (++col > 1) { col = 0; row++; }
     });
     S.page = Math.max(0, Math.min(pages.length - 1, S.page || 0));
-    if (pages.length > 1) {
+    if (pages.length > 1 && !S.pick) {
         cv.text((S.page + 1) + ' / ' + pages.length, rx + rw - 140, top + 40, 16, DIM, { align: 'right', font: 'bold' });
         arrowBtn(cv, rx + rw - 126, top + 16, 40, -1, S.page > 0, () => { S.page--; }, 'set.prev');
         arrowBtn(cv, rx + rw - 74, top + 16, 40, 1, S.page < pages.length - 1, () => { S.page++; }, 'set.next');
     }
     const amb = ui.ambient && ui.ambient.state ? ui.ambient.state() : null;
-    pages[S.page].forEach((p, i) => {
+    if (!S.pick) pages[S.page].forEach((p, i) => {
         const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = p.big ? ch * 2 + gap : ch;
         cv.fillRect(x, y, w, h, CARD);
         if (c.kind === 'kit') {
@@ -161,16 +161,52 @@ function drawSettings(cv, t, G, ui, lay) {
             target(cv, x, y, w, h, () => st.set(s.key, !on, 'user'), 'set.' + s.key);
             return;
         }
-        // a choice / number: label above, ‹ value › below
+        // a choice / number: label above, value below; one tap (or controller press) opens its values to pick from
         const val = typeof st.display === 'function' ? String(st.display(s.key)) : String(st.get(s.key));
-        cv.text(fit(cv, s.label, 14, w - 36, { font: 'bold', spacing: 0.1 }), x + 18, y + 22, 14, DIM, { font: 'bold', spacing: 0.1 });
-        cv.text(fit(cv, val, 20, w - 90, { font: 'bold' }), x + 18, y + 50, 20, GOLD, { font: 'bold' });
-        const ay = y + 38;
-        cv.polyline([[x + w - 58, ay - 8], [x + w - 66, ay], [x + w - 58, ay + 8]], 3, CREAM);
-        cv.polyline([[x + w - 30, ay - 8], [x + w - 22, ay], [x + w - 30, ay + 8]], 3, CREAM);
-        target(cv, x, y, w * 0.35, h, () => prev(st, s), 'set.p.' + s.key);
-        target(cv, x + w * 0.35, y, w * 0.65, h, () => st.cycle(s.key, 'user'), 'set.n.' + s.key);
+        cv.text(fit(cv, s.label, 14, w - 60, { font: 'bold', spacing: 0.1 }), x + 18, y + 22, 14, DIM, { font: 'bold', spacing: 0.1 });
+        cv.text(fit(cv, val, 20, w - 60, { font: 'bold' }), x + 18, y + 50, 20, GOLD, { font: 'bold' });
+        const ay = y + h / 2;
+        cv.polyline([[x + w - 32, ay - 9], [x + w - 22, ay], [x + w - 32, ay + 9]], 3, CREAM);
+        target(cv, x, y, w, h, () => { S.pick = s.key; S.pickPage = 0; }, 'set.' + s.key);
     });
+    if (S.pick) drawPicker(cv, ui, rx, top, rw, bot);
+}
+
+/** The values of one choice / number setting over the right panel, to pick one (BACK or a pick closes it). */
+function valuesOf(st, s) {
+    if (s.type === 'choice') return s.options.map((o) => [o[0], o[1]]);
+    return (s.steps || []).map((v) => [v, typeof st.numberText === 'function' ? st.numberText(s, v) : String(v) + (s.unit ? ' ' + s.unit : '')]);
+}
+function drawPicker(cv, ui, rx, top, rw, bot) {
+    const st = ui.settings, S = ui.state, s = (st.schema || []).find((q) => q.key === S.pick);
+    if (!s) { S.pick = null; return; }
+    // cover the cards (their targets were added under it: the picker's come last and the page is redrawn each frame,
+    // so the picker is all that shows; taps on the cards below are kept off by drawing nothing else after)
+    cv.fill([[rx, top], [rx + rw - 22, top], [rx + rw, top + 22], [rx + rw, bot], [rx + 22, bot], [rx, bot - 22]], '#15171b');
+    cv.fillRect(rx, top, 96, 3, GOLD);
+    cv.text(fit(cv, s.label.toUpperCase(), 22, rw - 220, { font: 'bold', spacing: 0.1 }), rx + 26, top + 40, 22, CREAM, { font: 'bold', spacing: 0.1 });
+    // BACK
+    const bx = rx + rw - 150, by = top + 16;
+    cv.quad([[bx + 8, by], [bx + 128, by], [bx + 120, by + 36], [bx, by + 36]], '#2a2d33');
+    cv.text('BACK', bx + 64, by + 25, 16, CREAM, { align: 'center', font: 'bold', spacing: 0.2 });
+    target(cv, bx, by, 128, 36, () => { S.pick = null; }, 'set.back');
+    const vals = valuesOf(st, s), cur = st.get(s.key);
+    const cols = vals.length > 8 ? 3 : 2, bw = (rw - 48 - (cols - 1) * 12) / cols, bh = 54, y0 = top + 70;
+    const rows = Math.max(1, Math.floor((bot - 16 - y0 + 10) / (bh + 10))), per = rows * cols, pages = Math.ceil(vals.length / per);
+    S.pickPage = Math.max(0, Math.min(pages - 1, S.pickPage || 0));
+    vals.slice(S.pickPage * per, S.pickPage * per + per).forEach((v, i) => {
+        const x = rx + 24 + (i % cols) * (bw + 12), y = y0 + Math.floor(i / cols) * (bh + 10), on = v[0] === cur;
+        cv.fillRect(x, y, bw, bh, on ? '#2e2509' : CARD);
+        cv.fillRect(x, y, 4, bh, on ? GOLD : '#30343b');
+        cv.text(fit(cv, String(v[1]), 18, bw - 60, { font: 'bold' }), x + 20, y + bh / 2 + 7, 18, on ? GOLD : CREAM, { font: 'bold' });
+        if (on) cv.polyline([[x + bw - 34, y + bh / 2], [x + bw - 26, y + bh / 2 + 8], [x + bw - 14, y + bh / 2 - 8]], 3, GOLD);
+        target(cv, x, y, bw, bh, () => { st.set(s.key, v[0], 'user'); S.pick = null; }, 'set.v.' + i);
+    });
+    if (pages > 1) {
+        cv.text((S.pickPage + 1) + ' / ' + pages, bx - 120, top + 40, 16, DIM, { align: 'right', font: 'bold' });
+        arrowBtn(cv, bx - 108, by - 2, 40, -1, S.pickPage > 0, () => { S.pickPage--; }, 'set.vp');
+        arrowBtn(cv, bx - 56, by - 2, 40, 1, S.pickPage < pages - 1, () => { S.pickPage++; }, 'set.vn');
+    }
 }
 
 module.exports = { drawSettings, ORDER, SWATCH, groupOf };
