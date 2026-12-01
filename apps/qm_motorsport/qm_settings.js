@@ -69,7 +69,6 @@ function cards(ui, group) {
         else out.push({ kind: 'set', s });
     });
     if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
-    if (group === 'Cluster & HUD' && ui.strip) out.push({ kind: 'strip' });
     if (group === 'Datalogger' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
@@ -168,6 +167,17 @@ function drawSettings(cv, t, G, ui, lay) {
                 cv.text(String(k + 1), sx + sw / 2, sy + sh / 2 + 7, 18, k === 11 || k === 1 ? '#111111' : '#ffffff', { align: 'center', font: 'bold' });
                 target(cv, sx - 4, sy - 4, sw + 8, sh + 8, () => { st.set(s.key, String(k + 1), 'user'); if (ui.ambient && ui.ambient.preview) ui.ambient.preview(k + 1); }, 'set.col.' + s.key + '.' + k, 8);
             }
+            return;
+        }
+        if (s.action) {                 // an action, not a switch (stripAdd): a button, and what came of the last press below
+            const note = s.key === 'stripAdd' && ui.strip ? ui.strip() : '', ok = /^Done/.test(note), bad = /not installed|Could not|did not/.test(note);
+            cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : bad ? '#ff7a1a' : GOLD);
+            cv.text(fit(cv, s.label, 16, w - 190, { font: 'bold' }), x + 18, y + 26, 16, CREAM, { font: 'bold' });
+            cv.text(fit(cv, note, 13, w - 190, {}), x + 18, y + 48, 13, ok ? '#3ddc84' : bad ? '#ffb27a' : DIM);
+            const bw = 130, bh = 40, bx = x + w - bw - 26, by = y + (h - bh) / 2;
+            cv.quad([[bx + 10, by], [bx + bw + 10, by], [bx + bw, by + bh], [bx, by + bh]], GOLD);
+            cv.text(s.button || 'GO', bx + bw / 2 + 5, by + 27, 16, '#111111', { align: 'center', font: 'bold', spacing: 0.15 });
+            target(cv, bx, by, bw + 10, bh, () => st.set(s.key, true, 'user'), 'set.' + s.key, 6, 10);
             return;
         }
         if (s.type === 'bool') {

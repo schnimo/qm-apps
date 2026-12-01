@@ -951,7 +951,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, strip: () => stripNote || (QMStrip.present() ? 'Overlays ready: switch on "Put QM in the climate bar" to add it' : 'Overlays is not installed (IterioDev Overlays, in the Store)'), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, strip: () => stripNote || (QMStrip.present() ? 'Overlays found: tap ADD to put QM in the slot picked' : 'Overlays is not installed (IterioDev Overlays, in the Store)'), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             cv.xf(side.s, side.w * side.s, side.oy);
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();

@@ -59,7 +59,8 @@ async function add(n, log) {
     const me = apps.find((a) => a.id === APP || a.title === 'Queensland Motorsport');
     if (!me) return 'Overlays did not list this app yet: open it once from All apps, then try again';
     const target = { app: me.id, state: me.state, offset: me.offset || 0 };
-    await ask([{ op: 'slot', i: clamp((n | 0) - 1, 0, 3), target }], null, 1500);
+    // the slot, and the strip's shortcuts switched on (off, the bar shows only the seat buttons and QM would not show)
+    await ask([{ op: 'slot', i: clamp((n | 0) - 1, 0, 3), target }, { op: 'set', settings: { shortcuts: true } }], null, 1500);
     log.info('strip: QM put into Overlays slot ' + n);
     return 'Done: slot ' + n + ' opens Queensland Motorsport';
 }
