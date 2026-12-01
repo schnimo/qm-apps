@@ -74,7 +74,9 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const mapH = 170;
     panel(cv, rx, top, rw, mapH);
     label(cv, 'MHD MAP', rx + 24, top + 34);
-    cv.text(mhd ? (tn.map ? 'Map ' + tn.map + ' accepted by the DME' : 'Tap a map · switch any time, like the cruise buttons') : 'Turn on MHD in Settings, Exhaust & Tune', rx + rw - 24, top + 34, 16, DIM, { align: 'right' });
+    // (the note beside the title, its right end kept clear for the EXHAUST / LIGHTS tabs main.js draws there)
+    const mn = mhd ? (tn.map ? 'Map ' + tn.map + ' accepted by the DME' : 'Tap a map, any time') : 'Turn on MHD in Settings';
+    cv.text(mn, rx + 150, top + 34, 15, DIM);
     const tw = (rw - 48 - 3 * 14) / 4;
     for (let n = 1; n <= 4; n++) {
         const x = rx + 24 + (n - 1) * (tw + 14), on = mhd && tn.map === n;

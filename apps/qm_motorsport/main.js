@@ -31,6 +31,7 @@ const QMSet = require('./qm_settings');
 const QMPull = require('./qm_pull');
 const QMTune = require('./qm_tune');
 const QMFaults = require('./qm_faults');
+const QMLights = require('./qm_lights');
 const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
@@ -511,7 +512,7 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
-        let logger = null, loggerSeen = 0, ambient = null, pulls = null, faults = null;
+        let logger = null, loggerSeen = 0, ambient = null, pulls = null, faults = null, lights = null;
         let showSet = false;     // the QM settings page open (page menu: SETTINGS)
         const setState = { group: 'Display', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
@@ -706,7 +707,7 @@ mgu.run({
          */
         async function pollFuel() {
             // the Fault codes page scanning or clearing: hold off (the transport takes one request at a time)
-            if (faults && faults.busy) { fuelTimer = setTimeout(pollFuel, 500); return; }
+            if ((faults && faults.busy) || (lights && lights.running)) { fuelTimer = setTimeout(pollFuel, 500); return; }
             fuelBusy = true; fuelLast = Date.now();
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
@@ -983,7 +984,32 @@ mgu.run({
                 cv.xf();
             } else QMLog.drawLogger(cv, t, logger, G);
         }
+        /* ---- Lights (qm_lights.js): a tab on the Exhaust page, private property only ---- */
+        lights = new QMLights.Lights({ signals: ctx.signals, log, settings,
+            parked: () => { const d = data(); if (usingDemo()) return null; return G.isNum(d.speed) ? d.speed < 1 : null; } });
+        const exTab = { tab: 'exhaust' };
+        /** EXHAUST & TUNE | LIGHTS, top right of the page (slanted tabs as the rest of the app) */
+        function exTabs(cv, W, top) {
+            const items = [['EXHAUST & TUNE', 'exhaust'], ['LIGHTS', 'lights']], bw = [170, 110];
+            let x = W - 24 - 22 - bw[0] - bw[1] - 12;
+            items.forEach((it, i) => {
+                const on = exTab.tab === it[1], y = top + 14, h = 32;
+                cv.quad([[x + 8, y], [x + bw[i] + 8, y], [x + bw[i], y + h], [x, y + h]], on ? '#f5b814' : '#24272c');
+                cv.text(it[0], x + bw[i] / 2 + 4, y + 22, 14, on ? '#111111' : '#f4f0e6', { align: 'center', font: 'bold', spacing: 0.2 });
+                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] === 'lights') lights.ensure(); }, 'ex.tab.' + it[1], 6);
+                x += bw[i] + 12;
+            });
+        }
         function drawExhaustPage(cv, t) {
+            if (exTab.tab === 'lights') {
+                if (lights.enabled() && !lights.lamps && !lights.finding) lights.ensure();
+                const W = side ? Math.max(1600, side.W - side.w) : 1600;
+                if (side) cv.xf(side.s, side.w * side.s, side.oy);
+                QMLights.drawLights(cv, t, G, lights, side ? { W, bottom: side.bottom, offX: side.w - side.mL } : null);
+                exTabs(cv, W, G.TOP + 18);
+                if (side) cv.xf();
+                return;
+            }
             const v = flap.view(), tgt = QMEx.targetAngle(v);
             flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
             v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
@@ -991,8 +1017,9 @@ mgu.run({
             if (side) {     // full screen, right of the rail
                 cv.xf(side.s, side.w * side.s, side.oy);
                 QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
+                exTabs(cv, Math.max(1600, side.W - side.w), G.TOP + 18);
                 cv.xf();
-            } else QMEx.drawExhaust(cv, t, ex, exActs, G);
+            } else { QMEx.drawExhaust(cv, t, ex, exActs, G); exTabs(cv, 1600, G.TOP + 18); }
         }
         // start: detect the engine unit (read-only), then lock its link to the exact flap / MHD writes (qm_guard.js)
         (async () => {

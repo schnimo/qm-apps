@@ -1,0 +1,136 @@
+'use strict';
+/**
+ * qm_lights.js - the Queensland Motorsport LIGHTS page: the car's own outside lights flashed for meets and videos.
+ * FOR PRIVATE PROPERTY ONLY: hidden behind its setting (lightsEnable, off by default) and only while parked.
+ *
+ * The lamp control is the MGU App Kit's Ambient config strobe (MIT, cauliflowermossgrape/idrive7-apps, strobe.js and
+ * lamps.js unchanged): the body controller's own light functions (LEUCHTEN_FUNKTION 2E D542, BDC / BDC_G11 / BDC_G05:
+ * each flash at most 150 ms, switched off by the car itself, so nothing stays on if the app stops), else the LED
+ * headlight units' channels (never above the car's own lamp test current, an LED temperature stop) or the body
+ * controller's lamp outputs. At most 30 s a press, then a rest, at most 2 minutes in any 10.
+ *
+ *   Police · Strobe · In turn : the strobe patterns      Light show : every outside light in turn, 15 s
+ *   Stealth : the LED headlights dark while parked (FLM01 / FLE headlights), handed back at the end or on Stop
+ *
+ * Its own diagnostic link, guarded (qm_guard.js) to reading plus exactly the requests strobe.js / lamps.js send
+ * (LIGHT_WRITES below), opened when the page is first used with the setting on.
+ */
+const { Lamps } = require('./lamps');
+const { Diag } = require('./kit/diag');
+const QMGuard = require('./qm_guard');
+
+const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', ORANGE = '#ff7a1a', GREEN = '#3ddc84';
+const BDC = 0x40, HEADS = [0x43, 0x44];
+
+/** Exactly the writes the lamp control sends; anything else stays refused (qm_guard). */
+function LIGHT_WRITES(target, sid, data) {
+    const t = target & 0xFF, s = sid & 0xFF, d = Array.prototype.slice.call(data || []);
+    const starts = (a) => a.every((b, i) => d[i] === b);
+    if (s === 0x10) return (t === BDC || HEADS.indexOf(t) >= 0) && d.length === 1 && (d[0] === 0x01 || d[0] === 0x03);
+    if (s === 0x3E) return (t === BDC || HEADS.indexOf(t) >= 0) && d.length === 1 && d[0] === 0x00;
+    if (t === BDC) {
+        if (s === 0x2E) return (starts([0xD5, 0x42]) && d.length === 6) || starts([0x45, 0x30]);      // a light function / the disco job
+        if (s === 0x2F) return starts([0x45, 0x01]) || starts([0xE3, 0xB5]);                          // a lamp output on / off / back
+        return false;
+    }
+    if (HEADS.indexOf(t) >= 0 && s === 0x31) {
+        return starts([0x01, 0x30, 0x00]) || starts([0x01, 0xA5, 0x43, 0xFF]) || starts([0x01, 0xA5, 0x4B]) || starts([0x02, 0x30, 0x00]);
+    }
+    return false;
+}
+
+class Lights {
+    constructor(o) {
+        this.signals = o.signals; this.log = o.log; this.settings = o.settings; this.parked = o.parked;
+        this.lamps = null; this.finding = false; this.found = false; this.err = '';
+    }
+    enabled() { return this.settings.get('lightsEnable') === true; }
+    /** null: may run; else why not (strobe.js asks before and during each run) */
+    gate() {
+        if (!this.enabled()) return 'switched off in Settings';
+        const p = this.parked();
+        return p === true ? null : p === false ? 'only while parked' : 'speed not known yet';
+    }
+    get running() { return this.lamps ? this.lamps.running : null; }
+    get note() { return this.lamps ? this.lamps.note : null; }
+    async ensure() {
+        if (this.lamps || this.finding || !this.enabled()) return;
+        this.finding = true;
+        try {
+            const d = new Diag(this.signals, this.log);
+            QMGuard.guard(d, this.log, LIGHT_WRITES);
+            await d.init();
+            this.lamps = new Lamps({ diag: d, log: this.log, allowed: () => this.gate() });
+            await this.lamps.find();
+            try { await this.lamps.findHeads(); } catch (e) { this.log.warn('lights: heads: ' + e); }
+            this.found = true;
+            this.log.info('lights: ' + (this.lamps.kindName || this.lamps.kind || 'nothing found'));
+        } catch (e) { this.err = String(e.message || e); this.log.warn('lights: ' + this.err); }
+        this.finding = false;
+    }
+    strobe(pattern) { if (this.lamps && !this.lamps.running) this.lamps.start({ pattern, lights: 'all', rate: 'fast' }).catch((e) => this.log.warn('lights: ' + e)); }
+    show() { if (this.lamps && !this.lamps.running) this.lamps.show({ rate: 'normal' }).catch((e) => this.log.warn('lights: ' + e)); }
+    stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
+    stop() { if (this.lamps) this.lamps.stop(); }
+    stealthOk() { return !!(this.lamps && (this.lamps.headKind === 'flm' || this.lamps.headKind === 'fle')); }
+}
+
+/* ---------------- the page ---------------- */
+let OFFX = 0;
+function panel(cv, x, y, w, h) {
+    const k = 22;
+    cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
+    cv.fillRect(x, y, 96, 3, GOLD);
+}
+function button(cv, x, y, w, h, text, fill, tc, run, key, size) {
+    const s = h * 0.25;
+    cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], fill);
+    cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, size || 20, tc, { align: 'center', font: 'bold', spacing: 0.15 });
+    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6);
+}
+
+function drawLights(cv, t, G, L, lay) {
+    lay = lay || {};
+    OFFX = lay.offX || 0;
+    const W = lay.W || 1600, top = G.TOP + 18, bot = (lay.bottom || G.BOTTOM) - 8;
+    const lx = 24, lw = 520, rx = lx + lw + 24, rw = W - 24 - rx;
+    panel(cv, lx, top, lw, bot - top);
+    cv.text('LIGHT SHOW', lx + 26, top + 44, 28, CREAM, { font: 'bold', spacing: 0.1 });
+    cv.text('PRIVATE PROPERTY ONLY', lx + 26, top + 76, 16, ORANGE, { font: 'bold', spacing: 0.3 });
+    const lines = ['Flashing lights on a public road is illegal.', 'Parked only, someone in the car, at most', '30 s a press with a rest after.',
+        'Every flash is the car\'s own light, switched', 'off by the car itself: nothing stays on.'];
+    lines.forEach((l, i) => cv.text(l, lx + 26, top + 116 + i * 24, 17, '#cfcbc2'));
+    const why = L.gate(), run = L.running;
+    let state, sc;
+    if (!L.enabled()) { state = 'Switch on in Settings › Exhaust & Tune › Light show'; sc = DIM; }
+    else if (L.finding) { state = 'Finding the lamp control…'; sc = GOLD; }
+    else if (L.err) { state = 'Lamp control not reached: ' + L.err; sc = ORANGE; }
+    else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered on this car'; sc = ORANGE; }
+    else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : 'Strobe') + ' running'; sc = GREEN; }
+    else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
+    else { state = 'Ready · ' + (L.lamps.kindName || L.lamps.kind); sc = GREEN; }
+    cv.fillRect(lx + 26, bot - 92, lw - 52, 2, '#26292f');
+    cv.circle(lx + 36, bot - 58, 7, sc);
+    cv.text(state, lx + 52, bot - 52, 16, sc === DIM ? DIM : CREAM, { font: 'bold' });
+    if (L.note) cv.text(String(L.note).slice(0, 56), lx + 26, bot - 24, 14, DIM);
+
+    panel(cv, rx, top, rw, bot - top);
+    const can = L.enabled() && L.lamps && L.lamps.kind && !why;
+    const go = (k, fn) => (can && !run ? fn : null);
+    const bw = (rw - 48 - 2 * 18) / 3, bh = 88, by = top + 60;
+    [['POLICE', 'police', () => L.strobe('police')], ['STROBE', 'both', () => L.strobe('both')], ['IN TURN', 'alternate', () => L.strobe('alternate')]].forEach((b, i) => {
+        const on = run === 'strobe';
+        button(cv, rx + 24 + i * (bw + 18), by, bw, bh, b[0], can && !run ? '#1e2126' : '#17191c', can && !run ? CREAM : '#4a4e55', go(b[1], b[2]), 'lt.' + b[1], 24);
+        void on;
+    });
+    const by2 = by + bh + 22, bw2 = (rw - 48 - 18) / 2;
+    button(cv, rx + 24, by2, bw2, bh, 'LIGHT SHOW · 15 S', can && !run ? GOLD : '#17191c', can && !run ? '#111111' : '#4a4e55', go('show', () => L.show()), 'lt.show', 24);
+    const st = L.stealthOk();
+    button(cv, rx + 24 + bw2 + 18, by2, bw2, bh, 'STEALTH HEADLIGHTS', can && !run && st ? '#1e2126' : '#17191c', can && !run && st ? CREAM : '#4a4e55', st ? go('stealth', () => L.stealth()) : null, 'lt.stealth', 22);
+    if (L.lamps && L.lamps.kind && !st) cv.text('Stealth needs FLM01 / FLE LED headlights', rx + 24 + bw2 + 18 + bw2 / 2, by2 + bh + 22, 13, DIM, { align: 'center' });
+    // STOP, always there while something runs
+    const sy = bot - 100;
+    button(cv, rx + 24, sy, rw - 48 - 22, 74, run ? 'STOP' : 'STOP (nothing running)', run ? RED : '#17191c', run ? '#ffffff' : '#4a4e55', run ? () => L.stop() : null, 'lt.stop', 26);
+}
+
+module.exports = { Lights, drawLights, LIGHT_WRITES };
