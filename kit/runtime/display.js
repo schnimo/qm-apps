@@ -897,7 +897,7 @@ class Display {
         // the page button (or row) the controller is on, and one just pressed
         const k = pl.scale, onPage = (key) => !this.sheet && key && (this.pageTargets || []).find((q) => 'tgt:' + q.key === key);
         const age = Date.now() - this.pressedT, pt = onPage(this.focusKey), pp = age < PRESS_MS && onPage(this.pressed);
-        if (pp) {
+        if (pp && pp.mark !== 'self') {
             // lit at once and fading; a ring in the selection colour spreading from it and fading (as the Store's)
             const px = pp.x * k + pl.ox, py = pp.y * k + pl.oy, pw = pp.w * k, ph = pp.h * k, pr = (pp.r != null ? pp.r : pp.h / 2) * k;
             const f = age / PRESS_MS, d = (2 + 14 * f) * k;
@@ -919,7 +919,9 @@ class Display {
         if (pt) {
             const S = t.sel || t.accent, fx = pt.x * k + pl.ox, fy = pt.y * k + pl.oy, fw = pt.w * k, fh = pt.h * k, fr = (pt.r != null ? pt.r : pt.h / 2) * k;
             // (QM: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
-            if (pt.mark === 'glow') {
+            if (pt.mark === 'self') {
+                // the page draws the mark itself (QM's page menu lights the icon): nothing here
+            } else if (pt.mark === 'glow') {
                 // an icon: a smooth halo of the theme's colour (many faint steps: no bands) round a thin bright ring
                 const cx = fx + fw / 2, cy = fy + fh / 2, R = Math.min(fw, fh) / 2 + 2 * k;
                 for (let i = 12; i >= 1; i--) { const g = R + i * 1.6 * k; c.roundRect(cx - g, cy - g, 2 * g, 2 * g, g, G.withAlpha(S, 0.022)); }

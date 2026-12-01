@@ -832,7 +832,8 @@ mgu.run({
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
-            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, offX: -side.mL, glow: settings.get('logoSweep') !== false,
+            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
+                offX: -side.mL, glow: settings.get('logoSweep') !== false,
                 pick: (i) => {
                     if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the QM settings page
                     showSet = false; page = i; return render();

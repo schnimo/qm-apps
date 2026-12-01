@@ -5,7 +5,7 @@
  * screen; the rail goes in the empty room on its left (main.js works out the room from cv.place), so the pages
  * keep their full width. Drawn by the caller inside its transform (local x 0 = the screen area's left edge).
  *
- *   drawSide(cv, G, { w, top, bottom, items: [{ name, icon }], sel, pick(i), offX, glow })
+ *   drawSide(cv, G, { w, top, bottom, items: [{ name, icon }], sel, focus (the index the controller is on), pick(i), offX, glow })
  *     offX: local x -> the page's x for touch targets (the targets are in page px)
  */
 const GOLD = '#f5b814', DIM = '#8c9097', BG = '#08090b';
@@ -137,10 +137,17 @@ function drawSide(cv, G, o) {
             cv.fillRect(0, iy - ts / 2, 4, ts, GOLD);
             cv.roundRect(cx - ts / 2, iy - ts / 2, ts, ts, 10, [245, 184, 20, 30]);
         }
-        const k = Math.min(2.05, ts / 26), draw = ICONS[it.icon];
-        if (draw) draw(cv, pen(cx, iy, k), c);
+        const foc = i === o.focus, k = Math.min(2.05, ts / 26) * (foc ? 1.14 : 1), draw = ICONS[it.icon];
+        if (draw && foc) {
+            // the iDrive controller on it: the icon itself lights up, a little bigger, bright, with a glow that follows
+            // its own lines (the same strokes, wider and faint, under it)
+            const P = pen(cx, iy, k), w0 = P.w;
+            [[w0 * 4.2, 0.07], [w0 * 3, 0.12], [w0 * 1.9, 0.22]].forEach((g) => { P.w = g[0]; draw(cv, P, [245, 184, 20, Math.round(255 * g[1])]); });
+            P.w = w0 * 1.1;
+            draw(cv, P, on ? '#fff3cf' : '#ffffff');
+        } else if (draw) draw(cv, pen(cx, iy, k), c);
         // the touch target (the controller's mark is drawn round it): a tile round the icon
-        if (o.pick && typeof cv.target === 'function') cv.target(cx - ts / 2 + (o.offX || 0), iy - ts / 2, ts, ts, () => o.pick(i), 'side.' + i, ts / 2, 0, 'glow');
+        if (o.pick && typeof cv.target === 'function') cv.target(cx - ts / 2 + (o.offX || 0), iy - ts / 2, ts, ts, () => o.pick(i), 'side.' + i, ts / 2, 0, 'self');
     });
 }
 
