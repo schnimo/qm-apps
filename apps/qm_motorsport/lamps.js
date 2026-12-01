@@ -64,7 +64,7 @@ class Lamps extends Strobe {
         const loops = Math.max(1, Math.min(10, +o.loops || 1));
         this.running = 'sequence'; this._stop = false; this._say('Sequence starting...');
         const t0 = this.now(), used = {};
-        let end = null, beats = 0;
+        let end = null, beats = 0, lost = 0;
         try {
             const r = await this._ask(0x40, 0x10, [0x03]);
             if (!r || r[0] !== 0x50) { end = ['Sequence: the body controller refused the diagnostic session', 'warn']; return; }
@@ -76,8 +76,13 @@ class Lamps extends Strobe {
                 const at = this.now();
                 for (const name of seq[k % seq.length] || []) {
                     if (F[name] === undefined) continue;
-                    const res = await this._fn(name, ticks);
+                    // (QM: a request lost on a busy link is asked once more, and a step with no answer is skipped;
+                    // only a real refusal, or no answer 4 steps running, ends the sequence)
+                    let res = await this._fn(name, ticks);
+                    if (res === 'no answer') res = await this._fn(name, ticks);
                     used[name] = true;
+                    if (res === 'no answer') { lost = (lost || 0) + 1; if (lost >= 4) { end = ['Sequence stopped: the body controller stopped answering', 'warn']; break; } continue; }
+                    lost = 0;
                     if (res !== true) { end = ['Sequence stopped: refused (' + res + ')', 'warn']; break; }
                 }
                 if (end) break;

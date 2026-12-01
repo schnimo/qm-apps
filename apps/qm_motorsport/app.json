@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; and a custom cluster widget, HUD and boost-reactive ambient lighting.",
-  "version": "0.17.5",
+  "version": "0.18.0",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1149,6 +1149,27 @@
       "group": "Cluster & HUD"
     },
     {
+      "key": "clusterGuide",
+      "label": "Cluster top strip (over the map): QM shift lights",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "shift",
+          "Shift lights only (when revving)"
+        ],
+        [
+          "full",
+          "Full: shift lights, boost, oil, intake, QM"
+        ]
+      ],
+      "group": "Cluster & HUD"
+    },
+    {
       "key": "hud",
       "label": "Head-up display (experimental)",
       "type": "choice",
@@ -1503,6 +1524,75 @@
           "Never"
         ]
       ]
+    },
+    {
+      "key": "stripShow",
+      "label": "Climate bar picture (needs IterioDev Overlays)",
+      "type": "choice",
+      "default": "logo",
+      "options": [
+        [
+          "off",
+          "Off · QM's app icon"
+        ],
+        [
+          "logo",
+          "QM badge and name"
+        ],
+        [
+          "boost",
+          "Boost live"
+        ],
+        [
+          "oil",
+          "Oil temperature live"
+        ],
+        [
+          "coolant",
+          "Coolant live"
+        ],
+        [
+          "iat",
+          "Intake air live"
+        ],
+        [
+          "rpm",
+          "RPM live"
+        ]
+      ],
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "stripSlot",
+      "label": "Climate bar slot for QM (Overlays)",
+      "type": "choice",
+      "default": "4",
+      "options": [
+        [
+          "1",
+          "Slot 1 · far left"
+        ],
+        [
+          "2",
+          "Slot 2 · left"
+        ],
+        [
+          "3",
+          "Slot 3 · right"
+        ],
+        [
+          "4",
+          "Slot 4 · far right"
+        ]
+      ],
+      "group": "Cluster & HUD"
+    },
+    {
+      "key": "stripAdd",
+      "label": "Put QM in the climate bar now (Overlays)",
+      "type": "bool",
+      "default": false,
+      "group": "Cluster & HUD"
     }
   ],
   "config": {

@@ -23,6 +23,8 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const QM = require('./qm_dash');
 const QMCluster = require('./qm_cluster');
+const QMStrip = require('./qm_strip');
+let stripNote = '';
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMSide = require('./qm_side');
@@ -949,7 +951,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, strip: () => stripNote || (QMStrip.present() ? 'Overlays ready: switch on "Put QM in the climate bar" to add it' : 'Overlays is not installed (IterioDev Overlays, in the Store)'), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             cv.xf(side.s, side.w * side.s, side.oy);
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
@@ -1433,7 +1435,7 @@ mgu.run({
             if (k === 'page') page = Math.max(0, PAGES.indexOf(settings.get('page')));
         });
         // Queensland Motorsport on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
-        QMCluster.start(ctx, {
+        const clusterSrc = {
             data: (fast) => {
                 // boost from the engine unit is read fast only while the widget or the HUD shows (popups alone don't)
                 if (fast) { engineSeen = Date.now(); kickFuel(); }   // also keeps the gearbox (EGS) read going
@@ -1448,7 +1450,17 @@ mgu.run({
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(),
                 };
             },
-        });
+        };
+        QMCluster.start(ctx, clusterSrc);
+        // QM in the climate bar (IterioDev Overlays, qm_strip.js): the slot's live picture, and the one-tap add
+        QMStrip.live({ settings, log, get: () => clusterSrc.data(false) });
+        const stripAdd = () => {
+            if (settings.get('stripAdd') !== true) return;
+            settings.set('stripAdd', false);
+            QMStrip.add(+settings.get('stripSlot') || 4, log).then((m) => { stripNote = m; log.info('strip: ' + m); }).catch((e) => { stripNote = 'Could not reach Overlays: ' + (e && e.message || e); });
+        };
+        stripAdd();
+        settings.onChange((k) => { if (k === 'stripAdd') stripAdd(); });
         // the ambient light follows boost and revs: settings ambientBoost, ambientShift, colours (qm_ambient.js)
         ambient = QMAmbient.start(ctx, {
             data: () => {

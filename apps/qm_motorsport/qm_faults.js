@@ -104,7 +104,7 @@ class FaultScanner {
     async quiet() { await new Promise((r) => setTimeout(r, 1200)); }
     async scan() {
         if (this.busy) return;
-        this.phase = 'scanning'; this.msg = 'Asking every control unit...'; this.replies = 0;
+        this.phase = 'scanning'; this.msg = 'Asking every control unit'; this.replies = 0; this.started = Date.now();
         try {
             const d = await this.link();
             await this.quiet();
@@ -209,15 +209,21 @@ function drawFaults(cv, t, G, F, lay, state) {
     const n = F.count();
     if (F.busy) {
         cv.text(F.phase === 'clearing' ? 'CLEARING' : 'SCANNING', lx + 26, top + 140, 46, GOLD, { font: 'bold' });
-        const dots = '•••'.slice(0, 1 + Math.floor(Date.now() / 400) % 3);
-        cv.text(F.phase === 'scanning' ? F.replies + ' units answered ' + dots : dots, lx + 26, top + 176, 18, DIM);
+        // (no bullet glyph in the font: the line says what is happening, a gold sweep along a track shows it is)
+        const sec = Math.floor((Date.now() - (F.started || Date.now())) / 1000);
+        const line = F.phase === 'clearing' ? 'Clearing the control units' : F.replies > 0 ? F.replies + (F.replies === 1 ? ' control unit' : ' control units') + ' answered so far' : 'Waiting for the control units to answer';
+        cv.text(line, lx + 26, top + 178, 17, CREAM);
+        const tx = lx + 26, tw = lw - 52, ty = top + 198, f = (Date.now() % 1600) / 1600;
+        cv.fillRect(tx, ty, tw, 4, '#26292f');
+        cv.fillRect(tx + Math.max(0, f * tw - 90), ty, Math.min(90, f * tw, tw - Math.max(0, f * tw - 90)), 4, GOLD);
+        if (F.phase === 'scanning') cv.text(sec + ' s · a full scan takes about 10 s', lx + 26, top + 226, 14, DIM);
     } else if (S) {
         cv.text(String(n), lx + 26, top + 150, 100, n ? RED : GREEN, { font: 'num' });
         cv.text(n === 1 ? 'FAULT' : 'FAULTS', lx + 40 + cv.textWidth(String(n), 100, { font: 'num' }), top + 150, 22, n ? RED : GREEN, { font: 'bold', spacing: 0.2 });
         cv.text(S.ecus.length + ' control units answered · ' + ago(S.at), lx + 26, top + 186, 16, DIM);
     } else cv.text('Not scanned yet', lx + 26, top + 140, 26, DIM, { font: 'bold' });
     const bw = lw - 52 - 14;
-    button(cv, lx + 26, bot - 150, bw, 58, S ? 'SCAN AGAIN' : 'SCAN', GOLD, '#111111', F.busy ? null : () => { F.scan(); }, 'flt.scan');
+    button(cv, lx + 26, bot - 150, bw, 58, F.busy ? (F.phase === 'clearing' ? 'CLEARING' : 'SCANNING') : S ? 'SCAN AGAIN' : 'SCAN', F.busy ? '#17191c' : GOLD, F.busy ? '#4a4e55' : '#111111', F.busy ? null : () => { F.scan(); }, 'flt.scan');
     const armed = F.armed && Date.now() - F.armed < 5000;
     button(cv, lx + 26, bot - 80, bw, 58, armed ? 'TAP AGAIN TO CLEAR' : 'CLEAR ALL', armed ? RED : '#1e2126', armed ? '#ffffff' : n ? CREAM : '#4a4e55', F.busy || !n ? null : () => { F.clearAll(); }, 'flt.clear');
     if (F.msg) {

@@ -69,6 +69,7 @@ function cards(ui, group) {
         else out.push({ kind: 'set', s });
     });
     if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
+    if (group === 'Cluster & HUD' && ui.strip) out.push({ kind: 'strip' });
     if (group === 'Datalogger' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
@@ -109,7 +110,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour' || c.kind === 'status', need = c.kind === 'colour' ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'strip', need = c.kind === 'colour' ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
@@ -130,6 +131,13 @@ function drawSettings(cv, t, G, ui, lay) {
             cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : /refuses|doesn/.test(st2) ? '#ff7a1a' : DIM);
             cv.text('BOOST LIGHT STATUS', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
             cv.text(fit(cv, st2 || '', 16, w - 36, {}), x + 18, y + 47, 16, ok ? CREAM : '#ffb27a');
+            return;
+        }
+        if (c.kind === 'strip') {       // the climate bar (IterioDev Overlays): there or not, the last add's result
+            const st3 = ui.strip(), ok = /^Done|ready/.test(st3);
+            cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : /not installed|Could not/.test(st3) ? '#ff7a1a' : DIM);
+            cv.text('CLIMATE BAR (OVERLAYS)', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text(fit(cv, st3 || '', 16, w - 36, {}), x + 18, y + 47, 16, CREAM);
             return;
         }
         if (c.kind === 'kit') {

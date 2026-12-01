@@ -457,6 +457,61 @@ function drawHud(cv, s, o, flash) {
 }
 
 /** HUD test pattern: lines every 25 px with their coordinates, a frame round the edge. */
+/**
+ * The QM guide strip: cluster-render's 'guide' target (the cluster's guiding panel, 702 x 213, top centre over the
+ * map; the cluster shows it as soon as it is offered). o.mode 'shift': only the shift lights, from 65 % of the redline,
+ * nothing (see-through) below; 'full': a dark slanted plate with the shift lights across the top, boost big in the
+ * middle on its own bar, oil left, intake air right and the QM wordmark. flash: the redline blink's phase.
+ */
+const GUIDE_DEFAULT = { w: 702, h: 213 };
+function drawGuide(cv, s, o, flash) {
+    const W = cv.w, H = cv.h;
+    cv.clear([0, 0, 0, 0]);
+    const rpm = s.rpm, red = s.red || 7000, start = red * 0.65, max = s.boostMax || 37;
+    const lit = isNum(rpm) && rpm >= start ? Math.min(8, Math.ceil((rpm - start) / (red - start) * 8)) : 0, shift = isNum(rpm) && rpm >= red;
+    const full = o.mode === 'full';
+    if (!full && !lit) return;
+    if (full) {
+        // the plate: slanted ends, a gold edge underneath
+        const k = 34;
+        cv.fill([[k, 6], [W - k, 6], [W - 4, H - 6], [4, H - 6]], [10, 11, 14, 215]);
+        cv.fill([[4 + 10, H - 10], [W - 4 - 10, H - 10], [W - 4 - 8, H - 6], [4 + 8, H - 6]], GOLD);
+    }
+    // shift lights: 8 a side from the outer edges in, leaning; cream, gold, orange, red; all red blinking at the redline
+    const y0 = full ? 18 : 30, bh = full ? 30 : 46, bw = full ? 30 : 36, pitch = full ? 36 : 40, in0 = full ? 54 : 32;
+    for (let i = 0; i < 8; i++) {
+        const on = shift ? flash : i < lit, f = (i + 1) / 8;
+        const col = shift ? RED : f > 0.875 ? RED : f > 0.625 ? ORANGE : f > 0.25 ? GOLD : CREAM;
+        const c = on ? col : full ? [52, 56, 64, 255] : null;
+        if (!c) continue;
+        const xl = in0 + i * pitch, xr = W - in0 - i * pitch - bw;
+        seg(cv, xl, y0, bw, bh, c);
+        cv.quad([[xr, y0], [xr + bw, y0], [xr + bw + bh * SK, y0 + bh], [xr + bh * SK, y0 + bh]], c);   // the right side leans the other way
+    }
+    if (!full) return;
+    // boost: the number big in the middle, its bar under it with the peak marked
+    const b = s.boost, hot = isNum(b) && b > max * 0.89;
+    const num = isNum(b) ? b.toFixed(1) : '--', ns = 66;
+    const nw = cv.textWidth(num, ns, { font: 'num' });
+    cv.text(num, W / 2 - 14, 128, ns, hot ? '#ff5a4e' : CREAM, { font: 'num', align: 'center' });
+    cv.text((s.pUnit || 'psi').toUpperCase(), W / 2 - 14 + nw / 2 + 6, 128, 15, GOLD, { font: 'bold', spacing: 0.2 });
+    cv.text('BOOST', W / 2, 70, 13, DIM, { font: 'bold', spacing: 0.4, align: 'center' });
+    const bx = 196, bw2 = W - 2 * bx, by = 146, N = 20, g = 3, sw = (bw2 - g * (N - 1)) / N, on2 = isNum(b) ? Math.round(clamp(b / max, 0, 1) * N) : 0;
+    for (let i = 0; i < N; i++) seg(cv, bx + i * (sw + g), by, sw, 9, i < on2 ? led((i + 1) / N) : TRACK);
+    if (isNum(s.peak) && s.peak > 0) { const px = bx + clamp(s.peak / max, 0, 1) * bw2; cv.fillRect(Math.round(px) - 1, by - 4, 3, 17, CREAM); }
+    // oil left, intake air right
+    const side = (x, align, lbl, v, warn) => {
+        cv.text(lbl, x, 84, 13, DIM, { font: 'bold', spacing: 0.3, align });
+        cv.text(isNum(v) ? fmt(s.T ? s.T(v) : v, 0) : '--', x, 124, 38, warn ? '#ff5a4e' : CREAM, { font: 'num', align });
+        cv.text(s.tUnit || '°C', x, 142, 12, DIM, { font: 'bold', align });
+    };
+    side(70, 'left', 'OIL', s.oil, isNum(s.oil) && s.oil >= 125);
+    side(W - 70, 'right', 'INTAKE', s.iat, isNum(s.iat) && s.iat >= 60);
+    // the wordmark under the bar
+    cv.text('QUEENSLAND', W / 2 - 4, 186, 15, '#f7f4ec', { font: 'bold', spacing: 0.12, align: 'right' });
+    cv.text('MOTORSPORT', W / 2 + 4, 186, 15, GOLD, { font: 'bold', spacing: 0.12 });
+}
+
 function drawHudTest(cv) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
@@ -478,6 +533,7 @@ function start(ctx, src) {
         shake: '',
         popup: { layer: 0, until: 0, kind: '' },
         hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
+        guide: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
     };
     const claim = new HudClaim('qm_motorsport', log);
     const geo = () => (settings.get('clusterSize') === 'wide' ? WIDE : WIDGET);
@@ -531,6 +587,7 @@ function start(ctx, src) {
         hud: settings.get('hud') || 'off',
         popups: settings.get('popups') !== false,
         start: settings.get('popupStart') !== false,
+        guide: settings.get('clusterGuide') || 'off',
     });
 
     function parseTargets(t) {
@@ -545,15 +602,15 @@ function start(ctx, src) {
         cr.on('ready', safe('ready', () => {
             connected = true; sizes = parseTargets(cr.targets); if (!connectedAt) connectedAt = Date.now();
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
-            out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
+            out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
-        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
+        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
         cr.on('target', safe('target', (name, state, holder, reason) => {
             const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : '');
             if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); }
             // a target shown again (after the car took it for navigation, a call, a layout change ...): send the whole
             // picture again, the frames sent meanwhile may not have reached it
-            const o = name === 'hud' ? out.hud : name === targetNow ? out.widget : null;
+            const o = name === 'hud' ? out.hud : name === 'guide' ? out.guide : name === targetNow ? out.widget : null;
             targetState[name] = { state, since: Date.now() };
             if (o && state === 'shown') { o.first = true; o.key = ''; }
         }));
@@ -569,7 +626,7 @@ function start(ctx, src) {
     function disconnect() {
         if (!cr) return;
         try { cr.removeAllListeners(); cr.close(); } catch (e) { /* closing */ }
-        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
+        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
         claim.hold(false);
         log.info('cluster: off');
     }
@@ -650,10 +707,10 @@ function start(ctx, src) {
 
     const tick = safe('frame', () => {
         const w = want();
-        if (!w.widget && w.hud === 'off' && !w.popups && !w.start) { disconnect(); return; }
+        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start) { disconnect(); return; }
         connect();
         if (!connected) return;
-        const s = src.data(w.widget || w.hud !== 'off'), now = Date.now();
+        const s = src.data(w.widget || w.hud !== 'off' || w.guide !== 'off'), now = Date.now();
         popups(w, s, now);
 
         // boost effects
@@ -707,17 +764,30 @@ function start(ctx, src) {
             claim.hold(true);
             watch(o, 'hud', now);
         } else { drop(out.hud); claim.hold(false); }
+
+        // the QM guide strip (setting clusterGuide: off / shift / full): the cluster's guiding panel, top centre
+        if (w.guide !== 'off') {
+            const o = out.guide, sz = sizes.guide || GUIDE_DEFAULT;
+            if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.guide) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.guide; }
+            const red = s.red || 7000, flash = Math.floor(now / 100) % 2 === 0;
+            const lit = isNum(s.rpm) && s.rpm >= red * 0.65 ? Math.min(8, Math.ceil((s.rpm - red * 0.65) / (red * 0.35) * 8)) : 0;
+            const key = w.guide === 'full'
+                ? [lit, isNum(s.rpm) && s.rpm >= red ? flash : '', fmt(s.boost, 1), fmt(s.peak, 1), fmt(s.oil, 0), fmt(s.iat, 0), s.pUnit, s.tUnit].join('|')
+                : [lit, isNum(s.rpm) && s.rpm >= red ? flash : ''].join('|');
+            push(o, 'guide', (cv) => drawGuide(cv, s, { mode: w.guide }, flash), key, [[0, 70], [70, 160], [160, sz.h]]);
+            watch(o, 'guide', now);
+        } else drop(out.guide);
     });
 
     timer = setInterval(tick, FRAME_MS);
     if (timer.unref) timer.unref();
-    settings.onChange(safe('settings', (k) => { if (/^hud|^clusterWidget|^boostFx/.test(k)) { out.hud.key = out.widget.key = ''; } }));
+    settings.onChange(safe('settings', (k) => { if (/^hud|^clusterWidget|^boostFx|^clusterGuide/.test(k)) { out.hud.key = out.widget.key = out.guide.key = ''; } }));
     return {
         stop: () => { clearInterval(timer); disconnect(); },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),
         // for previews: draw the pictures without a renderer
-        _draw: { drawWidget, drawGlow, drawFlash, drawHud, drawHudTest },
+        _draw: { drawWidget, drawGlow, drawFlash, drawHud, drawHudTest, drawGuide },
     };
 }
 
-module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, WIDGET, WIDE };
+module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, drawGuide, WIDGET, WIDE };
