@@ -7,7 +7,8 @@
  *
  *   drawExhaust(cv, t, v, acts, G, L)   L = { W (width), bottom, offX } on the full-screen layout
  *     v = { flap: controller.view() (+ selected, note, angle), tune: tune.view(), armed, tuner }
- *     acts = { oem, open, close, drive, map(n), cooling(on) } (functions the taps run)
+ *     acts = { oem, open, close, drive, map(n), cooling(on), pops(on) } (functions the taps run)
+ *     v.pops = { pop, quiet }: Pops on demand switches MHD to the burble map (and opens the flap), OFF back
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84', ORANGE = '#ff7a1a';
 const SK = 0.25;
@@ -92,13 +93,15 @@ function drawExhaust(cv, t, v, acts, G, L) {
     button(cv, rx + 24, y2 + h2 - 76, (cw - 62) / 2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
     button(cv, rx + 24 + (cw - 62) / 2 + 14, y2 + h2 - 76, (cw - 62) / 2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
 
-    const px = rx + cw + 16;
+    const px = rx + cw + 16, pm = v.pops || { pop: 2, quiet: 1 };
     panel(cv, px, y2, cw, h2);
     label(cv, 'POPS & BANGS', px + 24, y2 + 34);
-    cv.text('SET IN', px + 24, y2 + 96, 44, CREAM, { font: 'bold' });
-    cv.text('MHD', px + 24, y2 + 146, 44, GOLD, { font: 'bold' });
-    cv.text('Burble maps are part of the flash:', px + 24, y2 + h2 - 46, 16, DIM);
-    cv.text('change them in MHD, then reflash.', px + 24, y2 + h2 - 24, 16, DIM);
+    const pOn = mhd && tn.map === pm.pop, pKnown = mhd && (tn.map === pm.pop || tn.map === pm.quiet);
+    cv.text(!mhd ? '—' : pOn ? 'ON' : pKnown ? 'OFF' : '—', px + 24, y2 + 110, 60, pOn ? GOLD : CREAM, { font: 'bold' });
+    cv.text(!mhd ? 'Needs MHD' : pm.pop === pm.quiet ? 'Pick two different maps in Settings' : 'Map ' + pm.pop + ' on · map ' + pm.quiet + ' off', px + 24, y2 + 140, 16, mhd && pm.pop === pm.quiet ? ORANGE : DIM);
+    const pg = !mhd || tn.busy || pm.pop === pm.quiet;
+    button(cv, px + 24, y2 + h2 - 76, (cw - 62) / 2, 52, 'ON', pOn, acts.pops ? acts.pops(true) : null, 'pops.on', pg);
+    button(cv, px + 24 + (cw - 62) / 2 + 14, y2 + h2 - 76, (cw - 62) / 2, 52, 'OFF', pKnown && !pOn, acts.pops ? acts.pops(false) : null, 'pops.off', pg);
     if (tn.note) cv.text(String(tn.note).slice(0, 70), rx + 24, top + mapH - 12, 15, tn.noteType === 'warn' ? ORANGE : DIM);
 }
 
