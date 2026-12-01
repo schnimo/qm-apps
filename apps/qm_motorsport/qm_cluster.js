@@ -38,6 +38,12 @@ try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', ORANGE = '#ff7a1a', DIM = '#9ea2a9', TRACK = '#2a2d33';
 // inside both layouts' safe rects, and below the driver camera's cut-out at the top middle of the cluster
 const WIDGET = { x: 820, y: 215, w: 600, h: 470 };
+/*
+ * The wide widget (setting clusterSize = wide): the widget target's canvas is the whole cluster and most of it
+ * shows (cluster-render README, iDrive 8: about x 400-1720, y 143-765 in the normal layout); the big picture fits
+ * best at 1140 x 480 at 550,220, under the camera notch. The popups stay the compact size.
+ */
+const WIDE = { x: 550, y: 220, w: 1140, h: 480 };
 const HUD_DEFAULT = { w: 353, h: 203 };
 const FRAME_MS = 100;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
@@ -98,6 +104,7 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
  * The glow, the flash and the shake are separate layers / offsets (no pixels per frame).
  */
 function drawWidget(cv, s, fx) {
+    if (cv.w >= 1000) return drawWide(cv, s, fx);
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
     // the window: dark, a warm glow from below, a thin gold line round it
@@ -151,6 +158,82 @@ function drawWidget(cv, s, fx) {
     });
     if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
     bottomRow(cv, s, W, H);
+}
+/**
+ * The wide widget, 1140 x 480: the badge with the shift lights across the top, boost number, LED bar and a live
+ * boost trace (the last 12 s, the ghost's boost marked) in the middle, five readings under a rule (oil, coolant,
+ * gearbox, intake air, lambda), the throttle along the bottom.
+ */
+function drawWide(cv, s, fx) {
+    const W = cv.w, H = cv.h;
+    cv.clear([0, 0, 0, 0]);
+    cv.roundRect(0, 0, W, H, 28, [11, 12, 14, 240]);
+    for (let i = 0; i < 8; i++) cv.circle(W / 2, H + 160, 620 - i * 50, [42, 34, 8, 26]);
+    cv.strokeRoundRect(1, 1, W - 2, H - 2, 27, 2, [245, 184, 20, 70]);
+    if (fx.rush > 0) {
+        STREAKS.forEach(([y, len, c], i) => {
+            const speed = 2.4 + (i % 3) * 0.5, x = W + 40 - ((fx.t * speed / 4 + i * 211) % (W + len * 2 + 80)), ln = len * 1.8;
+            const a = Math.round(220 * fx.rush);
+            for (let k = 0; k < 6; k++) cv.fillRect(Math.round(x + k * ln / 6), y, Math.ceil(ln / 6), 2, c === GOLD ? [245, 184, 20, Math.round(a * (k + 1) / 6)] : [244, 240, 230, Math.round(a * (k + 1) / 6)]);
+        });
+    }
+    const bd = ART.get('badge100');
+    if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), 8);
+    topRow(cv, s, W, bd ? bd.w : 300, 14);
+
+    // boost: number, LED bar, trace
+    const b = s.boost, max = s.boostMax || 37;
+    const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
+    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 150, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
+    cv.text(isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--', 28, 280, 124, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
+    const bx = 300, bw = 380, N = 26, g = 4, sw = (bw - g * (N - 1)) / N, base = 272;
+    if (fx.psst) cv.text('PSSHH!', bx + bw, 162, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
+    else if (peak) cv.text('MAX BOOST', bx + bw, 162, 24, '#ff5a4e', { align: 'right', font: 'bold', spacing: 0.2 });
+    for (let i = 0; i < N; i++) {
+        const thr = (i + 1) / N * max, on = isNum(b) && b >= thr - 0.01, h = 26 + 62 * (i / (N - 1));
+        const c = thr > max * 0.865 ? RED : thr > max * 0.7 ? ORANGE : thr > max * 0.32 ? GOLD : CREAM;
+        if (on) seg(cv, bx + i * (sw + g) - 2, base - h - 2, sw + 4, h + 4, [245, 184, 20, 50]);
+        seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
+    }
+    [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'bold' }));
+    cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
+    if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) {
+        const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 26 + 62 * clamp(s.ghost.boost / max, 0, 1);
+        seg(cv, gx - 3, base - gh2 - 14, 6, gh2 + 14, [255, 255, 255, 220]);
+        cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
+    }
+    // the trace: boost over the last 12 s
+    const tx = 730, tw = W - 30 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
+    cv.text('LAST 12 S', tx, 150, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(1), W - 30, 150, 15, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
+    cv.roundRect(tx, ty, tw, th, 10, '#121418');
+    const lo = Math.min(-12, -max * 0.35), yv = (v) => ty + th - 6 - clamp((v - lo) / (max - lo), 0, 1) * (th - 12);
+    cv.fillRect(tx + 6, Math.round(yv(0)), tw - 12, 1, '#2a2d33');
+    const pts = (s.trace || []).filter((q) => now - q[0] <= span).map((q) => [tx + 6 + (1 - (now - q[0]) / span) * (tw - 12), yv(q[1])]);
+    if (pts.length > 1) {
+        for (let i = 1; i < pts.length; i++) cv.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 3, GOLD);
+        const lp = pts[pts.length - 1];
+        cv.circle(lp[0], lp[1], 5, CREAM);
+    } else cv.text('WAITING FOR BOOST', tx + tw / 2, ty + th / 2 + 6, 15, '#5a5e66', { align: 'center', font: 'bold', spacing: 0.2 });
+
+    // five readings under a rule
+    cv.fillRect(30, 318, W - 60, 2, '#26292f');
+    const lam = s.lambda, lc = !isNum(lam) ? CREAM : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
+    [['OIL', s.oil, 120, true], ['COOLANT', s.coolant, 110, true], ['GEARBOX', s.gearbox, 115, true], ['INTAKE AIR', s.iat, 60, true], ['LAMBDA', lam, null, false]].forEach(([n, v, warn, temp], i) => {
+        const x = 32 + i * ((W - 64) / 5);
+        cv.text(n, x, 348, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+        if (!temp) { cv.text(isNum(v) ? v.toFixed(2) : '--', x, 400, 50, lc, { font: 'num' }); return; }
+        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 400, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 6, 400, 18, '#8c9097');
+    });
+    if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
+    // throttle along the bottom
+    cv.fillRect(30, H - 56, W - 60, 1, '#1e2126');
+    const y = H - 36, n2 = 44, g2 = 4, x0 = 128, x1 = W - 112, sw2 = (x1 - x0 - g2 * (n2 - 1)) / n2, thr = s.throttle;
+    cv.text('THROTTLE', 32, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    const lit = isNum(thr) ? Math.round(clamp(thr / 100, 0, 1) * n2) : 0;
+    for (let i = 0; i < n2; i++) seg(cv, x0 + i * (sw2 + g2), y, sw2, 14, i < lit ? (i >= n2 - 5 ? ORANGE : GOLD) : '#22252a');
+    cv.text('BRAKE', W - 30, y + 13, 14, s.brake ? RED : '#3a3d44', { align: 'right', font: 'bold', spacing: 0.2 });
 }
 /** Under the temperatures: the throttle as a slim LED bar (brake: the bar's end lit red) and lambda. */
 function bottomRow(cv, s, W, H) {
@@ -211,8 +294,8 @@ function drawPullReport(cv, r) {
  * cream -> gold -> orange -> red, all red and flashing at the redline), the rpm over the left half and the boost
  * peak (held, as on the Dash) over the right.
  */
-function topRow(cv, s, W, bw) {
-    const red = s.red || 7000, rpm = s.rpm, from = red * 0.55, N = 9, gap = 6;
+function topRow(cv, s, W, bw, segs) {
+    const red = s.red || 7000, rpm = s.rpm, from = red * 0.55, N = segs || 9, gap = 6;
     const x0 = 30, x1 = Math.round((W - bw) / 2) - 18, sw = (x1 - x0 - gap * (N - 1)) / N, y = 66, h = 22;
     const lit = isNum(rpm) ? Math.round(clamp((rpm - from) / (red - from), 0, 1) * N) : 0;
     const flash = isNum(rpm) && rpm >= red, blink = flash && Math.floor(Date.now() / 120) % 2 === 0;
@@ -379,6 +462,9 @@ function start(ctx, src) {
         hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
     };
     const claim = new HudClaim('qm_motorsport', log);
+    const geo = () => (settings.get('clusterSize') === 'wide' ? WIDE : WIDGET);
+    let geoNow = geo();
+    const trace = [];      // boost over the last seconds, for the wide widget's trace
     // boost effects: blow-off flash after a quick drop from high boost
     const fxs = { peakAt: 0, peak: 0, psstUntil: 0, last: null };
     // popups: the start badge once per head-unit start (a marker on tmpfs), warnings each with its own pause
@@ -427,8 +513,8 @@ function start(ctx, src) {
     /** A layer drawn once (glow, flash) whose opacity follows op (0..1); dropped when not wanted. */
     function overlay(o, z, draw, op) {
         if (!o.layer) {
-            const cv = new Canvas(WIDGET.w, WIDGET.h); draw(cv);
-            o.layer = cr.image({ target: 'widget', klass: 'overlay', z, x: WIDGET.x, y: WIDGET.y, w: WIDGET.w, h: WIDGET.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1, opacity: 0 });
+            const G0 = geoNow, cv = new Canvas(G0.w, G0.h); draw(cv);
+            o.layer = cr.image({ target: 'widget', klass: 'overlay', z, x: G0.x, y: G0.y, w: G0.w, h: G0.h, iw: G0.w, ih: G0.h, fps: 1, opacity: 0 });
             o.sent = cr.pixels(o.layer, null, asBuffer(cv.d)); o.op = 0;
         }
         const v = Math.round(clamp(op, 0, 1) * 20) / 20;
@@ -512,16 +598,23 @@ function start(ctx, src) {
         // cluster widget: the picture, its glow (opacity by boost) and the blow-off flash, the shake as an offset
         if (w.widget) {
             const o = out.widget;
-            if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
+            // the size changed (setting clusterSize): the widget's layers made again at the new size
+            const G1 = geo();
+            if (G1 !== geoNow) { geoNow = G1; drop(o); drop(out.glow); drop(out.flash); o.cur = null; out.shake = ''; }
+            if (!o.cur) { o.cur = new Canvas(geoNow.w, geoNow.h); o.prev = new Canvas(geoNow.w, geoNow.h); }
+            if (isNum(s.boost) && (!trace.length || now - trace[trace.length - 1][0] >= 100)) trace.push([now, s.boost]);
+            while (trace.length && now - trace[0][0] > 13000) trace.shift();
+            s.trace = trace;
             const key = [s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
-            const bands = [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
-            push(o, 'widget', (cv) => drawWidget(cv, s, fx), key, bands, WIDGET);
+            const wide = geoNow === WIDE;
+            const bands = wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
+            push(o, 'widget', (cv) => drawWidget(cv, s, fx), wide ? key + '|' + Math.floor(now / 250) + '|' + fmt(s.iat, 0) : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0);
             overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0);
             const sh = peakNow ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
-            if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: WIDGET.x + sh[0], y: WIDGET.y + sh[1] }); out.shake = shk; }
+            if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
         } else { drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; }
 
         // HUD
@@ -551,4 +644,4 @@ function start(ctx, src) {
     };
 }
 
-module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, WIDGET };
+module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, WIDGET, WIDE };
