@@ -12,27 +12,27 @@ const GOLD = '#f5b814', DIM = '#8c9097', BG = '#08090b';
 
 /** 24 x 24 icon strokes after the design's (a few points each), drawn at (cx, cy) with scale k. */
 const ICONS = {
-    dash: (cv, P, c) => { cv.polyline(P.arc(12, 16, 8, 180, 360), 2.4, c); cv.line(...P.pt(12, 16), ...P.pt(16, 11), 2.4, c); },
-    exhaust: (cv, P, c) => { cv.polyline([P.pt(3, 10), P.pt(14, 10)].concat(P.arc(14, 13, 3, 270, 450)).concat([P.pt(3, 16), P.pt(3, 10)]), 2.4, c); cv.line(...P.pt(17.5, 11), ...P.pt(21, 11), 2.4, c); cv.line(...P.pt(17.5, 15), ...P.pt(21, 15), 2.4, c); },
-    engine: (cv, P, c) => { cv.polyline([P.pt(5, 9), P.pt(9, 9), P.pt(10, 7), P.pt(15, 7), P.pt(16, 9), P.pt(19, 9), P.pt(19, 17), P.pt(5, 17), P.pt(5, 9)], 2.4, c); cv.line(...P.pt(2, 11), ...P.pt(2, 15), 2.4, c); cv.line(...P.pt(22, 11), ...P.pt(22, 15), 2.4, c); },
-    thermal: (cv, P, c) => { cv.polyline([P.pt(10, 14), P.pt(10, 4)].concat(P.arc(12, 4, 2, 180, 360)).concat([P.pt(14, 14)]), 2.4, c); cv.polyline(P.arc(12, 17, 4, -50, 230), 2.4, c); cv.line(...P.pt(12, 9), ...P.pt(12, 15), 3, c); },
-    fuel: (cv, P, c) => { cv.polyline([P.pt(4, 21), P.pt(4, 5), P.pt(13, 5), P.pt(13, 21)], 2.4, c); cv.line(...P.pt(2, 21), ...P.pt(15, 21), 2.4, c); cv.line(...P.pt(4, 11), ...P.pt(13, 11), 2.4, c); cv.polyline([P.pt(13, 9), P.pt(17, 11), P.pt(17, 17), P.pt(19, 17), P.pt(19, 8), P.pt(17, 6)], 2.4, c); },
-    chassis: (cv, P, c) => { cv.polyline(P.arc(12, 12, 8, 0, 360), 2.4, c); cv.polyline(P.arc(12, 12, 2.5, 0, 360), 2.4, c); cv.line(...P.pt(12, 4), ...P.pt(12, 9.5), 2.4, c); cv.line(...P.pt(5, 15.5), ...P.pt(10, 13.3), 2.4, c); cv.line(...P.pt(19, 15.5), ...P.pt(14, 13.3), 2.4, c); },
-    logger: (cv, P, c) => { cv.polyline([P.pt(3, 17), P.pt(8, 11), P.pt(12, 14), P.pt(17, 7), P.pt(21, 11)], 2.4, c); },
-    tune: (cv, P, c) => { cv.polyline(P.arc(12, 13, 9, 180, 360), 2.4, c); cv.line(...P.pt(12, 13), ...P.pt(17, 7), 2.4, c); cv.line(...P.pt(5, 18), ...P.pt(19, 18), 2.4, c); cv.polyline([P.pt(7, 21), P.pt(10, 18)], 2.4, c); },
-    faults: (cv, P, c) => { cv.polyline([P.pt(12, 3), P.pt(22, 20), P.pt(2, 20), P.pt(12, 3)], 2.4, c); cv.line(...P.pt(12, 9), ...P.pt(12, 14), 2.6, c); cv.line(...P.pt(12, 16.5), ...P.pt(12, 17.5), 2.6, c); },
+    dash: (cv, P, c) => { cv.polyline(P.arc(12, 16, 8, 180, 360), P.w, c); cv.line(...P.pt(12, 16), ...P.pt(16, 11), P.w, c); },
+    exhaust: (cv, P, c) => { cv.polyline([P.pt(3, 10), P.pt(14, 10)].concat(P.arc(14, 13, 3, 270, 450)).concat([P.pt(3, 16), P.pt(3, 10)]), P.w, c); cv.line(...P.pt(17.5, 11), ...P.pt(21, 11), P.w, c); cv.line(...P.pt(17.5, 15), ...P.pt(21, 15), P.w, c); },
+    engine: (cv, P, c) => { cv.polyline([P.pt(5, 9), P.pt(9, 9), P.pt(10, 7), P.pt(15, 7), P.pt(16, 9), P.pt(19, 9), P.pt(19, 17), P.pt(5, 17), P.pt(5, 9)], P.w, c); cv.line(...P.pt(2, 11), ...P.pt(2, 15), P.w, c); cv.line(...P.pt(22, 11), ...P.pt(22, 15), P.w, c); },
+    thermal: (cv, P, c) => { cv.polyline([P.pt(10, 14), P.pt(10, 4)].concat(P.arc(12, 4, 2, 180, 360)).concat([P.pt(14, 14)]), P.w, c); cv.polyline(P.arc(12, 17, 4, -50, 230), P.w, c); cv.line(...P.pt(12, 9), ...P.pt(12, 15), P.w * 1.25, c); },
+    fuel: (cv, P, c) => { cv.polyline([P.pt(4, 21), P.pt(4, 5), P.pt(13, 5), P.pt(13, 21)], P.w, c); cv.line(...P.pt(2, 21), ...P.pt(15, 21), P.w, c); cv.line(...P.pt(4, 11), ...P.pt(13, 11), P.w, c); cv.polyline([P.pt(13, 9), P.pt(17, 11), P.pt(17, 17), P.pt(19, 17), P.pt(19, 8), P.pt(17, 6)], P.w, c); },
+    chassis: (cv, P, c) => { cv.polyline(P.arc(12, 12, 8, 0, 360), P.w, c); cv.polyline(P.arc(12, 12, 2.5, 0, 360), P.w, c); cv.line(...P.pt(12, 4), ...P.pt(12, 9.5), P.w, c); cv.line(...P.pt(5, 15.5), ...P.pt(10, 13.3), P.w, c); cv.line(...P.pt(19, 15.5), ...P.pt(14, 13.3), P.w, c); },
+    logger: (cv, P, c) => { cv.polyline([P.pt(3, 17), P.pt(8, 11), P.pt(12, 14), P.pt(17, 7), P.pt(21, 11)], P.w, c); },
+    tune: (cv, P, c) => { cv.polyline(P.arc(12, 13, 9, 180, 360), P.w, c); cv.line(...P.pt(12, 13), ...P.pt(17, 7), P.w, c); cv.line(...P.pt(5, 18), ...P.pt(19, 18), P.w, c); cv.polyline([P.pt(7, 21), P.pt(10, 18)], P.w, c); },
+    faults: (cv, P, c) => { cv.polyline([P.pt(12, 3), P.pt(22, 20), P.pt(2, 20), P.pt(12, 3)], P.w, c); cv.line(...P.pt(12, 9), ...P.pt(12, 14), P.w * 1.1, c); cv.line(...P.pt(12, 16.5), ...P.pt(12, 17.5), P.w * 1.1, c); },
     settings: (cv, P, c) => {
-        cv.polyline(P.arc(12, 12, 3, 0, 360), 2.4, c);
+        cv.polyline(P.arc(12, 12, 3, 0, 360), P.w, c);
         const pts = [];
         for (let i = 0; i < 16; i++) { const a = (i * 22.5 - 11.25) * Math.PI / 180, r = i % 2 ? 6.5 : 9; pts.push(P.pt(12 + Math.cos(a) * r, 12 + Math.sin(a) * r)); }
-        pts.push(pts[0]); cv.polyline(pts, 2.2, c);
+        pts.push(pts[0]); cv.polyline(pts, P.w * 0.92, c);
     },
-    mix: (cv, P, c) => { cv.polyline(P.arc(12, 14, 6, -30, 210).concat([P.pt(12, 3)]).concat([P.arc(12, 14, 6, -30, -30)[0]]), 2.4, c); },
+    mix: (cv, P, c) => { cv.polyline(P.arc(12, 14, 6, -30, 210).concat([P.pt(12, 3)]).concat([P.arc(12, 14, 6, -30, -30)[0]]), P.w, c); },
 };
 function pen(cx, cy, k) {
     const pt = (x, y) => [cx + (x - 12) * k, cy + (y - 12) * k];
     return {
-        pt,
+        pt, w: Math.max(2.2, 2 * k),     // the stroke grows a little with the icon
         arc: (x, y, r, a0, a1) => { const out = [], n = Math.max(6, Math.round(Math.abs(a1 - a0) / 15)); for (let i = 0; i <= n; i++) { const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; out.push(pt(x + Math.cos(a) * r, y + Math.sin(a) * r)); } return out; },
     };
 }
@@ -129,14 +129,14 @@ function drawSide(cv, G, o) {
     const bh = badge(cv, G, cx, top + 10, o.glow !== false);
     // icons only, evenly spaced under the badge; the open page: its icon gold, a gold bar at the rail's edge and a
     // soft gold tile behind it; the others a quiet grey
-    const y0 = top + 10 + bh + 14, ih = Math.min(64, (bot - 8 - y0) / n), ts = Math.min(52, ih - 8);
+    const y0 = top + 10 + bh + 14, ih = Math.min(66, (bot - 8 - y0) / n), ts = Math.min(56, ih - 7);
     o.items.forEach((it, i) => {
         const y = y0 + i * ih, on = i === o.sel, c = on ? GOLD : '#8a8e95', iy = y + ih / 2;
         if (on) {
             cv.fillRect(0, iy - ts / 2, 4, ts, GOLD);
             cv.roundRect(cx - ts / 2, iy - ts / 2, ts, ts, 10, [245, 184, 20, 30]);
         }
-        const k = Math.min(1.45, ts / 29), draw = ICONS[it.icon];
+        const k = Math.min(1.8, ts / 24.5), draw = ICONS[it.icon];
         if (draw) draw(cv, pen(cx, iy, k), c);
         // the touch target (the controller's mark is drawn round it): a tile round the icon
         if (o.pick && typeof cv.target === 'function') cv.target(cx - ts / 2 + (o.offX || 0), iy - ts / 2, ts, ts, () => o.pick(i), 'side.' + i, 10);
