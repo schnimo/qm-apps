@@ -1,8 +1,8 @@
 {
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
-  "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; and a custom cluster widget, HUD and boost-reactive ambient lighting.",
-  "version": "0.13.0",
+  "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; and a custom cluster widget, HUD and boost-reactive ambient lighting.",
+  "version": "0.14.0",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -140,6 +140,10 @@
         [
           "tune",
           "Tune Analyser"
+        ],
+        [
+          "faults",
+          "Fault codes"
         ]
       ]
     },

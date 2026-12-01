@@ -20,6 +20,7 @@ const ICONS = {
     chassis: (cv, P, c) => { cv.polyline(P.arc(12, 12, 8, 0, 360), 2.4, c); cv.polyline(P.arc(12, 12, 2.5, 0, 360), 2.4, c); cv.line(...P.pt(12, 4), ...P.pt(12, 9.5), 2.4, c); cv.line(...P.pt(5, 15.5), ...P.pt(10, 13.3), 2.4, c); cv.line(...P.pt(19, 15.5), ...P.pt(14, 13.3), 2.4, c); },
     logger: (cv, P, c) => { cv.polyline([P.pt(3, 17), P.pt(8, 11), P.pt(12, 14), P.pt(17, 7), P.pt(21, 11)], 2.4, c); },
     tune: (cv, P, c) => { cv.polyline(P.arc(12, 13, 9, 180, 360), 2.4, c); cv.line(...P.pt(12, 13), ...P.pt(17, 7), 2.4, c); cv.line(...P.pt(5, 18), ...P.pt(19, 18), 2.4, c); cv.polyline([P.pt(7, 21), P.pt(10, 18)], 2.4, c); },
+    faults: (cv, P, c) => { cv.polyline([P.pt(12, 3), P.pt(22, 20), P.pt(2, 20), P.pt(12, 3)], 2.4, c); cv.line(...P.pt(12, 9), ...P.pt(12, 14), 2.6, c); cv.line(...P.pt(12, 16.5), ...P.pt(12, 17.5), 2.6, c); },
     settings: (cv, P, c) => {
         cv.polyline(P.arc(12, 12, 3, 0, 360), 2.4, c);
         const pts = [];

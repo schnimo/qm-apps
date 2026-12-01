@@ -30,6 +30,7 @@ const QMLog = require('./qm_logger');
 const QMSet = require('./qm_settings');
 const QMPull = require('./qm_pull');
 const QMTune = require('./qm_tune');
+const QMFaults = require('./qm_faults');
 const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
@@ -53,7 +54,7 @@ const W = 1600, H = 520;
  * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
  */
 const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
-const PAGES = ['qm', 'exhaust', 'engine', 'thermal', 'fuel', 'logger', 'tune'];
+const PAGES = ['qm', 'exhaust', 'engine', 'thermal', 'fuel', 'logger', 'tune', 'faults'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
@@ -803,8 +804,8 @@ mgu.run({
         const GO = '#2fd27a';
 
         /** G20-style frame: tab bar with the page names along the top. */
-        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Datalogger', 'Tune Analyser'].concat(mixOn() ? ['Fuel mix'] : []);
-        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['LOGGER', 'logger'], ['TUNE', 'tune']]
+        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Datalogger', 'Tune Analyser', 'Fault codes'].concat(mixOn() ? ['Fuel mix'] : []);
+        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['LOGGER', 'logger'], ['TUNE', 'tune'], ['FAULTS', 'faults']]
             .concat(mixOn() ? [['MIX', 'mix']] : []).concat([['SETTINGS', 'settings']]).map((a) => ({ name: a[0], icon: a[1] }));
         /*
          * The design's page rail on the left (qm_side.js), in the room iDrive 8 leaves left of the centred page;
@@ -948,6 +949,16 @@ mgu.run({
             cv.xf(side.s, side.w * side.s, side.oy);
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
+        }
+        /* ---- Fault codes (qm_faults.js): its own guarded link, opened on first use ---- */
+        const faults = new QMFaults.FaultScanner({ signals: ctx.signals, log, dataDir: ctx.dataDir });
+        const faultState = { page: 0 };
+        function drawFaultsPage(cv, t) {
+            if (side) {
+                cv.xf(side.s, side.w * side.s, side.oy);
+                QMFaults.drawFaults(cv, t, G, faults, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL }, faultState);
+                cv.xf();
+            } else QMFaults.drawFaults(cv, t, G, faults, null, faultState);
         }
         let tuneSeen = 0;
         const tuneState = { sel: 0 };
@@ -1371,7 +1382,7 @@ mgu.run({
             if (showSet && !side) showSet = false;     // (no page menu: the kit's Settings tab)
             if (showSet) drawSettingsPage(cv, t);
             else {
-                [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawMix][page](cv, t, d);
+                [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawFaultsPage, drawMix][page](cv, t, d);
                 if (page > 1 && page < 5) drawRailsPage(cv, t, d);
             }     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);
