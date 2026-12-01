@@ -115,11 +115,12 @@ function drawMusic(cv, t, G, M, lay) {
     else if (L.lamps && L.lamps.kind && L.lamps.kind !== 'fn') { state = 'Needs the body controller\'s light functions'; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered'; sc = ORANGE; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
-    else if (rest) { state = 'Wait: ' + rest; sc = ORANGE; }
+    else if (rest) { state = 'Lights ' + rest; sc = ORANGE; }
     else if (playing) { state = 'Playing'; sc = GREEN; }
     else { state = 'Ready'; sc = GREEN; }
     cv.circle(lx + 32, bot - 30, 6, sc);
-    cv.text(state, lx + 46, bot - 24, 14, sc === DIM ? DIM : CREAM, { font: 'bold' });
+    let st1 = state; while (st1.length > 8 && cv.textWidth(st1, 14, { font: 'bold' }) > lw - 66) st1 = st1.slice(0, -4) + '...';
+    cv.text(st1, lx + 46, bot - 24, 14, sc === DIM ? DIM : CREAM, { font: 'bold' });
 
     /* ---- right: tempo, play, the grid ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx;

@@ -121,7 +121,13 @@ class Lights {
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
     /** Why the lights must wait now (the rest after a run, or the flashing budget), or null. */
-    resting() { return this.lamps && !this.lamps.running && typeof this.lamps._resting === 'function' ? this.lamps._resting() : null; }
+    resting() {
+        const r = this.lamps && !this.lamps.running && typeof this.lamps._resting === 'function' ? this.lamps._resting() : null;
+        if (!r) return null;
+        // short, to fit the panel: 'cooling down 22 s' after a run; 'cooling down 3 min' after 2 min of flashing in 10
+        const sec = /rest (\d+) s more/.exec(r), min = /rest (\d+) min/.exec(r);
+        return 'cooling down ' + (sec ? sec[1] + ' s' : min ? min[1] + ' min' : '');
+    }
     /**
      * Test each light: every light the body controller switches, one at a time (a flash a second, a gap between),
      * its name on the screen, so the driver sees which ones this car really flashes. A refusal stops it with the
@@ -177,11 +183,12 @@ function drawLights(cv, t, G, L, lay) {
     else if (testNow) { state = 'Testing: ' + testNow; sc = GOLD; }
     else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : run === 'sequence' ? 'Sequence' : 'Strobe') + ' running'; sc = GREEN; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
-    else if (rest) { state = 'Wait: ' + rest; sc = ORANGE; }
+    else if (rest) { state = 'Lights ' + rest; sc = ORANGE; }
     else { state = 'Ready · ' + (L.lamps.kindName || L.lamps.kind); sc = GREEN; }
     cv.fillRect(lx + 26, bot - 92, lw - 52, 2, '#26292f');
     cv.circle(lx + 36, bot - 58, 7, sc);
-    cv.text(state, lx + 52, bot - 52, 16, sc === DIM ? DIM : CREAM, { font: 'bold' });
+    let st1 = state; while (st1.length > 8 && cv.textWidth(st1, 16, { font: 'bold' }) > lw - 78) st1 = st1.slice(0, -4) + '...';
+    cv.text(st1, lx + 52, bot - 52, 16, sc === DIM ? DIM : CREAM, { font: 'bold' });
     if (L.note) cv.text(String(L.note).slice(0, 60), lx + 26, bot - 24, 15, /refused|not started|stopped:/i.test(String(L.note)) ? ORANGE : DIM);
     // test each light (the body controller's light functions): which ones this car really flashes
     const fnOk1 = L.lamps && L.lamps.kind === 'fn', canT = L.enabled() && fnOk1 && !why && !rest && !run;
