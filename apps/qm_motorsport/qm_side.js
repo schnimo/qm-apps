@@ -127,18 +127,19 @@ function drawSide(cv, G, o) {
     cv.fillRect(0, top, w, bot - top, BG);
     cv.fillRect(w - 1, top, 1, bot - top, [255, 255, 255, 18]);
     const bh = badge(cv, G, cx, top + 10, o.glow !== false);
-    const y0 = top + 10 + bh + 8, ih = Math.min(76, (bot - 6 - y0) / n);
+    // icons only, evenly spaced under the badge; the open page: its icon gold, a gold bar at the rail's edge and a
+    // soft gold tile behind it; the others a quiet grey
+    const y0 = top + 10 + bh + 14, ih = Math.min(64, (bot - 8 - y0) / n), ts = Math.min(52, ih - 8);
     o.items.forEach((it, i) => {
-        const y = y0 + i * ih, on = i === o.sel, c = on ? GOLD : DIM;
+        const y = y0 + i * ih, on = i === o.sel, c = on ? GOLD : '#8a8e95', iy = y + ih / 2;
         if (on) {
-            cv.fillRect(0, y + ih * 0.18, 5, ih * 0.64, GOLD);
-            cv.fillRect(5, y + ih * 0.18, 10, ih * 0.64, [245, 184, 20, 40]);
+            cv.fillRect(0, iy - ts / 2, 4, ts, GOLD);
+            cv.roundRect(cx - ts / 2, iy - ts / 2, ts, ts, 10, [245, 184, 20, 30]);
         }
-        const k = Math.min(1.3, ih / 46), draw = ICONS[it.icon], iy = y + ih * 0.36;
+        const k = Math.min(1.45, ts / 29), draw = ICONS[it.icon];
         if (draw) draw(cv, pen(cx, iy, k), c);
-        cv.text(it.name, cx, iy + 12 * k + 15, 13, c, { align: 'center', font: 'bold', spacing: 0.25 });
-        // a snug touch target (the controller's ring is drawn round it): inside the rail, small corners
-        if (o.pick && typeof cv.target === 'function') cv.target(10 + (o.offX || 0), y + 1, w - 20, ih - 2, () => o.pick(i), 'side.' + i, 8);
+        // the touch target (the controller's mark is drawn round it): a tile round the icon
+        if (o.pick && typeof cv.target === 'function') cv.target(cx - ts / 2 + (o.offX || 0), iy - ts / 2, ts, ts, () => o.pick(i), 'side.' + i, 10);
     });
 }
 
