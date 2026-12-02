@@ -221,6 +221,22 @@ function drawWall(c) {
     if (!S) return;
     for (let i = 0; i < S.n; i++) c.fillRect(S.X[i], S.Y[i], S.W[i], S.H[i], S.pal[S.C[i]]);
 }
+/**
+ * Draw the picture's rectangles covering a w x h area (cut to fit, centred), at that size: the layer is made at the
+ * size it is shown (the renderer blits a layer at its own size: a transform doesn't scale it). Edges rounded out so
+ * neighbouring rectangles meet with no seams.
+ */
+function drawWallFit(c, w, h) {
+    const S = wall();
+    if (!S) return;
+    const f = wallFit(w, h);
+    for (let i = 0; i < S.n; i++) {
+        const x0 = Math.floor(S.X[i] * f.k + f.ox), x1 = Math.ceil((S.X[i] + S.W[i]) * f.k + f.ox);
+        if (x1 <= 0 || x0 >= w) continue;
+        const y0 = Math.floor(S.Y[i] * f.k + f.oy), y1 = Math.ceil((S.Y[i] + S.H[i]) * f.k + f.oy);
+        c.fillRect(x0, y0, x1 - x0, y1 - y0, S.pal[S.C[i]]);
+    }
+}
 /** How the picture covers a w x h screen (cut to fit, centred): { k, ox, oy } (screen = picture * k + o). */
 function wallFit(w, h) {
     const S = wall() || { w: 804, h: 238 }, k = Math.max(w / S.w, h / S.h);
@@ -416,4 +432,4 @@ function drawCluster(cv, e) {
 /** Free the cluster's cached background (after the easter egg). */
 function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); prep = null; }
 
-module.exports = { drawWall, wallFit, wallAt, prepCluster, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
+module.exports = { drawWall, drawWallFit, wallFit, wallAt, prepCluster, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };

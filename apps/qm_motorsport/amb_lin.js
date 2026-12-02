@@ -102,8 +102,13 @@ function parseStatus(bus, uds, kind) {
 const byte = (v) => Math.max(0, Math.min(0xfe, Math.round(v)));
 
 /** The write that shows rgb [r, g, b] (0-255) at brightness 0-100 on one module for secs seconds (after it, the car's colour). */
+// (QM: the colour order the light modules take: 'rgb' as on the kit's G20; some cars' modules take blue first, so red
+// shows as blue: setOrder('bgr'))
+let ORDER = 'rgb';
+function setOrder(o) { ORDER = o === 'bgr' ? 'bgr' : 'rgb'; }
 function writeFrame(bus, nad, rgb, bright, secs) {
-    return BUSES[bus].write.concat([nad, 1, Math.max(0, Math.min(100, Math.round(bright))), byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), Math.max(1, Math.min(254, Math.round(secs)))]);
+    const c = ORDER === 'bgr' ? [rgb[2], rgb[1], rgb[0]] : rgb;
+    return BUSES[bus].write.concat([nad, 1, Math.max(0, Math.min(100, Math.round(bright))), byte(c[0]), byte(c[1]), byte(c[2]), Math.max(1, Math.min(254, Math.round(secs)))]);
 }
 
 /** The write that gives one module back to the car's own colour at once. */
@@ -117,4 +122,4 @@ const sample = () => {
     return G20.map(([bus, loc]) => Object.assign(place(loc), { bus, nad: ++n[bus], rgb: [120, 60, 254], bright: 100, fault: false }));
 };
 
-module.exports = { BDC, BUSES, PLACES, G11, BDC_G11, place, parseStatus, writeFrame, releaseFrame, sample };
+module.exports = { setOrder, BDC, BUSES, PLACES, G11, BDC_G11, place, parseStatus, writeFrame, releaseFrame, sample };

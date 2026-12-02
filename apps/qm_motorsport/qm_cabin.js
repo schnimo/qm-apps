@@ -130,6 +130,7 @@ class Cabin {
     }
 
     tick() {
+        require('./amb_lin').setOrder(this.settings.get('cabinOrder'));     // (red showing as blue: 'bgr')
         if (this.xmasUntil) {
             if (Date.now() < this.xmasUntil) {
                 if (this.key !== 'xmas' && this.lights) {
