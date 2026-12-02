@@ -212,13 +212,13 @@ function mesh() {
     if (meshRaw !== null) return meshRaw || null;
     try {
         const M = require('./qm_xmas_mesh'), b = require('zlib').inflateSync(Buffer.from(M.z, 'base64'));
-        const GW = M.w + 1, vi = new Int32Array(GW * (M.h + 1)).fill(-1), leaves = [];
+        const gw = M.gw || M.w, gh = M.gh || M.h, GW = gw + 1, vi = new Int32Array(GW * (gh + 1)).fill(-1), leaves = [];
         let bit = 0, nv = 0;
         const rec = (x, y, s) => {
             if (s > 1 && ((b[bit >> 3] >> (bit++ & 7)) & 1)) { const h = s >> 1; rec(x, y, h); rec(x + h, y, h); rec(x, y + h, h); rec(x + h, y + h, h); }
             else leaves.push(x, y, s);
         };
-        for (let j = 0; j < M.h / M.r; j++) for (let i = 0; i < M.w / M.r; i++) rec(i * M.r, j * M.r, M.r);
+        for (let j = 0; j < gh / M.r; j++) for (let i = 0; i < gw / M.r; i++) rec(i * M.r, j * M.r, M.r);
         const L = Int32Array.from(leaves), n = L.length / 3;
         for (let i = 0; i < n; i++) {
             const x = L[i * 3], y = L[i * 3 + 1], s = L[i * 3 + 2];
@@ -248,11 +248,11 @@ function cellRing(S, x, y, s, out) {
 const pk = (S, px, py) => { const v = S.vi[py * S.GW + px] * 3, c = S.col; return ((c[v] << 24) | (c[v + 1] << 16) | (c[v + 2] << 8) | 255) >>> 0; };
 /** How the picture covers a w x h screen (cut to fit, centred): { k, ox, oy } (screen = picture * k + o). */
 function wallFit(w, h) {
-    const S = mesh() || { w: 1184, h: 352 }, k = Math.max(w / S.w, h / S.h);
+    const S = mesh() || { w: 1205, h: 356 }, k = Math.max(w / S.w, h / S.h);
     return { k, ox: (w - S.w * k) / 2, oy: (h - S.h * k) / 2 };
 }
 /*
- * The picture covering the screen, as n strips (each its own layer: one big upload would be ~9 MB), in the screen's
+ * The picture covering the screen, as n strips (each its own layer: one upload would be ~12 MB), in the screen's
  * pixels: dw x dh device px (the page's w x h times the renderer's scale p). Strip i spans device x d[i] .. d[i + 1]
  * (whole pixels, so the strips meet exactly); its cells are listed once.
  */
@@ -346,7 +346,7 @@ function prepCluster(Canvas, w, h, budget) {
 }
 /** Where a share of the picture lands on a w x h screen covered by it (and its scale against the 1206 px original). */
 function wallAt(w, h, p) {
-    const S = mesh() || { w: 1184, h: 352 }, f = wallFit(w, h);
+    const S = mesh() || { w: 1205, h: 356 }, f = wallFit(w, h);
     return [f.ox + p[0] * S.w * f.k, f.oy + p[1] * S.h * f.k, f.k * S.w / 1206];
 }
 

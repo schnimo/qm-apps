@@ -28,24 +28,22 @@ const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
 let cabin = null;
 let xmasAt = 0, clusterOut = null;
-// the egg's wallpaper (qm_xmas_mesh.js: ~250,000 colour-blended triangles) in 8 strips, a layer each (~1 MB to send
-// each). Recorded and sent ahead, one strip a frame from 45 s after the start (xmasWarm), so the egg waits for nothing.
-const XSTRIPS = 8;
-let xmasSt = null, xmasStKey = '', xmasL = [], xmasWarm = 0, xmasWarmOn = false;
+// the egg's wallpaper (qm_xmas_mesh.js: ~350,000 colour-blended triangles) in 12 strips, a layer each (~1 MB to
+// send each). Recorded and sent ahead, one strip a frame from 45 s after the start (xmasWarm), so the egg waits for nothing.
+const XSTRIPS = 12;
+let xmasSt = null, xmasStKey = '', xmasWarm = 0, xmasWarmOn = false;
 /** the strips for a page w x h shown at the renderer's scale p */
 function xmasPlan(w, h, p) {
     const key = w + 'x' + h + '@' + p;
-    if (xmasStKey !== key) { xmasStKey = key; xmasSt = QMXmas.wallStrips(Math.round(w * p), Math.round(h * p), XSTRIPS); xmasL = []; xmasWarm = 0; }
+    if (xmasStKey !== key) { xmasStKey = key; xmasSt = QMXmas.wallStrips(Math.round(w * p), Math.round(h * p), XSTRIPS); xmasWarm = 0; }
     return xmasSt;
 }
-/** strip i's layer (in the page's units: the renderer renders it at p itself), recorded once */
+/** strip i's layer (in the page's units: the renderer renders it at p itself), recorded once (asked for each time:
+ * the layer cache gives it back, or makes it again if it was ever let go) */
 function xmasStrip(i, p) {
     if (!xmasSt) return null;
-    if (!xmasL[i]) {
-        const st = xmasSt, k = xmasStKey + '.' + i;
-        xmasL[i] = G.layer('qm.xmas.wall.' + k, Math.ceil((st.d[i + 1] - st.d[i]) / p) + 1, Math.ceil(st.dh / p) + 1, (c) => QMXmas.drawWallStrip(c, st, i, p)) || null;
-    }
-    return xmasL[i];
+    const st = xmasSt;
+    return G.layer('qm.xmas.wall.' + xmasStKey + '.' + i, Math.ceil((st.d[i + 1] - st.d[i]) / p) + 1, Math.ceil(st.dh / p) + 1, (c) => QMXmas.drawWallStrip(c, st, i, p)) || null;
 }
 let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
 let stripNote = '';
@@ -1456,7 +1454,7 @@ mgu.run({
                     }
                 } catch (e) { xmasWarmOn = false; log.warn('xmas: ' + e); }
             }
-            // the Christmas easter egg over the whole screen, 7 s
+            // the Christmas easter egg over the whole screen, 10 s
             if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
                     // the badge: a layer of runs over the night sky's middle colour, scaled up with the recorder's xf
                     const logo = (c, x, y, h) => {
@@ -1468,8 +1466,7 @@ mgu.run({
                     const XW = side ? side.W : W, XH = side ? side.bottom : H;
                     // the still sky, moon and hills: one layer, drawn once for this size
                     const bg = (c) => { if (typeof c.blit === 'function' && G.layer) c.blit(G.layer('qm.xmas.bg.' + XW + 'x' + XH, XW, XH, (l) => QMXmas.drawBackground(l, XW, XH)), 0, 0); else QMXmas.drawBackground(c, XW, XH); };
-                    // QM's own Christmas wallpaper: its rectangles in one layer (made once, then the renderer keeps it),
-                    // scaled to cover the screen
+                    // QM's own Christmas wallpaper covering the screen: its strips (made ahead, the renderer keeps them)
                     const image = typeof cv.blit === 'function' && G.layer ? (c) => {
                         // the layer in the page's own units: the renderer draws it at the screen's scale itself
                         // (a layer is rendered at the placement's scale and blitted 1:1; sized in screen pixels it was

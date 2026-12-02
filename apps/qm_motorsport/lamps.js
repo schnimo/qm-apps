@@ -66,8 +66,8 @@ class Lamps extends Strobe {
         const t0 = this.now(), used = {};
         let end = null, beats = 0, lost = 0;
         try {
-            const r = await this._ask(0x40, 0x10, [0x03]);
-            if (!r || r[0] !== 0x50) { end = ['Sequence: the body controller refused the diagnostic session', 'warn']; return; }
+            const no = await this._open(0x40);
+            if (no) { end = ['Sequence: the body controller refused the diagnostic session (' + no + ')', 'warn']; return; }
             this._say('Sequence on');
             for (let k = 0; k < loops * seq.length && !this._stop; k++) {
                 const stopWhy = this.allowed(this.running);
