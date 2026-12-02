@@ -1451,10 +1451,12 @@ mgu.run({
                     // QM's own Christmas wallpaper: its rectangles in one layer (made once, then the renderer keeps it),
                     // scaled to cover the screen
                     const image = typeof cv.blit === 'function' && G.layer ? (c) => {
-                        // the layer at the screen's own pixels, blitted without scaling (offset only)
-                        const L = xmasWall(Math.round(XW * s0), Math.round(XH * s0));
+                        // the layer in the page's own units: the renderer draws it at the screen's scale itself
+                        // (a layer is rendered at the placement's scale and blitted 1:1; sized in screen pixels it was
+                        // scaled twice, over the renderer's 4096 px limit, and refused)
+                        const L = xmasWall(XW, XH);
                         if (!L) return QMXmas.drawBackground(c, XW, XH);
-                        c.xf(1, ox0, oy0); c.blit(L, 0, 0); c.xf(s0, ox0, oy0);
+                        c.blit(L, 0, 0);
                     } : null;
                     cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg, image }); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
@@ -1503,7 +1505,7 @@ mgu.run({
             },
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
-        setTimeout(() => { try { if (side) xmasWall(Math.round(side.W * side.s), Math.round(side.bottom * side.s)); } catch (e) { log.warn('xmas: ' + e); } }, 45000).unref();      // (made ahead: the egg doesn't wait for it)
+        setTimeout(() => { try { if (side) xmasWall(side.W, side.bottom); } catch (e) { log.warn('xmas: ' + e); } }, 45000).unref();      // (made ahead: the egg doesn't wait for it)
         // the cabin light (qm_cabin.js): any colour on the ambient light modules; nothing sent while it is off
         cabin = new QMCabin.Cabin({ signals: ctx.signals, log, settings, data: () => clusterSrc.data(false) });
         // held while the light show or the fault scan use the body controller's link (one request at a time)
