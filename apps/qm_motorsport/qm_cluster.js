@@ -636,6 +636,17 @@ function start(ctx, src) {
         log.info('cluster: off');
     }
 
+    /*
+     * A popup on the cluster (the welcome, a pull report, a warning, the Christmas egg) sits over the widget's place:
+     * the widget and its glow are hidden meanwhile (opacity 0, kept, so they come back at once), not drawn through it.
+     */
+    // (also before the welcome, when it is on: the widget comes in under it, not a moment before it)
+    const covered = () => !!(out.popup.layer || out.xPop.layer || (!welcomed && settings.get('popupStart') !== false));
+    function cover() {
+        const o = out.widget, c = covered();
+        if (o.layer && cr && o.hid !== c) { try { cr.set(o.layer, { opacity: c ? 0 : 1 }); } catch (e) { /* gone */ } o.hid = c; }
+        if (c) [out.glow, out.flash].forEach((g) => { if (g && g.layer && g.op !== 0) { try { cr.set(g.layer, { opacity: 0 }); } catch (e) { /* gone */ } g.op = 0; } });
+    }
     function drop(o) { if (o.layer && cr) { try { cr.drop(o.layer); } catch (e) { /* gone */ } } o.layer = 0; o.first = true; o.key = ''; o.op = -1; o.sent = false; }
     /** A layer drawn once (glow, flash) whose opacity follows op (0..1); dropped when not wanted. */
     /*
@@ -650,7 +661,7 @@ function start(ctx, src) {
             o.layer = cr.image({ target: targetNow, klass: 'overlay', z, x: G0.x, y: G0.y, w: G0.w, h: G0.h, iw, ih, fps: 1, opacity: 0, sampling: 'bilinear' });
             o.sent = cr.pixels(o.layer, null, asBuffer(cv.d)); o.op = 0;
         }
-        const v = Math.round(clamp(op, 0, 1) * 20) / 20;
+        const v = covered() ? 0 : Math.round(clamp(op, 0, 1) * 20) / 20;      // (hidden under a popup)
         if (v !== o.op) { cr.set(o.layer, { opacity: v }); o.op = v; }
     }
 
@@ -658,7 +669,8 @@ function start(ctx, src) {
         if (!o.layer) {
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
-            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear' });
+            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1 });
+            if (o === out.widget) o.hid = covered();
             o.first = true; o.key = '';
         }
         if (!o.first && key === o.key) return;
@@ -728,6 +740,7 @@ function start(ctx, src) {
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
             push(o, 'popup', (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], WIDGET, 'alert', 5);
         } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
+        cover();
         if (e > XMAS.MS) { xmasAt = 0; XMAS.release(); if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
     }
     let eggTimer = null;
@@ -738,6 +751,7 @@ function start(ctx, src) {
         if (!connected) return;
         const s = src.data(w.widget || w.hud !== 'off' || w.guide !== 'off'), now = Date.now();
         popups(w, s, now);
+        cover();
 
         // boost effects
         const fxOn = settings.get('boostFx') !== false;
