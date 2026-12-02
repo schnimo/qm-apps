@@ -730,6 +730,7 @@ function start(ctx, src) {
     function eggFrame(now) {
         if (!xmasAt || !connected || !cr) return;
         const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 50);
+        if (e < T.cluster[0]) XMAS.prepCluster(Canvas, WIDGET.w, WIDGET.h, 6);      // the cluster's picture, a slice a frame
         if (e >= T.hud[0] && e < T.hud[1]) {
             const o = out.xHud, sz = sizes.hud || HUD_DEFAULT;
             if (!o.cur) { o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); }

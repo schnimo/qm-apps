@@ -27,9 +27,14 @@ const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
 let cabin = null;
-let xmasAt = 0, clusterOut = null, xmasImg = '';
-const XMAS_IMG = 0x514d58;         // the egg's picture id (kit/record setImage)
-const { setImage } = require('./kit/record');
+let xmasAt = 0, clusterOut = null;
+// the egg's wallpaper layer (its 44,000 rectangles recorded once; made ahead, 45 s after the start, so the egg
+// doesn't wait for it)
+let xmasWallL = null;
+const xmasWall = () => {
+    if (xmasWallL === null) { const A = require('./qm_xmas_art'); xmasWallL = G.layer('qm.xmas.wall', A.w, A.h, (c) => QMXmas.drawWall(c)) || false; }
+    return xmasWallL || null;
+};
 let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
 let stripNote = '';
 const QMAmbient = require('./qm_ambient');
@@ -1442,12 +1447,14 @@ mgu.run({
                     const XW = side ? side.W : W, XH = side ? side.bottom : H;
                     // the still sky, moon and hills: one layer, drawn once for this size
                     const bg = (c) => { if (typeof c.blit === 'function' && G.layer) c.blit(G.layer('qm.xmas.bg.' + XW + 'x' + XH, XW, XH, (l) => QMXmas.drawBackground(l, XW, XH)), 0, 0); else QMXmas.drawBackground(c, XW, XH); };
-                    // QM's own Christmas wallpaper as one picture (sent to the screen once a run of the egg), under the animation
-                    const image = typeof cv.image === 'function' ? (c) => {
-                        if (xmasImg !== XW + 'x' + XH) { const px = QMXmas.wallRGBA(XW, XH); if (!px) return QMXmas.drawBackground(c, XW, XH); setImage(XMAS_IMG, XW, XH, px); xmasImg = XW + 'x' + XH; }
-                        c.image(XMAS_IMG, 0, 0, XW, XH);
+                    // QM's own Christmas wallpaper: its rectangles in one layer (made once, then the renderer keeps it),
+                    // scaled to cover the screen
+                    const image = typeof cv.blit === 'function' && G.layer ? (c) => {
+                        const f = QMXmas.wallFit(XW, XH), L = xmasWall();
+                        if (!L) return QMXmas.drawBackground(c, XW, XH);
+                        c.xf(s0 * f.k, ox0 + f.ox * s0, oy0 + f.oy * s0); c.blit(L, 0, 0); c.xf(s0, ox0, oy0);
                     } : null;
-                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg, image }); cv.xf(); } else { xmasAt = 0; if (xmasImg) { setImage(XMAS_IMG, 1, 1, new Uint8Array(4)); xmasImg = ''; } } }
+                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg, image }); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
@@ -1494,6 +1501,7 @@ mgu.run({
             },
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
+        setTimeout(() => { try { xmasWall(); } catch (e) { log.warn('xmas: ' + e); } }, 45000).unref();
         // the cabin light (qm_cabin.js): any colour on the ambient light modules; nothing sent while it is off
         cabin = new QMCabin.Cabin({ signals: ctx.signals, log, settings, data: () => clusterSrc.data(false) });
         // held while the light show or the fault scan use the body controller's link (one request at a time)

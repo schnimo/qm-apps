@@ -203,35 +203,59 @@ function confetti(cv, cx, cy, e, sc) {
  */
 const WALL = { badge: [0.5, 0.30], words: [0.5, 0.61], lamps: [[0.19, 0.69], [0.30, 0.69], [0.735, 0.69], [0.86, 0.68]], moon: [0.88, 0.18] };
 let wallRaw = null;
+/* the picture's rectangles (qm_xmas_art.js): { w, h, n, X, Y, W, H, C (typed arrays), pal: [[r, g, b, 255]] }, or null */
 function wall() {
     if (wallRaw !== null) return wallRaw;
-    try { const A = require('./qm_xmas_art'); wallRaw = { w: A.w, h: A.h, d: new Uint8Array(require('zlib').inflateSync(Buffer.from(A.z, 'base64'))) }; }
-    catch (e) { wallRaw = false; }
+    try {
+        const A = require('./qm_xmas_art'), b = require('zlib').inflateSync(Buffer.from(A.z, 'base64')), n = b.length / 7, P = Buffer.from(A.pal, 'base64');
+        const R = { w: A.w, h: A.h, n, X: new Uint16Array(n), Y: new Uint8Array(n), W: new Uint16Array(n), H: new Uint8Array(n), C: new Uint8Array(n), pal: [] };
+        for (let i = 0; i < n; i++) { const o = i * 7; R.X[i] = b.readUInt16LE(o); R.Y[i] = b[o + 2]; R.W[i] = b.readUInt16LE(o + 3); R.H[i] = b[o + 5]; R.C[i] = b[o + 6]; }
+        for (let i = 0; i < P.length / 3; i++) R.pal.push([P[i * 3], P[i * 3 + 1], P[i * 3 + 2], 255]);
+        wallRaw = R;
+    } catch (e) { wallRaw = false; }
     return wallRaw || null;
 }
-/** The wallpaper as RGBA w x h (crop: [x0, y0, x1, y1] shares of the picture, else covering w x h, centred), or null. */
-function wallRGBA(w, h, crop) {
+/** Draw the picture's rectangles at its own size (into a recorder layer: main.js scales it to the screen). */
+function drawWall(c) {
+    const S = wall();
+    if (!S) return;
+    for (let i = 0; i < S.n; i++) c.fillRect(S.X[i], S.Y[i], S.W[i], S.H[i], S.pal[S.C[i]]);
+}
+/** How the picture covers a w x h screen (cut to fit, centred): { k, ox, oy } (screen = picture * k + o). */
+function wallFit(w, h) {
+    const S = wall() || { w: 804, h: 238 }, k = Math.max(w / S.w, h / S.h);
+    return { k, ox: (w - S.w * k) / 2, oy: (h - S.h * k) / 2 };
+}
+/*
+ * The cluster's picture (the wallpaper's middle cut to w x h, into a canvas), built a slice at a time (budget ms a
+ * call) so no frame waits for it: prepCluster() from the egg's first frames, ready long before the cluster's turn.
+ */
+let prep = null;
+function prepCluster(Canvas, w, h, budget) {
     const S = wall();
     if (!S) return null;
-    let x0 = 0, y0 = 0, cw = S.w, ch = S.h;
-    if (crop) { x0 = crop[0] * S.w; y0 = crop[1] * S.h; cw = (crop[2] - crop[0]) * S.w; ch = (crop[3] - crop[1]) * S.h; }
-    else { const k = Math.max(w / S.w, h / S.h); cw = w / k; ch = h / k; x0 = (S.w - cw) / 2; y0 = (S.h - ch) / 2; }
-    const out = new Uint8Array(w * h * 4), sx = cw / w, sy = ch / h;
-    for (let y = 0; y < h; y++) {
-        const fy = Math.min(S.h - 1.001, Math.max(0, y0 + (y + 0.5) * sy - 0.5)), iy = fy | 0, ty = fy - iy;
-        for (let x = 0; x < w; x++) {
-            const fx = Math.min(S.w - 1.001, Math.max(0, x0 + (x + 0.5) * sx - 0.5)), ix = fx | 0, tx = fx - ix;
-            const a = (iy * S.w + ix) * 3, b = a + 3, c = a + S.w * 3, d = c + 3, o = (y * w + x) * 4;
-            for (let k = 0; k < 3; k++) out[o + k] = (S.d[a + k] * (1 - tx) + S.d[b + k] * tx) * (1 - ty) + (S.d[c + k] * (1 - tx) + S.d[d + k] * tx) * ty;
-            out[o + 3] = 255;
+    if (!prep || prep.w !== w || prep.h !== h) {
+        const cw = S.h * w / h, x0 = (S.w - cw) / 2, k = h / S.h;
+        prep = { w, h, i: 0, k, x0, cv: new Canvas(w, h), done: false };
+        prep.cv.clear([8, 22, 49, 255]);
+    }
+    if (prep.done) return prep.cv;
+    const t0 = Date.now(), P = prep;
+    while (P.i < S.n && Date.now() - t0 < budget) {
+        for (let j = 0; j < 400 && P.i < S.n; j++, P.i++) {
+            const x = (S.X[P.i] - P.x0) * P.k, rw = S.W[P.i] * P.k;
+            if (x + rw < 0 || x > w) continue;
+            const y = S.Y[P.i] * P.k, rh = S.H[P.i] * P.k;
+            P.cv.fillRect(Math.floor(x), Math.floor(y), Math.ceil(x + rw) - Math.floor(x), Math.ceil(y + rh) - Math.floor(y), S.pal[S.C[P.i]]);
         }
     }
-    return out;
+    if (P.i >= S.n) { P.done = true; P.cv.strokeRoundRect(1, 1, w - 2, h - 2, 25, 2, [245, 184, 20, 150]); }
+    return P.done ? P.cv : null;
 }
-/** Where a share of the picture lands on a w x h screen covered by it (as wallRGBA without a crop). */
+/** Where a share of the picture lands on a w x h screen covered by it. */
 function wallAt(w, h, p) {
-    const S = wall() || { w: 1206, h: 357 }, k = Math.max(w / S.w, h / S.h);
-    return [w / 2 + (p[0] - 0.5) * S.w * k, h / 2 + (p[1] - 0.5) * S.h * k, k];
+    const S = wall() || { w: 804, h: 238 }, f = wallFit(w, h);
+    return [f.ox + p[0] * S.w * f.k, f.oy + p[1] * S.h * f.k, f.k * S.w / 1206];
 }
 
 /**
@@ -368,12 +392,10 @@ function drawCluster(cv, e) {
         const Canvas = cv.constructor, b = new Canvas(w, h);
         b.clear([0, 0, 0, 0]);
         // QM's wallpaper, its middle (the badge in its hat, MERRY CHRISTMAS, the houses), cut to the popup's shape
-        const S = wall(), cw = S ? (S.h * w / h) / S.w : 0, px = S ? wallRGBA(w, h, [0.5 - cw / 2, 0, 0.5 + cw / 2, 1]) : null;
-        if (px) {
-            b.d.set(px);
-            b.strokeRoundRect(1, 1, w - 2, h - 2, 25, 2, [245, 184, 20, 150]);
-            clusterBg[key] = b;
-        }
+        // (built a slice at a time from the egg's start: prepCluster)
+        const px = prepCluster(Canvas, w, h, 1e9);
+        if (px) clusterBg[key] = px;
+        b.clear([0, 0, 0, 0]);
     }
     if (!clusterBg[key]) {
         const Canvas = cv.constructor, b = new Canvas(w, h);
@@ -392,6 +414,6 @@ function drawCluster(cv, e) {
 }
 
 /** Free the cluster's cached background (after the easter egg). */
-function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); wallRaw = null; }
+function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); prep = null; }
 
-module.exports = { wallRGBA, wallAt, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
+module.exports = { drawWall, wallFit, wallAt, prepCluster, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };

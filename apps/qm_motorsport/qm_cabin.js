@@ -72,9 +72,14 @@ class Cabin {
 
     /* the light modules: the link and the lights, made the first time a mode is picked (nothing sent before) */
     ensure() {
-        if (this.lights) return;
+        if (this.lights || this.starting) return;
+        // the diagnostic link opened first (its proxy: init), then the lights on it
+        this.starting = true;
         const d = new Diag(this.signals, this.log);
         QMGuard.guard(d, this.log, CABIN_WRITES);
+        d.init().then(() => { this.starting = false; this._lightsOn(d); }, (e) => { this.starting = false; this.log.warn('cabin: link: ' + (e && e.message || e)); });
+    }
+    _lightsOn(d) {
         const known = this.settings.get('cabinKnown'), fails = Number(this.settings.get('cabinFails')) || 0;
         this.lights = new Lights({ diag: d, log: this.log, known: Array.isArray(known) ? known : null, writeFirst: fails >= 2 });
         this.lights.on('found', (l) => {
@@ -91,6 +96,7 @@ class Cabin {
             this.key = ''; this.tick();
         }, (e) => { this.finding = false; this.log.warn('cabin: find: ' + (e && e.message || e)); }); };
         if (Array.isArray(known) && known.length) setTimeout(go, 15000); else go();
+        this.key = ''; this.tick();          // (known lights: the colour asked for goes out now)
     }
 
     /* the scene the settings ask for (boost: the colour for the boost now), and its key (a new scene only when it changes) */
@@ -142,6 +148,7 @@ class Cabin {
             return;
         }
         this.ensure();
+        if (!this.lights) return;                    // (the link still opening)
         const s = this.data() || {};
         if (s.demo) return;
         const { sc, key } = this.scene(s);
@@ -166,7 +173,7 @@ class Cabin {
     status() {
         const m = this.mode();
         if (m === 'off') return 'Off: the car\'s own ambient light';
-        if (!this.lights || this.finding) return 'Finding the light modules (a few seconds)...';
+        if (!this.lights || this.finding) return this.starting ? 'Opening the link to the body controller...' : 'Finding the light modules (a few seconds)...';
         const L = this.lights, n = L.lights.length;
         if (!n) return 'No light modules answered: tap Look again in a minute';
         if (L.held) return 'Paused while the light show or the fault scan use the link';
