@@ -60,6 +60,13 @@ class Cabin {
         this.timer = setInterval(() => { try { this.tick(); } catch (e) { this.log.warn('cabin: ' + (e && e.message || e)); } }, 250);
         if (this.timer.unref) this.timer.unref();
         this.settings.onChange((k) => { if (/^cabin(?!Known|Fails)/.test(k)) { this.key = ''; this.boostStep = -1; this.tick(); } });
+        // the Christmas easter egg's lights ready before it is needed: with no lights known yet, find them once, 30 s
+        // after the start (reads only), so the red and white starts with the animation, not seconds after it
+        const pre = setTimeout(() => {
+            const known = this.settings.get('cabinKnown');
+            if (this.settings.get('cabinXmas') !== false && !(Array.isArray(known) && known.length)) this.ensure();
+        }, 30000);
+        if (pre.unref) pre.unref();
     }
     mode() { return this.settings.get('cabinMode') || 'off'; }
 
@@ -74,14 +81,16 @@ class Cabin {
             this.found = true;
             try { this.settings.set('cabinKnown', l.map((x) => ({ bus: x.bus, nad: x.nad, loc: x.loc, name: x.name, part: x.part, x: x.x, y: x.y, blind: !!x.blind }))); } catch (e) { /* kept for this run */ }
         });
-        this.finding = true;
-        this.lights.find().then((l) => {
+        // lights known from an earlier start: used at once (a colour goes out straight away), read again later, as
+        // the reads hold the gateway for seconds; none known yet: read now
+        const go = () => { this.finding = true; this.lights.find().then((l) => {
             this.finding = false;
             const n = (l && l.length) || 0;
             this.settings.set('cabinFails', n ? 0 : fails + 1);
             this.log.info('cabin: ' + n + ' light modules');
             this.key = ''; this.tick();
-        }, (e) => { this.finding = false; this.log.warn('cabin: find: ' + (e && e.message || e)); });
+        }, (e) => { this.finding = false; this.log.warn('cabin: find: ' + (e && e.message || e)); }); };
+        if (Array.isArray(known) && known.length) setTimeout(go, 15000); else go();
     }
 
     /* the scene the settings ask for (boost: the colour for the boost now), and its key (a new scene only when it changes) */

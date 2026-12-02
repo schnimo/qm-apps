@@ -718,7 +718,7 @@ mgu.run({
         async function pollFuel() {
             // the Fault codes page scanning or clearing: hold off (the transport takes one request at a time)
             // (also while the light control is being found or runs, and while a tune command goes to the engine unit)
-            if ((faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy()) { fuelTimer = setTimeout(pollFuel, 500); return; }
+            if ((faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy() || (xmasAt && Date.now() - xmasAt < QMXmas.MS)) { fuelTimer = setTimeout(pollFuel, 500); return; }      // (the easter egg: its cabin light has the link)
             fuelBusy = true; fuelLast = Date.now();
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
