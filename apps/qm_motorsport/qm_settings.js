@@ -15,7 +15,7 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', CARD = '#1a1d21';
 
 /** Which group each setting is in (app.json's own "group", else this), in the order shown. */
-const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Tiles', 'Fuel mix', 'System'];
+const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Cabin light', 'Tiles', 'Fuel mix', 'System'];
 const GROUP_OF = {
     page: 'Display', theme: 'Display', Screen: 'Display',
     tempUnit: 'Units', pressUnit: 'Units', speedUnit: 'Units', powerUnit: 'Units', torqueUnit: 'Units',
@@ -66,9 +66,18 @@ function cards(ui, group) {
         if (s.hidden || groupOf(s) !== group) return;
         if (typeof st.shown === 'function' && !st.shown(s)) return;
         if (/Colour$/.test(s.key) && group === 'Ambient light') out.push({ kind: 'colour', s });
+        else if (group === 'Cabin light' && /^cabin(Colour|Colour2|Dash|Doors|Floor|Console)$/.test(s.key)) {
+            // only the colours the mode uses (colour 1, colour 2 for the fade, the four zones for zones)
+            const m = ui.settings.get('cabinMode') || 'off';
+            const use = s.key === 'cabinColour' ? /^(solid|breathing|fade|wave|flash|boost)$/.test(m) : s.key === 'cabinColour2' ? m === 'fade' : m === 'zones';
+            if (use) out.push({ kind: 'colour', s, cabin: true });
+        } else if (group === 'Cabin light' && s.key !== 'cabinMode' && (ui.settings.get('cabinMode') || 'off') === 'off') { /* off: only the mode */ }
+        else if (group === 'Cabin light' && s.key === 'cabinShift' && ui.settings.get('cabinMode') !== 'boost') { /* boost mode only */ }
+        else if (group === 'Cabin light' && s.key === 'cabinSpeed' && /^(off|solid|zones|boost)$/.test(ui.settings.get('cabinMode') || 'off')) { /* moving modes only */ }
         else out.push({ kind: 'set', s });
     });
     if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
+    if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
     if (group === 'Datalogger' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
@@ -109,7 +118,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'strip', need = c.kind === 'colour' ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'strip' || c.kind === 'cabin', need = c.kind === 'colour' && !c.cabin ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
@@ -123,13 +132,26 @@ function drawSettings(cv, t, G, ui, lay) {
     }
     const amb = ui.ambient && ui.ambient.state ? ui.ambient.state() : null;
     if (!S.pick) pages[S.page].forEach((p, i) => {
-        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = c.kind === 'colour' ? ch * 2 + gap : ch;
+        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = c.kind === 'colour' && !c.cabin ? ch * 2 + gap : ch;
         cv.fillRect(x, y, w, h, CARD);
         if (c.kind === 'status') {      // the boost light's state: does the car's light answer, do colours go through
             const st2 = amb ? amb.status : '', ok = /^Connected/.test(st2);
             cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : /refuses|doesn/.test(st2) ? '#ff7a1a' : DIM);
             cv.text('BOOST LIGHT STATUS', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
             cv.text(fit(cv, st2 || '', 16, w - 36, {}), x + 18, y + 47, 16, ok ? CREAM : '#ffb27a');
+            return;
+        }
+        if (c.kind === 'cabin') {       // the cabin light's state, and Look again
+            const st4 = ui.cabin.status(), ok = /light (modules|groups)/.test(st4), bad = /No light/.test(st4);
+            cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : bad ? '#ff7a1a' : DIM);
+            cv.text('CABIN LIGHT', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text(fit(cv, st4, 16, w - 220, {}), x + 18, y + 47, 16, CREAM);
+            if (bad || ok) {
+                const bw = 150, bh = 36, bx = x + w - bw - 26, by = y + (h - bh) / 2;
+                cv.quad([[bx + 9, by], [bx + bw + 9, by], [bx + bw, by + bh], [bx, by + bh]], '#2a2d33');
+                cv.text('LOOK AGAIN', bx + bw / 2 + 4, by + 24, 14, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
+                target(cv, bx, by, bw + 9, bh, () => ui.cabin.lookAgain(), 'set.cabin.again', 6, 9);
+            }
             return;
         }
         if (c.kind === 'strip') {       // the climate bar (IterioDev Overlays): there or not, the last add's result
@@ -157,6 +179,20 @@ function drawSettings(cv, t, G, ui, lay) {
         const s = c.s;
         if (c.kind === 'colour') {
             const v = Number(st.get(s.key));
+            if (c.cabin) {              // the cabin light's colours: any colour, shown in the cabin as soon as it is picked
+                const P = require('./qm_cabin').SWATCH, opt = (s.options || [])[v - 1];
+                // one row: the name and the colour picked on the left, the swatches on the right
+                cv.text(fit(cv, s.label, 15, 250, {}), x + 18, y + 24, 15, '#cfcbc2');
+                cv.text(opt ? opt[1] : '', x + 18, y + 50, 19, GOLD, { font: 'bold' });
+                const n = P.length, sg = 8, x0 = x + 290, sw = Math.min(80, (w - 290 - 18 - sg * (n - 1)) / n), sy = y + 10, sh = h - 20;
+                for (let k = 0; k < n; k++) {
+                    const sx = x0 + k * (sw + sg), sel = v === k + 1;
+                    if (sel) cv.roundRect(sx - 3, sy - 3, sw + 6, sh + 6, 9, '#ffffff');
+                    cv.roundRect(sx, sy, sw, sh, 6, P[k]);
+                    target(cv, sx - 3, sy - 3, sw + 6, sh + 6, () => { st.set(s.key, String(k + 1), 'user'); }, 'set.col.' + s.key + '.' + k, 8);
+                }
+                return;
+            }
             cv.text(fit(cv, s.label.replace(/ \(number in the car's ambient menu\)/, ''), 17, w - 300, { font: 'bold' }), x + 18, y + 28, 17, CREAM, { font: 'bold' });
             cv.text(amb && amb.preview ? 'Showing colour ' + amb.preview + ' in the cabin...' : 'Tap a colour to pick it and see it in the cabin', x + w - 18, y + 28, 14, amb && amb.preview ? GOLD : DIM, { align: 'right' });
             const n = SWATCH.length, sg = 10, sw = Math.min(90, (w - 36 - sg * (n - 1)) / n), sy = y + 46, sh = h - 60;

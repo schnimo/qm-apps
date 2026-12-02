@@ -1,8 +1,8 @@
 {
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
-  "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget, F1-style shift lights over the map, a HUD and boost-reactive ambient lighting; QM in the climate bar (with IterioDev Overlays); and, for private property, light shows set to music.",
-  "version": "0.20.0",
+  "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget, F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; QM in the climate bar (with IterioDev Overlays); and, for private property, light shows set to music.",
+  "version": "0.21.0",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1641,6 +1641,454 @@
       "group": "Cluster & HUD",
       "action": true,
       "button": "ADD"
+    },
+    {
+      "key": "cabinMode",
+      "label": "Cabin light (any colour on the ambient light)",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off · the car's own"
+        ],
+        [
+          "solid",
+          "One colour"
+        ],
+        [
+          "zones",
+          "Zones: dash, doors, floor, console"
+        ],
+        [
+          "breathing",
+          "Breathing"
+        ],
+        [
+          "rainbow",
+          "Rainbow"
+        ],
+        [
+          "cycle",
+          "Colour cycle"
+        ],
+        [
+          "fade",
+          "Fade colour 1 to 2"
+        ],
+        [
+          "wave",
+          "Colour wave"
+        ],
+        [
+          "flash",
+          "Flashing"
+        ],
+        [
+          "police",
+          "Police (parked)"
+        ],
+        [
+          "boost",
+          "Boost: colour 1 to red"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinBright",
+      "label": "Cabin light brightness",
+      "type": "choice",
+      "default": "100",
+      "options": [
+        [
+          "25",
+          "25 %"
+        ],
+        [
+          "50",
+          "50 %"
+        ],
+        [
+          "75",
+          "75 %"
+        ],
+        [
+          "100",
+          "100 %"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinSpeed",
+      "label": "Cabin light speed (moving modes)",
+      "type": "choice",
+      "default": "normal",
+      "options": [
+        [
+          "slow",
+          "Slow"
+        ],
+        [
+          "normal",
+          "Normal"
+        ],
+        [
+          "fast",
+          "Fast"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinShift",
+      "label": "Boost mode: red flash at the shift point",
+      "type": "bool",
+      "default": true,
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinColour",
+      "label": "Colour 1",
+      "type": "choice",
+      "default": "1",
+      "options": [
+        [
+          "1",
+          "QM Gold"
+        ],
+        [
+          "2",
+          "Red"
+        ],
+        [
+          "3",
+          "Orange"
+        ],
+        [
+          "4",
+          "Yellow"
+        ],
+        [
+          "5",
+          "Lime"
+        ],
+        [
+          "6",
+          "Green"
+        ],
+        [
+          "7",
+          "Cyan"
+        ],
+        [
+          "8",
+          "Ice blue"
+        ],
+        [
+          "9",
+          "Blue"
+        ],
+        [
+          "10",
+          "Purple"
+        ],
+        [
+          "11",
+          "Pink"
+        ],
+        [
+          "12",
+          "White"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinColour2",
+      "label": "Colour 2 (fade)",
+      "type": "choice",
+      "default": "9",
+      "options": [
+        [
+          "1",
+          "QM Gold"
+        ],
+        [
+          "2",
+          "Red"
+        ],
+        [
+          "3",
+          "Orange"
+        ],
+        [
+          "4",
+          "Yellow"
+        ],
+        [
+          "5",
+          "Lime"
+        ],
+        [
+          "6",
+          "Green"
+        ],
+        [
+          "7",
+          "Cyan"
+        ],
+        [
+          "8",
+          "Ice blue"
+        ],
+        [
+          "9",
+          "Blue"
+        ],
+        [
+          "10",
+          "Purple"
+        ],
+        [
+          "11",
+          "Pink"
+        ],
+        [
+          "12",
+          "White"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinDash",
+      "label": "Zone: dash",
+      "type": "choice",
+      "default": "1",
+      "options": [
+        [
+          "1",
+          "QM Gold"
+        ],
+        [
+          "2",
+          "Red"
+        ],
+        [
+          "3",
+          "Orange"
+        ],
+        [
+          "4",
+          "Yellow"
+        ],
+        [
+          "5",
+          "Lime"
+        ],
+        [
+          "6",
+          "Green"
+        ],
+        [
+          "7",
+          "Cyan"
+        ],
+        [
+          "8",
+          "Ice blue"
+        ],
+        [
+          "9",
+          "Blue"
+        ],
+        [
+          "10",
+          "Purple"
+        ],
+        [
+          "11",
+          "Pink"
+        ],
+        [
+          "12",
+          "White"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinDoors",
+      "label": "Zone: doors",
+      "type": "choice",
+      "default": "9",
+      "options": [
+        [
+          "1",
+          "QM Gold"
+        ],
+        [
+          "2",
+          "Red"
+        ],
+        [
+          "3",
+          "Orange"
+        ],
+        [
+          "4",
+          "Yellow"
+        ],
+        [
+          "5",
+          "Lime"
+        ],
+        [
+          "6",
+          "Green"
+        ],
+        [
+          "7",
+          "Cyan"
+        ],
+        [
+          "8",
+          "Ice blue"
+        ],
+        [
+          "9",
+          "Blue"
+        ],
+        [
+          "10",
+          "Purple"
+        ],
+        [
+          "11",
+          "Pink"
+        ],
+        [
+          "12",
+          "White"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinFloor",
+      "label": "Zone: floor (footwells, pockets)",
+      "type": "choice",
+      "default": "2",
+      "options": [
+        [
+          "1",
+          "QM Gold"
+        ],
+        [
+          "2",
+          "Red"
+        ],
+        [
+          "3",
+          "Orange"
+        ],
+        [
+          "4",
+          "Yellow"
+        ],
+        [
+          "5",
+          "Lime"
+        ],
+        [
+          "6",
+          "Green"
+        ],
+        [
+          "7",
+          "Cyan"
+        ],
+        [
+          "8",
+          "Ice blue"
+        ],
+        [
+          "9",
+          "Blue"
+        ],
+        [
+          "10",
+          "Purple"
+        ],
+        [
+          "11",
+          "Pink"
+        ],
+        [
+          "12",
+          "White"
+        ]
+      ],
+      "group": "Cabin light"
+    },
+    {
+      "key": "cabinConsole",
+      "label": "Zone: console",
+      "type": "choice",
+      "default": "7",
+      "options": [
+        [
+          "1",
+          "QM Gold"
+        ],
+        [
+          "2",
+          "Red"
+        ],
+        [
+          "3",
+          "Orange"
+        ],
+        [
+          "4",
+          "Yellow"
+        ],
+        [
+          "5",
+          "Lime"
+        ],
+        [
+          "6",
+          "Green"
+        ],
+        [
+          "7",
+          "Cyan"
+        ],
+        [
+          "8",
+          "Ice blue"
+        ],
+        [
+          "9",
+          "Blue"
+        ],
+        [
+          "10",
+          "Purple"
+        ],
+        [
+          "11",
+          "Pink"
+        ],
+        [
+          "12",
+          "White"
+        ]
+      ],
+      "group": "Cabin light"
     }
   ],
   "config": {

@@ -25,6 +25,8 @@ const QM = require('./qm_dash');
 const QMCluster = require('./qm_cluster');
 const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
+const QMCabin = require('./qm_cabin');
+let cabin = null;
 let xmasAt = 0, clusterOut = null;
 let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
 let stripNote = '';
@@ -957,7 +959,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, strip: () => stripNote || (QMStrip.present() ? 'Overlays found: tap ADD to put QM in the slot picked' : 'Overlays is not installed (IterioDev Overlays, in the Store)'), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, strip: () => stripNote || (QMStrip.present() ? 'Overlays found: tap ADD to put QM in the slot picked' : 'Overlays is not installed (IterioDev Overlays, in the Store)'), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             cv.xf(side.s, side.w * side.s, side.oy);
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
@@ -1484,6 +1486,11 @@ mgu.run({
             },
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
+        // the cabin light (qm_cabin.js): any colour on the ambient light modules; nothing sent while it is off
+        cabin = new QMCabin.Cabin({ signals: ctx.signals, log, settings, data: () => clusterSrc.data(false) });
+        // held while the light show or the fault scan use the body controller's link (one request at a time)
+        // (and during a pull, unless it is the boost colour: the pull's data comes first)
+        setInterval(() => { if (cabin) cabin.hold('qm', !!((lights && (lights.running || lights.finding)) || (faults && faults.busy) || (pulls && pulls.active() && cabin.mode() !== 'boost'))); }, 500).unref();
         // QM in the climate bar (IterioDev Overlays, qm_strip.js): the slot's live picture, and the one-tap add
         QMStrip.live({ settings, log, get: () => clusterSrc.data(false) });
         const stripAdd = () => {
