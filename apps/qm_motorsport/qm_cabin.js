@@ -106,7 +106,27 @@ class Cabin {
         return { sc, key: JSON.stringify(sc) };
     }
 
+    /** The Christmas easter egg: red and white for ms (whatever the mode, unless cabinXmas is off), then back. */
+    xmas(ms) {
+        if (this.settings.get('cabinXmas') === false) return;
+        this.ensure();
+        this.xmasUntil = Date.now() + (ms || 10000);
+        this.key = ''; this.tick();
+    }
+
     tick() {
+        if (this.xmasUntil) {
+            if (Date.now() < this.xmasUntil) {
+                if (this.key !== 'xmas' && this.lights) {
+                    const b = Math.max(10, Math.min(100, Number(this.settings.get('cabinBright')) || 100));
+                    this.key = 'xmas'; this.ours = true;
+                    this.lights.show({ kind: 'candy', upper: { rgb: [254, 0, 0], bright: b }, lower: { rgb: [254, 254, 254], bright: b }, speed: 2 });
+                }
+                return;
+            }
+            this.xmasUntil = 0; this.key = '';
+            if (this.mode() === 'off' && this.lights) { this.lights.carColour(); this.ours = false; this.log.info('cabin: christmas over, the car\'s own light back'); return; }
+        }
         const m = this.mode();
         if (m === 'off') {
             if (this.ours && this.lights) { this.lights.carColour(); this.ours = false; this.key = ''; this.log.info('cabin: the car\'s own light back'); }

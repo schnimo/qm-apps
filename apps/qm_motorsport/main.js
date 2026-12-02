@@ -1474,6 +1474,7 @@ mgu.run({
                 xmasTaps.length = 0; xmasAt = now;
                 log.info('easter egg: merry christmas');
                 if (clusterOut && clusterOut.xmas) clusterOut.xmas();
+                if (cabin) cabin.xmas(QMXmas.MS);         // the cabin light red and white meanwhile
             }
         }
         const clusterSrc = {

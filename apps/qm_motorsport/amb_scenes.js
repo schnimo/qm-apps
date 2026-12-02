@@ -18,6 +18,7 @@
  *   cycle      the cabin stepping through scene.palette (rgb list), one colour every 2.5 s
  *   flash      the colour on and off
  *   police     the driver's side red, the passenger's blue, swapping
+ *   candy      Christmas red and white (the easter egg)
  */
 const KINDS = ['solid', 'breathing', 'rainbow', 'fade', 'wave'];
 const ONCE = { welcome: 2600, pulse: 2000 };
@@ -106,6 +107,13 @@ function lightAt(scene, light, t) {
     case 'police': {
         const ph = Math.floor(t / (900 * k)) % 2, left = (typeof light.x === 'number' ? light.x : 0.5) < 0.5;
         return { rgb: (left ? ph === 0 : ph === 1) ? [254, 0, 0] : [0, 40, 254], bright: base.bright };
+    }
+    case 'candy': {
+        // Christmas (QM's easter egg): red and white, the two buses swapping (one write a bus a frame: smooth), and
+        // every few swaps a bright white flash over the whole cabin
+        const ph = Math.floor(t / (1100 * k)), side = typeof light.bus === 'number' ? light.bus : (light.x < 0.5 ? 0 : 1);
+        if (ph % 6 === 5) return { rgb: [254, 254, 254], bright: base.bright };
+        return { rgb: (side + ph) % 2 ? [254, 0, 0] : [254, 254, 254], bright: base.bright };
     }
     case 'welcome': {
         // the lights come on from the dash to the rear
