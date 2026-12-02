@@ -120,7 +120,7 @@ class Cabin {
                 if (this.key !== 'xmas' && this.lights) {
                     const b = Math.max(10, Math.min(100, Number(this.settings.get('cabinBright')) || 100));
                     this.key = 'xmas'; this.ours = true;
-                    this.lights.show({ kind: 'candy', upper: { rgb: [254, 0, 0], bright: b }, lower: { rgb: [254, 254, 254], bright: b }, speed: 2 });
+                    this.lights.show({ kind: 'candy', ms: Math.max(2000, this.xmasUntil - Date.now()), upper: { rgb: [254, 0, 0], bright: b }, lower: { rgb: [254, 254, 254], bright: b }, speed: 2 });
                 }
                 return;
             }

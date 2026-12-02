@@ -109,11 +109,14 @@ function lightAt(scene, light, t) {
         return { rgb: (left ? ph === 0 : ph === 1) ? [254, 0, 0] : [0, 40, 254], bright: base.bright };
     }
     case 'candy': {
-        // Christmas (QM's easter egg): red and white, the two buses swapping (one write a bus a frame: smooth), and
-        // every few swaps a bright white flash over the whole cabin
-        const ph = Math.floor(t / (1100 * k)), side = typeof light.bus === 'number' ? light.bus : (light.x < 0.5 ? 0 : 1);
-        if (ph % 6 === 5) return { rgb: [254, 254, 254], bright: base.bright };
-        return { rgb: (side + ph) % 2 ? [254, 0, 0] : [254, 254, 254], bright: base.bright };
+        // Christmas (QM's easter egg, 10 s): the whole cabin flashing red / white (every light the same colour: one
+        // write a bus a beat, so the beat keeps up), every fourth beat the two sides split red and white; the last
+        // 1.5 s a white glow fading down before the light goes back to what it was
+        const end = scene.ms || 10000;
+        if (t > end - 1500) return { rgb: [254, 254, 254], bright: Math.round(base.bright * Math.max(0.15, (end - t) / 1500)) };
+        const beat = Math.floor(t / 650), side = typeof light.bus === 'number' ? light.bus : (light.x < 0.5 ? 0 : 1);
+        if (beat % 4 === 3) return { rgb: side ? [254, 0, 0] : [254, 254, 254], bright: base.bright };
+        return { rgb: beat % 2 ? [254, 254, 254] : [254, 0, 0], bright: base.bright };
     }
     case 'welcome': {
         // the lights come on from the dash to the rear
