@@ -28,14 +28,25 @@ const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
 let cabin = null;
 let xmasAt = 0, clusterOut = null;
-// the egg's wallpaper layer (its 44,000 rectangles recorded once; made ahead, 45 s after the start, so the egg
-// doesn't wait for it)
-let xmasWallL = null, xmasWallKey = '';
-const xmasWall = (w, h) => {
-    const key = w + 'x' + h;
-    if (xmasWallKey !== key) { xmasWallKey = key; xmasWallL = G.layer('qm.xmas.wall.' + key, w, h, (c) => QMXmas.drawWallFit(c, w, h)) || null; }
-    return xmasWallL;
-};
+// the egg's wallpaper (qm_xmas_mesh.js: ~250,000 colour-blended triangles) in 8 strips, a layer each (~1 MB to send
+// each). Recorded and sent ahead, one strip a frame from 45 s after the start (xmasWarm), so the egg waits for nothing.
+const XSTRIPS = 8;
+let xmasSt = null, xmasStKey = '', xmasL = [], xmasWarm = 0, xmasWarmOn = false;
+/** the strips for a page w x h shown at the renderer's scale p */
+function xmasPlan(w, h, p) {
+    const key = w + 'x' + h + '@' + p;
+    if (xmasStKey !== key) { xmasStKey = key; xmasSt = QMXmas.wallStrips(Math.round(w * p), Math.round(h * p), XSTRIPS); xmasL = []; xmasWarm = 0; }
+    return xmasSt;
+}
+/** strip i's layer (in the page's units: the renderer renders it at p itself), recorded once */
+function xmasStrip(i, p) {
+    if (!xmasSt) return null;
+    if (!xmasL[i]) {
+        const st = xmasSt, k = xmasStKey + '.' + i;
+        xmasL[i] = G.layer('qm.xmas.wall.' + k, Math.ceil((st.d[i + 1] - st.d[i]) / p) + 1, Math.ceil(st.dh / p) + 1, (c) => QMXmas.drawWallStrip(c, st, i, p)) || null;
+    }
+    return xmasL[i];
+}
 let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
 let stripNote = '';
 const QMAmbient = require('./qm_ambient');
@@ -1436,6 +1447,15 @@ mgu.run({
             }     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);
             header(cv, t);
+            // the egg's wallpaper made ahead: one strip a frame recorded and sent (blitted where nothing shows)
+            if (xmasWarmOn && side && !xmasAt && typeof cv.blit === 'function' && G.layer) {
+                try {
+                    if (xmasPlan(side.W, side.bottom, side.s) && xmasWarm < XSTRIPS) {
+                        const L = xmasStrip(xmasWarm++, side.s);
+                        if (L) { cv.xf(); cv.clip(0, 0, 0, 0); cv.blit(L, 0, 0); cv.noclip(); }
+                    }
+                } catch (e) { xmasWarmOn = false; log.warn('xmas: ' + e); }
+            }
             // the Christmas easter egg over the whole screen, 7 s
             if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
                     // the badge: a layer of runs over the night sky's middle colour, scaled up with the recorder's xf
@@ -1454,9 +1474,12 @@ mgu.run({
                         // the layer in the page's own units: the renderer draws it at the screen's scale itself
                         // (a layer is rendered at the placement's scale and blitted 1:1; sized in screen pixels it was
                         // scaled twice, over the renderer's 4096 px limit, and refused)
-                        const L = xmasWall(XW, XH);
-                        if (!L) return QMXmas.drawBackground(c, XW, XH);
-                        c.blit(L, 0, 0);
+                        if (!side || !xmasPlan(XW, XH, s0)) return QMXmas.drawBackground(c, XW, XH);
+                        for (let i = 0; i < XSTRIPS; i++) {
+                            const L = xmasStrip(i, s0);
+                            if (L) { c.xf(s0, ox0 + xmasSt.d[i], oy0); c.blit(L, 0, 0); }
+                        }
+                        c.xf(s0, ox0, oy0);
                     } : null;
                     cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg, image }); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
@@ -1505,7 +1528,7 @@ mgu.run({
             },
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
-        setTimeout(() => { try { if (side) xmasWall(side.W, side.bottom); } catch (e) { log.warn('xmas: ' + e); } }, 45000).unref();      // (made ahead: the egg doesn't wait for it)
+        setTimeout(() => { xmasWarmOn = true; }, 45000).unref();      // (the wallpaper's strips made and sent ahead from then: xmasWarm)
         // the cabin light (qm_cabin.js): any colour on the ambient light modules; nothing sent while it is off
         cabin = new QMCabin.Cabin({ signals: ctx.signals, log, settings, data: () => clusterSrc.data(false) });
         // held while the light show or the fault scan use the body controller's link (one request at a time)

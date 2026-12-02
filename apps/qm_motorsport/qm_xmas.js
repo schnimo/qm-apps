@@ -197,80 +197,156 @@ function confetti(cv, cx, cy, e, sc) {
 }
 
 /*
- * Queensland Motorsport's own Christmas wallpaper (qm_xmas_art.js: their picture, the snowy street, the two cars with
+ * Queensland Motorsport's own Christmas wallpaper (qm_xmas_mesh.js: their picture, the snowy street, the two cars with
  * wreaths, the QM badge in its hat and MERRY CHRISTMAS): decoded once, scaled (bilinear) to the size asked, covering it
  * (cut to fit, centred). The scene's places in it, as shares of the picture: the badge, the words, the headlights.
  */
 const WALL = { badge: [0.5, 0.30], words: [0.5, 0.61], lamps: [[0.19, 0.69], [0.30, 0.69], [0.735, 0.69], [0.86, 0.68]], moon: [0.88, 0.18] };
-let wallRaw = null;
-/* the picture's rectangles (qm_xmas_art.js): { w, h, n, X, Y, W, H, C (typed arrays), pal: [[r, g, b, 255]] }, or null */
-function wall() {
-    if (wallRaw !== null) return wallRaw;
-    try {
-        const A = require('./qm_xmas_art'), b = require('zlib').inflateSync(Buffer.from(A.z, 'base64')), n = b.length / 7, P = Buffer.from(A.pal, 'base64');
-        const R = { w: A.w, h: A.h, n, X: new Uint16Array(n), Y: new Uint8Array(n), W: new Uint16Array(n), H: new Uint8Array(n), C: new Uint8Array(n), pal: [] };
-        for (let i = 0; i < n; i++) { const o = i * 7; R.X[i] = b.readUInt16LE(o); R.Y[i] = b[o + 2]; R.W[i] = b.readUInt16LE(o + 3); R.H[i] = b[o + 5]; R.C[i] = b[o + 6]; }
-        for (let i = 0; i < P.length / 3; i++) R.pal.push([P[i * 3], P[i * 3 + 1], P[i * 3 + 2], 255]);
-        wallRaw = R;
-    } catch (e) { wallRaw = false; }
-    return wallRaw || null;
-}
-/** Draw the picture's rectangles at its own size (into a recorder layer: main.js scales it to the screen). */
-function drawWall(c) {
-    const S = wall();
-    if (!S) return;
-    for (let i = 0; i < S.n; i++) c.fillRect(S.X[i], S.Y[i], S.W[i], S.H[i], S.pal[S.C[i]]);
-}
-/**
- * Draw the picture's rectangles covering a w x h area (cut to fit, centred), at that size: the layer is made at the
- * size it is shown (the renderer blits a layer at its own size: a transform doesn't scale it). Edges rounded out so
- * neighbouring rectangles meet with no seams.
+let meshRaw = null;
+/*
+ * The picture (qm_xmas_mesh.js): a grid's blocks split in four until plain enough; each cell blends its four corners'
+ * colours. { w, h, L: leaves (x, y, s per cell, Int32Array), n: cells, vi: the grid's vertex numbers (-1: none),
+ * col: their RGB }, or null.
  */
-function drawWallFit(c, w, h) {
-    const S = wall();
-    if (!S) return;
-    const f = wallFit(w, h);
-    for (let i = 0; i < S.n; i++) {
-        const x0 = Math.floor(S.X[i] * f.k + f.ox), x1 = Math.ceil((S.X[i] + S.W[i]) * f.k + f.ox);
-        if (x1 <= 0 || x0 >= w) continue;
-        const y0 = Math.floor(S.Y[i] * f.k + f.oy), y1 = Math.ceil((S.Y[i] + S.H[i]) * f.k + f.oy);
-        c.fillRect(x0, y0, x1 - x0, y1 - y0, S.pal[S.C[i]]);
-    }
+function mesh() {
+    if (meshRaw !== null) return meshRaw || null;
+    try {
+        const M = require('./qm_xmas_mesh'), b = require('zlib').inflateSync(Buffer.from(M.z, 'base64'));
+        const GW = M.w + 1, vi = new Int32Array(GW * (M.h + 1)).fill(-1), leaves = [];
+        let bit = 0, nv = 0;
+        const rec = (x, y, s) => {
+            if (s > 1 && ((b[bit >> 3] >> (bit++ & 7)) & 1)) { const h = s >> 1; rec(x, y, h); rec(x + h, y, h); rec(x, y + h, h); rec(x + h, y + h, h); }
+            else leaves.push(x, y, s);
+        };
+        for (let j = 0; j < M.h / M.r; j++) for (let i = 0; i < M.w / M.r; i++) rec(i * M.r, j * M.r, M.r);
+        const L = Int32Array.from(leaves), n = L.length / 3;
+        for (let i = 0; i < n; i++) {
+            const x = L[i * 3], y = L[i * 3 + 1], s = L[i * 3 + 2];
+            const ks = [y * GW + x, y * GW + x + s, (y + s) * GW + x, (y + s) * GW + x + s];
+            for (let q = 0; q < 4; q++) if (vi[ks[q]] < 0) vi[ks[q]] = nv++;
+        }
+        if (nv !== M.nVerts) throw new Error('mesh: ' + nv + ' corners, not ' + M.nVerts);
+        const col = new Uint8Array(nv * 3), o = M.nBytes;
+        for (let ch = 0; ch < 3; ch++) { let a = 0; for (let v = 0; v < nv; v++) { a = (a + b[o + ch * nv + v]) & 255; col[v * 3 + ch] = a; } }
+        meshRaw = { w: M.w, h: M.h, GW, L, n, vi, col };
+    } catch (e) { meshRaw = false; }
+    return meshRaw || null;
 }
+/*
+ * A cell's outline as grid points (x, y pairs into out), corner (x, y) first and round clockwise, with the corners of
+ * smaller neighbouring cells along its sides (so the triangles meet them exactly: no cracks, no colour steps).
+ */
+function cellRing(S, x, y, s, out) {
+    out.length = 0;
+    const has = (px, py) => S.vi[py * S.GW + px] >= 0;
+    for (let t = 0; t < s; t++) if (t === 0 || has(x + t, y)) out.push(x + t, y);
+    for (let t = 0; t < s; t++) if (t === 0 || has(x + s, y + t)) out.push(x + s, y + t);
+    for (let t = 0; t < s; t++) if (t === 0 || has(x + s - t, y + s)) out.push(x + s - t, y + s);
+    for (let t = 0; t < s; t++) if (t === 0 || has(x, y + s - t)) out.push(x, y + s - t);
+    return out;
+}
+const pk = (S, px, py) => { const v = S.vi[py * S.GW + px] * 3, c = S.col; return ((c[v] << 24) | (c[v + 1] << 16) | (c[v + 2] << 8) | 255) >>> 0; };
 /** How the picture covers a w x h screen (cut to fit, centred): { k, ox, oy } (screen = picture * k + o). */
 function wallFit(w, h) {
-    const S = wall() || { w: 804, h: 238 }, k = Math.max(w / S.w, h / S.h);
+    const S = mesh() || { w: 1184, h: 352 }, k = Math.max(w / S.w, h / S.h);
     return { k, ox: (w - S.w * k) / 2, oy: (h - S.h * k) / 2 };
 }
 /*
- * The cluster's picture (the wallpaper's middle cut to w x h, into a canvas), built a slice at a time (budget ms a
- * call) so no frame waits for it: prepCluster() from the egg's first frames, ready long before the cluster's turn.
+ * The picture covering the screen, as n strips (each its own layer: one big upload would be ~9 MB), in the screen's
+ * pixels: dw x dh device px (the page's w x h times the renderer's scale p). Strip i spans device x d[i] .. d[i + 1]
+ * (whole pixels, so the strips meet exactly); its cells are listed once.
+ */
+function wallStrips(dw, dh, n) {
+    const S = mesh();
+    if (!S) return null;
+    const f = wallFit(dw, dh), d = [], cells = [];
+    for (let i = 0; i <= n; i++) d.push(Math.round(i * dw / n));
+    for (let i = 0; i < n; i++) cells.push([]);
+    for (let c = 0; c < S.n; c++) {
+        const x0 = S.L[c * 3] * f.k + f.ox, x1 = (S.L[c * 3] + S.L[c * 3 + 2]) * f.k + f.ox;
+        for (let i = 0; i < n; i++) if (x1 > d[i] && x0 < d[i + 1]) cells[i].push(c);
+    }
+    return { f, d, cells, dh };
+}
+/*
+ * Draw strip i into a recorder layer: its triangles, each corner its own colour (the renderer blends them across the
+ * triangle). p = the renderer's scale (the layer's units are the page's: device px / p). Drawn as raw triangle words
+ * on a recorder; on anything else (the preview's canvas) each cell in its first corner's colour.
+ */
+const OP_TRIS = 10;
+function drawWallStrip(c, st, i, p) {
+    const S = mesh();
+    if (!S || !st) return;
+    const f = st.f, d0 = st.d[i], list = st.cells[i], ring = [];
+    const X = (gx) => (gx * f.k + f.ox - d0) / p, Y = (gy) => (gy * f.k + f.oy) / p;
+    const raw = typeof c._grow === 'function' && c.u && c.f;
+    let buf = [];
+    const flush = () => {
+        if (!buf.length) return;
+        const k = buf.length / 9;
+        c._grow(2 + buf.length);
+        const u = c.u, fl = c.f; let j = c.n;
+        u[j++] = OP_TRIS; u[j++] = k;
+        for (let q = 0; q < buf.length; q += 3) { fl[j++] = buf[q]; fl[j++] = buf[q + 1]; u[j++] = buf[q + 2]; }
+        c.n = j; buf = [];
+    };
+    for (let li = 0; li < list.length; li++) {
+        const ci = list[li], x = S.L[ci * 3], y = S.L[ci * 3 + 1], s = S.L[ci * 3 + 2];
+        if (!raw) {
+            const v = S.vi[y * S.GW + x] * 3;
+            c.fillRect(Math.floor(X(x)), Math.floor(Y(y)), Math.ceil(X(x + s)) - Math.floor(X(x)), Math.ceil(Y(y + s)) - Math.floor(Y(y)), [S.col[v], S.col[v + 1], S.col[v + 2], 255]);
+            continue;
+        }
+        cellRing(S, x, y, s, ring);
+        const m = ring.length / 2, ax = X(x), ay = Y(y), ac = pk(S, x, y);
+        for (let t = 1; t < m - 1; t++) {
+            const bx = ring[t * 2], by = ring[t * 2 + 1], cx = ring[t * 2 + 2], cy = ring[t * 2 + 3];
+            if ((by === y && cy === y) || (bx === x && cx === x)) continue;          // along the first corner's sides: no area
+            buf.push(ax, ay, ac, X(bx), Y(by), pk(S, bx, by), X(cx), Y(cy), pk(S, cx, cy));
+        }
+        if (buf.length >= 9 * 20000) flush();
+    }
+    if (raw) flush();
+}
+/*
+ * The cluster's picture (the wallpaper's middle cut to w x h, into a canvas: the cluster takes pixels), each cell's
+ * colours blended over its pixels, built a share at a time (budget ms a call) so no frame waits for it: prepCluster()
+ * from the egg's first frames, ready long before the cluster's turn.
  */
 let prep = null;
 function prepCluster(Canvas, w, h, budget) {
-    const S = wall();
+    const S = mesh();
     if (!S) return null;
     if (!prep || prep.w !== w || prep.h !== h) {
-        const cw = S.h * w / h, x0 = (S.w - cw) / 2, k = h / S.h;
+        const k = h / S.h, x0 = (S.w * k - w) / 2;
         prep = { w, h, i: 0, k, x0, cv: new Canvas(w, h), done: false };
         prep.cv.clear([8, 22, 49, 255]);
     }
     if (prep.done) return prep.cv;
-    const t0 = Date.now(), P = prep;
+    const t0 = Date.now(), P = prep, D = P.cv.d, col = S.col;
     while (P.i < S.n && Date.now() - t0 < budget) {
-        for (let j = 0; j < 400 && P.i < S.n; j++, P.i++) {
-            const x = (S.X[P.i] - P.x0) * P.k, rw = S.W[P.i] * P.k;
-            if (x + rw < 0 || x > w) continue;
-            const y = S.Y[P.i] * P.k, rh = S.H[P.i] * P.k;
-            P.cv.fillRect(Math.floor(x), Math.floor(y), Math.ceil(x + rw) - Math.floor(x), Math.ceil(y + rh) - Math.floor(y), S.pal[S.C[P.i]]);
+        for (let j = 0; j < 300 && P.i < S.n; j++, P.i++) {
+            const x = S.L[P.i * 3], y = S.L[P.i * 3 + 1], s = S.L[P.i * 3 + 2];
+            const sx0 = x * P.k - P.x0, sx1 = (x + s) * P.k - P.x0, sy0 = y * P.k, sy1 = (y + s) * P.k;
+            if (sx1 < 0 || sx0 > w) continue;
+            const a = S.vi[y * S.GW + x] * 3, b = S.vi[y * S.GW + x + s] * 3, c = S.vi[(y + s) * S.GW + x] * 3, e = S.vi[(y + s) * S.GW + x + s] * 3;
+            const px0 = Math.max(0, Math.ceil(sx0 - 0.5)), px1 = Math.min(w, Math.ceil(sx1 - 0.5)), py0 = Math.max(0, Math.ceil(sy0 - 0.5)), py1 = Math.min(h, Math.ceil(sy1 - 0.5));
+            for (let py = py0; py < py1; py++) {
+                const v = (py + 0.5 - sy0) / (sy1 - sy0);
+                for (let px = px0; px < px1; px++) {
+                    const u = (px + 0.5 - sx0) / (sx1 - sx0), o = (py * w + px) * 4;
+                    for (let ch = 0; ch < 3; ch++) D[o + ch] = (col[a + ch] * (1 - u) + col[b + ch] * u) * (1 - v) + (col[c + ch] * (1 - u) + col[e + ch] * u) * v;
+                    D[o + 3] = 255;
+                }
+            }
         }
     }
     if (P.i >= S.n) { P.done = true; P.cv.strokeRoundRect(1, 1, w - 2, h - 2, 25, 2, [245, 184, 20, 150]); }
     return P.done ? P.cv : null;
 }
-/** Where a share of the picture lands on a w x h screen covered by it. */
+/** Where a share of the picture lands on a w x h screen covered by it (and its scale against the 1206 px original). */
 function wallAt(w, h, p) {
-    const S = wall() || { w: 804, h: 238 }, f = wallFit(w, h);
+    const S = mesh() || { w: 1184, h: 352 }, f = wallFit(w, h);
     return [f.ox + p[0] * S.w * f.k, f.oy + p[1] * S.h * f.k, f.k * S.w / 1206];
 }
 
@@ -432,4 +508,4 @@ function drawCluster(cv, e) {
 /** Free the cluster's cached background (after the easter egg). */
 function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); prep = null; }
 
-module.exports = { drawWall, drawWallFit, wallFit, wallAt, prepCluster, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
+module.exports = { mesh, wallStrips, drawWallStrip, wallFit, wallAt, prepCluster, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
