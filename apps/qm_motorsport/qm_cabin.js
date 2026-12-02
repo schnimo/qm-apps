@@ -35,7 +35,13 @@ const PALETTE = [
 ];
 const hexOf = (rgb) => '#' + rgb.map((x) => ('0' + x.toString(16)).slice(-2)).join('');
 const SWATCH = PALETTE.map((p) => hexOf(p[1]));
-const colourOf = (v, d) => { const i = (Number(v) || d) - 1; return (PALETTE[i] || PALETTE[d - 1])[1]; };
+/* a colour setting: '1'..'12' (PALETTE) or 'h<degrees>' (any hue, from the colour slider) -> rgb */
+const hueRGB = (h) => S.hsv(((h % 360) + 360) % 360, 1, 1).map((x) => Math.min(254, x));
+const colourOf = (v, d) => {
+    const m = /^h(\d{1,3})$/.exec(String(v));
+    if (m) return hueRGB(Number(m[1]));
+    const i = (Number(v) || d) - 1; return (PALETTE[i] || PALETTE[d - 1])[1];
+};
 
 /** Exactly the light writes (the BDC's ambient modules), at whatever address the body module answers. */
 function CABIN_WRITES(target, sid, data) {
@@ -141,4 +147,4 @@ class Cabin {
     stop() { clearInterval(this.timer); if (this.lights) { if (this.ours) this.lights.carColour(); this.lights.stop(); } }
 }
 
-module.exports = { Cabin, PALETTE, SWATCH, CABIN_WRITES };
+module.exports = { Cabin, PALETTE, SWATCH, CABIN_WRITES, colourOf, hueRGB, hexOf };

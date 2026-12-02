@@ -27,7 +27,9 @@ const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
 let cabin = null;
-let xmasAt = 0, clusterOut = null;
+let xmasAt = 0, clusterOut = null, xmasImg = '';
+const XMAS_IMG = 0x514d58;         // the egg's picture id (kit/record setImage)
+const { setImage } = require('./kit/record');
 let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
 let stripNote = '';
 const QMAmbient = require('./qm_ambient');
@@ -1440,7 +1442,12 @@ mgu.run({
                     const XW = side ? side.W : W, XH = side ? side.bottom : H;
                     // the still sky, moon and hills: one layer, drawn once for this size
                     const bg = (c) => { if (typeof c.blit === 'function' && G.layer) c.blit(G.layer('qm.xmas.bg.' + XW + 'x' + XH, XW, XH, (l) => QMXmas.drawBackground(l, XW, XH)), 0, 0); else QMXmas.drawBackground(c, XW, XH); };
-                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg }); cv.xf(); } else xmasAt = 0; }
+                    // QM's own Christmas wallpaper as one picture (sent to the screen once a run of the egg), under the animation
+                    const image = typeof cv.image === 'function' ? (c) => {
+                        if (xmasImg !== XW + 'x' + XH) { const px = QMXmas.wallRGBA(XW, XH); if (!px) return QMXmas.drawBackground(c, XW, XH); setImage(XMAS_IMG, XW, XH, px); xmasImg = XW + 'x' + XH; }
+                        c.image(XMAS_IMG, 0, 0, XW, XH);
+                    } : null;
+                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg, image }); cv.xf(); } else { xmasAt = 0; if (xmasImg) { setImage(XMAS_IMG, 1, 1, new Uint8Array(4)); xmasImg = ''; } } }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }

@@ -196,6 +196,44 @@ function confetti(cv, cx, cy, e, sc) {
     }
 }
 
+/*
+ * Queensland Motorsport's own Christmas wallpaper (qm_xmas_art.js: their picture, the snowy street, the two cars with
+ * wreaths, the QM badge in its hat and MERRY CHRISTMAS): decoded once, scaled (bilinear) to the size asked, covering it
+ * (cut to fit, centred). The scene's places in it, as shares of the picture: the badge, the words, the headlights.
+ */
+const WALL = { badge: [0.5, 0.30], words: [0.5, 0.61], lamps: [[0.19, 0.69], [0.30, 0.69], [0.735, 0.69], [0.86, 0.68]], moon: [0.88, 0.18] };
+let wallRaw = null;
+function wall() {
+    if (wallRaw !== null) return wallRaw;
+    try { const A = require('./qm_xmas_art'); wallRaw = { w: A.w, h: A.h, d: new Uint8Array(require('zlib').inflateSync(Buffer.from(A.z, 'base64'))) }; }
+    catch (e) { wallRaw = false; }
+    return wallRaw || null;
+}
+/** The wallpaper as RGBA w x h (crop: [x0, y0, x1, y1] shares of the picture, else covering w x h, centred), or null. */
+function wallRGBA(w, h, crop) {
+    const S = wall();
+    if (!S) return null;
+    let x0 = 0, y0 = 0, cw = S.w, ch = S.h;
+    if (crop) { x0 = crop[0] * S.w; y0 = crop[1] * S.h; cw = (crop[2] - crop[0]) * S.w; ch = (crop[3] - crop[1]) * S.h; }
+    else { const k = Math.max(w / S.w, h / S.h); cw = w / k; ch = h / k; x0 = (S.w - cw) / 2; y0 = (S.h - ch) / 2; }
+    const out = new Uint8Array(w * h * 4), sx = cw / w, sy = ch / h;
+    for (let y = 0; y < h; y++) {
+        const fy = Math.min(S.h - 1.001, Math.max(0, y0 + (y + 0.5) * sy - 0.5)), iy = fy | 0, ty = fy - iy;
+        for (let x = 0; x < w; x++) {
+            const fx = Math.min(S.w - 1.001, Math.max(0, x0 + (x + 0.5) * sx - 0.5)), ix = fx | 0, tx = fx - ix;
+            const a = (iy * S.w + ix) * 3, b = a + 3, c = a + S.w * 3, d = c + 3, o = (y * w + x) * 4;
+            for (let k = 0; k < 3; k++) out[o + k] = (S.d[a + k] * (1 - tx) + S.d[b + k] * tx) * (1 - ty) + (S.d[c + k] * (1 - tx) + S.d[d + k] * tx) * ty;
+            out[o + 3] = 255;
+        }
+    }
+    return out;
+}
+/** Where a share of the picture lands on a w x h screen covered by it (as wallRGBA without a crop). */
+function wallAt(w, h, p) {
+    const S = wall() || { w: 1206, h: 357 }, k = Math.max(w / S.w, h / S.h);
+    return [w / 2 + (p[0] - 0.5) * S.w * k, h / 2 + (p[1] - 0.5) * S.h * k, k];
+}
+
 /**
  * The centre screen's still part, drawn once into a layer by main.js (o.bg): the sky, stars, the moon, the snowy
  * hills and the little town's lights. Only the snow, a few twinkling stars, the sleigh, the badge and the words are
@@ -215,6 +253,7 @@ function drawBackground(cv, W, H) {
 function drawMain(cv, W, H, e, o) {
     o = typeof o === 'function' ? { logo: o } : (o || {});
     const t = e, al = 1;
+    if (o.image) return drawMainWall(cv, W, H, e, o);
     if (o.bg) o.bg(cv); else drawBackground(cv, W, H);
     for (let i = 0; i < 8; i++) {                                            // a few stars twinkle
         const tw = Math.abs(Math.sin(t / 380 + i * 1.7));
@@ -265,6 +304,45 @@ function drawMain(cv, W, H, e, o) {
     if (dark > 0) cv.fillRect(0, 0, W, H, A([4, 10, 24], dark));
 }
 
+/**
+ * The centre screen on QM's wallpaper (o.image(cv) puts the picture down): it comes up out of the dark, the snow falls,
+ * stars and the cars' headlights twinkle, a glint sweeps across the badge, gold sparkles circle it, and Santa's sleigh
+ * swoops in low from the left and away past the moon (on to the cluster, then the HUD).
+ */
+function drawMainWall(cv, W, H, e, o) {
+    const t = e;
+    o.image(cv);
+    for (let i = 0; i < 10; i++) {                                           // stars twinkle
+        const tw = Math.abs(Math.sin(t / 420 + i * 1.9));
+        cv.circle((i * 211.3 + 140) % W, 12 + (i * 53.7) % (H * 0.32), 1.2 + tw * 1.8, [255, 246, 214, Math.round(230 * tw)]);
+    }
+    snow(cv, W, H, t, 46, 0.9);
+    // a glint across the badge, every 3 s
+    const b = wallAt(W, H, WALL.badge), bw = 120 * b[2], bh = 170 * b[2], gp = ((t - 900) % 3000) / 1000;
+    if (t > 900 && gp < 1) {
+        const gx = b[0] - bw / 2 + gp * bw * 1.6 - bw * 0.3;
+        cv.quad([[gx, b[1] - bh / 2], [gx + 16 * b[2], b[1] - bh / 2], [gx - 24 * b[2], b[1] + bh / 2], [gx - 40 * b[2], b[1] + bh / 2]], [255, 255, 255, 34]);
+    }
+    // gold sparkles round the badge and the words
+    for (let i = 0; i < 14; i++) {
+        const a = i / 14 * Math.PI * 2 + t / 1100, tw = Math.abs(Math.sin(t / 260 + i));
+        cv.circle(b[0] + Math.cos(a) * bw * 1.25, b[1] + 22 * b[2] + Math.sin(a) * bh * 0.85, 1.5 + 2.5 * tw, [255, 214, 90, Math.round(255 * tw)]);
+    }
+    // the sleigh: in low from the left, up and away past the moon
+    const f = clamp((e - TIMES.main[0]) / (TIMES.main[1] - TIMES.main[0]), 0, 1), m = wallAt(W, H, WALL.moon);
+    const path = (q) => { const k = ease(q); return [-420 + (m[0] + 420 + 200) * k, H * 0.55 + (m[1] - H * 0.55 - 30) * Math.sin(k * Math.PI / 2)]; };
+    const pa = path(f), pb = path(Math.min(1, f + 0.01));
+    if (f > 0 && f < 1) drawSleigh(cv, pa[0], pa[1], 1.25, t, 1, clamp(Math.atan2(pb[1] - pa[1], Math.max(1, pb[0] - pa[0])) * 0.7, -0.45, 0.45));
+    // where Santa went: the cluster, then the head-up display
+    if (e > TIMES.cluster[0]) {
+        const onHud = e > TIMES.hud[0], cf = clamp((e - (onHud ? TIMES.hud[0] : TIMES.cluster[0])) / 400, 0, 1);
+        toon(cv, onHud ? 'SANTA IS ON YOUR HEAD-UP DISPLAY  ^' : 'SANTA IS ON YOUR CLUSTER  ^', 44, 46, 22, GOLDY, cf, { align: 'left', outline: NAVY, ow: 2.5, spacing: 0.2 });
+    }
+    // up out of the dark, back into it at the end
+    const dark = Math.max(clamp(1 - e / 500, 0, 1), clamp((e - (MS - 500)) / 500, 0, 1));
+    if (dark > 0) cv.fillRect(0, 0, W, H, A([4, 10, 24], dark));
+}
+
 /** The HUD's part (w x h, dark is see-through): the sleigh across and HO HO HO (no snow: every flake would be sent). */
 function drawHud(cv, e) {
     const w = cv.w, h = cv.h;
@@ -289,6 +367,17 @@ function drawCluster(cv, e) {
     if (!clusterBg[key]) {
         const Canvas = cv.constructor, b = new Canvas(w, h);
         b.clear([0, 0, 0, 0]);
+        // QM's wallpaper, its middle (the badge in its hat, MERRY CHRISTMAS, the houses), cut to the popup's shape
+        const S = wall(), cw = S ? (S.h * w / h) / S.w : 0, px = S ? wallRGBA(w, h, [0.5 - cw / 2, 0, 0.5 + cw / 2, 1]) : null;
+        if (px) {
+            b.d.set(px);
+            b.strokeRoundRect(1, 1, w - 2, h - 2, 25, 2, [245, 184, 20, 150]);
+            clusterBg[key] = b;
+        }
+    }
+    if (!clusterBg[key]) {
+        const Canvas = cv.constructor, b = new Canvas(w, h);
+        b.clear([0, 0, 0, 0]);
         sky(b, 0, 0, w, h, 1);
         stars(b, w, h, 0, 40, 0.9);
         b.fill([[0, h - 70], [w * 0.3, h - 110], [w * 0.6, h - 80], [w, h - 120], [w, h], [0, h]], [230, 240, 252, 255]);
@@ -299,10 +388,10 @@ function drawCluster(cv, e) {
         clusterBg[key] = b;
     }
     cv.d.set(clusterBg[key].d);
-    drawSleigh(cv, -300 + (w + 420) * ease(f), h * 0.6 - Math.sin(ease(f) * Math.PI) * 60, 1.05, e, 1, -Math.cos(ease(f) * Math.PI) * 0.18);
+    drawSleigh(cv, -300 + (w + 420) * ease(f), h * 0.42 - Math.sin(ease(f) * Math.PI) * 120, 0.95, e, 1, -Math.cos(ease(f) * Math.PI) * 0.18);
 }
 
 /** Free the cluster's cached background (after the easter egg). */
-function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); }
+function release() { Object.keys(clusterBg).forEach((k) => delete clusterBg[k]); wallRaw = null; }
 
-module.exports = { release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };
+module.exports = { wallRGBA, wallAt, release, MS, TIMES, drawSleigh, drawHat, drawBackground, drawMain, drawHud, drawCluster };

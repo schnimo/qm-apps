@@ -38,7 +38,7 @@ function fit(cv, s, size, w, opt) {
     while (s.length > 3 && cv.textWidth(s + '...', size, opt) > w) s = s.slice(0, -1);
     return s + '...';
 }
-function target(cv, x, y, w, h, run, key, r, sl) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl); }
+function target(cv, x, y, w, h, run, key, r, sl, mark) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl, mark); }
 function panel(cv, x, y, w, h) {
     const k = 22;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
@@ -118,7 +118,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'strip' || c.kind === 'cabin', need = c.kind === 'colour' && !c.cabin ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'strip' || c.kind === 'cabin', need = c.kind === 'colour' ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
@@ -132,7 +132,7 @@ function drawSettings(cv, t, G, ui, lay) {
     }
     const amb = ui.ambient && ui.ambient.state ? ui.ambient.state() : null;
     if (!S.pick) pages[S.page].forEach((p, i) => {
-        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = c.kind === 'colour' && !c.cabin ? ch * 2 + gap : ch;
+        const c = p.c, x = cx0 + p.col * (cw + 14), y = cy0 + p.row * (ch + gap), w = p.big ? rw - 48 : cw, h = c.kind === 'colour' ? ch * 2 + gap : ch;
         cv.fillRect(x, y, w, h, CARD);
         if (c.kind === 'status') {      // the boost light's state: does the car's light answer, do colours go through
             const st2 = amb ? amb.status : '', ok = /^Connected/.test(st2);
@@ -179,18 +179,29 @@ function drawSettings(cv, t, G, ui, lay) {
         const s = c.s;
         if (c.kind === 'colour') {
             const v = Number(st.get(s.key));
-            if (c.cabin) {              // the cabin light's colours: any colour, shown in the cabin as soon as it is picked
-                const P = require('./qm_cabin').SWATCH, opt = (s.options || [])[v - 1];
-                // one row: the name and the colour picked on the left, the swatches on the right
+            if (c.cabin) {              // the cabin light's colours: twelve swatches, and a slider for any hue
+                const QC = require('./qm_cabin'), P = QC.SWATCH, raw = String(st.get(s.key)), hm = /^h(\d{1,3})$/.exec(raw);
+                const opt = (s.options || [])[v - 1], now = QC.hexOf(QC.colourOf(raw, 1));
                 cv.text(fit(cv, s.label, 15, 250, {}), x + 18, y + 24, 15, '#cfcbc2');
-                cv.text(opt ? opt[1] : '', x + 18, y + 50, 19, GOLD, { font: 'bold' });
-                const n = P.length, sg = 8, x0 = x + 290, sw = Math.min(80, (w - 290 - 18 - sg * (n - 1)) / n), sy = y + 10, sh = h - 20;
+                cv.roundRect(x + 18, y + 38, 26, 26, 6, now);
+                cv.text(hm ? 'Custom' : opt ? opt[1] : '', x + 54, y + 59, 19, GOLD, { font: 'bold' });
+                // the swatches, top row
+                const n = P.length, sg = 8, x0 = x + 290, sw = Math.min(80, (w - 290 - 18 - sg * (n - 1)) / n), sy = y + 10, sh = (h - 30) / 2 - 4;
                 for (let k = 0; k < n; k++) {
-                    const sx = x0 + k * (sw + sg), sel = v === k + 1;
+                    const sx = x0 + k * (sw + sg), sel = !hm && v === k + 1;
                     if (sel) cv.roundRect(sx - 3, sy - 3, sw + 6, sh + 6, 9, '#ffffff');
                     cv.roundRect(sx, sy, sw, sh, 6, P[k]);
                     target(cv, sx - 3, sy - 3, sw + 6, sh + 6, () => { st.set(s.key, String(k + 1), 'user'); }, 'set.col.' + s.key + '.' + k, 8);
                 }
+                // the hue slider, bottom row: 36 steps of 10 degrees round the colour wheel, a tap picks one
+                const by = sy + sh + 14, bw = n * (sw + sg) - sg, N = 36, segw = bw / N, bh = sh;
+                for (let k = 0; k < N; k++) {
+                    cv.fillRect(x0 + k * segw, by, Math.ceil(segw) + 1, bh, QC.hexOf(QC.hueRGB(k * 10)));
+                    target(cv, x0 + k * segw, by - 4, segw, bh + 8, () => { st.set(s.key, 'h' + (k * 10), 'user'); }, 'set.hue.' + s.key + '.' + k, 2, 0, 'touch');      // (touch: 36 stops would swamp the controller)
+                }
+                cv.strokeRoundRect(x0 - 1, by - 1, bw + 2, bh + 2, 4, 1.5, [255, 255, 255, 60]);
+                if (hm) { const mx = x0 + (Number(hm[1]) / 10 + 0.5) * segw; cv.roundRect(mx - 4, by - 6, 8, bh + 12, 3, '#ffffff'); }
+                cv.text('ANY COLOUR', x + 18, by + bh / 2 + 5, 12, DIM, { font: 'bold', spacing: 0.25 });
                 return;
             }
             cv.text(fit(cv, s.label.replace(/ \(number in the car's ambient menu\)/, ''), 17, w - 300, { font: 'bold' }), x + 18, y + 28, 17, CREAM, { font: 'bold' });
