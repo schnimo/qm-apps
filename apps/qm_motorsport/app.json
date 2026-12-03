@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget, F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; QM in the climate bar (with IterioDev Overlays); and, for private property, light shows set to music.",
-  "version": "0.24.2",
+  "version": "0.24.3",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -964,6 +964,23 @@
         [
           "off",
           "Off · the car takes over after ~20 s"
+        ]
+      ],
+      "group": "Exhaust & Tune"
+    },
+    {
+      "key": "flapHandback",
+      "label": "Changing the car's driving mode gives the flap back to the car",
+      "type": "choice",
+      "default": "on",
+      "options": [
+        [
+          "on",
+          "On · OPEN / CLOSE end at a mode change"
+        ],
+        [
+          "off",
+          "Off · OPEN / CLOSE stay until OEM"
         ]
       ],
       "group": "Exhaust & Tune"

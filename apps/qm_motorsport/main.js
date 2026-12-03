@@ -953,7 +953,7 @@ mgu.run({
         const liveRpm = () => (usingDemo() || !G.isNum(live.rpm) ? null : live.rpm);
         const flap = new FlapController(ctx);
         const tune = new TuneControl(ctx, { rpm: liveRpm });
-        tuneBusy = () => tune.busy;
+        tuneBusy = () => tune.busy || !!(flap.state && flap.state.busy);       // (the fuel poll steps aside for a flap command too)
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
         let flapAngle = 0.18;
         const flapPress = (mode) => () => autoFlap.press(mode).catch((e) => log.warn('flap: ' + (e && e.message || e)));

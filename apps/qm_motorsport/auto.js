@@ -121,6 +121,13 @@ class AutoFlap {
     driveMode(raw) {
         const prev = this.drive;
         this.drive = raw;
+        // (QM) OPEN / CLOSE picked by hand and the driver changes the car's driving mode: the flap goes back to the
+        // car, so its own modes work as usual again (setting flapHandback, on unless switched off)
+        if (!this.linkOn && prev != null && raw != null && String(prev) !== String(raw) && this.desired !== 'OEM' && this.source === 'press' && this.get('flapHandback') !== 'off') {
+            this.desired = 'OEM'; this.source = 'drive-change'; this.paused = false; this.why = null;
+            this.log.info('drive mode ' + modeName(raw) + ': flap back to the car');
+            return this.apply(false);
+        }
         if (!this.linkOn || String(prev) === String(raw)) return null;
         const m = flapFor(raw);
         if (!m) return null;
@@ -137,7 +144,13 @@ class AutoFlap {
     }
 
     /** the car came up (ignition on): the DME starts on its own strategy, send what is wanted again */
-    linkUp() { this.sent = 'OEM'; if (this.linkOn && this.drive != null) { const m = flapFor(this.drive); if (m) { this.desired = m; this.source = 'drive'; } } return this.apply(false); }
+    linkUp() {
+        this.sent = 'OEM';
+        if (this.linkOn && this.drive != null) { const m = flapFor(this.drive); if (m) { this.desired = m; this.source = 'drive'; } }
+        // (QM) a new start with OPEN / CLOSE picked by hand: the car starts with its own flap, not last drive's hold
+        else if (!this.linkOn) { this.desired = 'OEM'; this.source = 'start'; this.paused = false; this.why = null; }
+        return this.apply(false);
+    }
 
     settingsChanged(key) {
         if (key === 'driveLink') {
@@ -191,7 +204,11 @@ class AutoFlap {
 
     /** send the effective mode if it changed (force: a press always sends) */
     apply(force) {
+        // (QM) only the newest request is sent: presses made while a command was on its way are folded into one
+        // (each used to go in turn, the same mode several times over, which made the buttons feel slow)
+        const gen = this._gen = (this._gen || 0) + 1;
         this._q = this._q.then(async () => {
+            if (gen !== this._gen) return;
             const eff = this.effective();
             if (!force && eff === this.sent) return;
             this._stop();
@@ -221,6 +238,7 @@ class AutoFlap {
     note() {
         const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
         if (this.rpmLost) return { text: 'RPM signal lost · OEM requested · select CLOSE again', warn: true };
+        if (this.source === 'drive-change' && this.desired === 'OEM') return { text: 'Driving mode changed · the car has the flap again', warn: false };
         if (this.desired === 'CLOSED' && this.paused && this.why === 'nosignal') return { text: 'RPM signal lost · Close paused · the car has the flap', warn: true };
         if (this.desired === 'CLOSED' && this.paused) return { text: 'Close paused above ' + fmt(this.limit) + ' rpm · the car has the flap', warn: true };
         const parts = [];

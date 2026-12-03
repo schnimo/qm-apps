@@ -105,11 +105,17 @@ const Mg1ElAgk = {
                 if (u.el) r = await to(req);
                 if (u.ger && (u.viaGer || !(r && r.ok))) { const g = await to(GER.oem); if (!(r && r.ok)) r = g; }
                 u.viaGer = false;
+            } else if (u.gerFirst && u.ger) {
+                // (QM) this unit took the controlled flap last time and refused the plain job: straight to it
+                // (each refused try cost a round trip on every press)
+                r = await to(GER[kind]); how = ' (controlled flap)'; u.viaGer = !!(r && r.ok);
+                if (!u.viaGer) { u.gerFirst = false; if (u.el) r = await to(req); }
             } else {
                 if (u.el) r = await to(req);
                 if (!(r && r.ok) && u.ger) {
                     const first = r;
                     r = await to(GER[kind]); how = ' (controlled flap)'; u.viaGer = !!(r && r.ok);
+                    if (u.viaGer && first && first.ok === false && first.reason !== 'timeout') u.gerFirst = true;
                     // both refused (#170: an S58 said "out of range" for 611E, hiding 60FD's answer): name both
                     if (!u.viaGer && u.el && first) r = { ok: false, reason: '60FD ' + (first.reason || 'rejected') + ', 611E ' + ((r && r.reason) || 'rejected') };
                 }

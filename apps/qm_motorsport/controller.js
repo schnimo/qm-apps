@@ -124,9 +124,10 @@ class Controller {
         // one flap command at a time (a second would share its reply); OEM hands the flap back to the
         // car, so it is never dropped: it goes right after the command in flight
         if (this.state.busy) {
-            // OEM shows as picked at once (the screen says it was taken) and goes right after; pressed after a
-            // disarm it is not queued (the disarm waits for this command only: then nothing goes to the car)
-            if (mode === 'OEM' && this.armedSetting) { this._oemQueued = true; this.state.requested = 'OEM'; this.state.error = null; }
+            // (QM) the newest press wins: it shows as picked at once and goes right after the command in flight
+            // (before, anything but OEM pressed while one was on its way was dropped, so the flap and the screen
+            // could disagree). Pressed after a disarm nothing is queued (the disarm waits for this command only).
+            if (this.armedSetting || !this.real) { this._next = mode; this.state.requested = mode; this.state.error = null; }
             return this.state;
         }
         let landed;
@@ -159,9 +160,13 @@ class Controller {
         } finally {
             this.state.busy = false;
         }
-        if (this._oemQueued) { this._oemQueued = false; return this.setMode('OEM'); }
-        // a real adapter that can read back: confirm a moment later (no assumption)
-        if (this.real && this.adapter.read) { try { await this._readBack(); } catch (e) { /* ignore */ } }
+        if (this._next) { const m = this._next; this._next = null; if (m !== mode || !this.state.accepted) return this.setMode(m); }
+        // a real adapter that can read back: confirm a moment later, off the button's path (the read waits for the
+        // link like any request: done at once it held up the next press)
+        if (this.real && this.adapter.read) {
+            clearTimeout(this._rbTimer);
+            this._rbTimer = setTimeout(() => { if (!this.state.busy) this._readBack().catch(() => {}); }, 1200);
+        }
         return this.state;
     }
 
