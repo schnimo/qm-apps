@@ -43,13 +43,14 @@ function LIGHT_WRITES(target, sid, data) {
 
 class Lights {
     constructor(o) {
-        this.signals = o.signals; this.log = o.log; this.settings = o.settings; this.parked = o.parked;
+        this.signals = o.signals; this.log = o.log; this.settings = o.settings; this.parked = o.parked; this.stopped = o.stopped || (() => false);
         this.lamps = null; this.finding = false; this.found = false; this.err = '';
     }
     enabled() { return this.settings.get('lightsEnable') === true; }
     /** null: may run; else why not (strobe.js asks before and during each run) */
     gate() {
         if (!this.enabled()) return 'switched off in Settings';
+        if (this.stopped()) return 'Stop all is on';
         const p = this.parked();
         return p === true ? null : p === false ? 'only while parked' : 'speed not known yet';
     }

@@ -218,7 +218,7 @@ function drawSettings(cv, t, G, ui, lay) {
             return;
         }
         if (s.action) {                 // an action, not a switch : a button, and what came of the last press below
-            const note = '', ok = false, bad = false;
+            const note = s.key === 'stopAll' && ui.stopAll ? ui.stopAll() : '', ok = false, bad = !!note;
             cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : bad ? '#ff7a1a' : GOLD);
             cv.text(fit(cv, s.label, 16, w - 190, { font: 'bold' }), x + 18, y + 26, 16, CREAM, { font: 'bold' });
             cv.text(fit(cv, note, 13, w - 190, {}), x + 18, y + 48, 13, ok ? '#3ddc84' : bad ? '#ffb27a' : DIM);

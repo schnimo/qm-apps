@@ -45,7 +45,10 @@ async function remove(log) {
     if (!present()) return 'Overlays is not installed: nothing to remove';
     const st = await ask([{ op: 'get' }], 'state'), t = await ask([{ op: 'targets' }], 'targets');
     const slots = st && st.state && st.state.slots || [], bmw = t && t.targets && t.targets.bmw || [];
-    const mine = slots.map((x, i) => (x && x.kind === 'app' && (x.app === APP || x.title === 'Queensland Motorsport') ? i : -1)).filter((i) => i >= 0);
+    // QM by its id or its name as Overlays lists it (the head unit may know the app by another id than its folder)
+    const NAME = /^(QLD|Queensland) Motorsport$/i;
+    const ids = (t && t.targets && t.targets.apps || []).filter((a) => a.id === APP || NAME.test(a.title || '')).map((a) => a.id).concat([APP]);
+    const mine = slots.map((x, i) => (x && x.kind === 'app' && (ids.indexOf(x.app) >= 0 || NAME.test(x.title || '')) ? i : -1)).filter((i) => i >= 0);
     if (!mine.length) return 'QM is not in the climate bar';
     const lines = [];
     mine.forEach((i) => {

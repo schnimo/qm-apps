@@ -775,6 +775,10 @@ async function runInner(impl) {
          * and sends nothing more until fn(false).
          */
         onPanic,
+        // (QM patch) the Stop all flag itself: an app's own Stop all button (panic.set / .on / .by), and
+        // panicQuiet(): true while the app itself holds Stop all on for a reason it shows itself (no red strip on its
+        // own screens then)
+        panic, panicQuiet: null,
         theme: () => themes.theme(settings.get('theme')),
         /**
          * controller.grab(true): the iDrive controller's knob, press and tilt go to this app only
@@ -898,7 +902,7 @@ async function runInner(impl) {
     // the red Stop all strip over every frame while it is on (tap: resume)
     const image = ui.image.bind(ui);
     ui.image = (name, cv, cell) => {
-        if (panic.on && cv && typeof cv.roundRect === 'function') kitpages.banner(cv, ctx.theme(), { by: panic.by, resume: () => panic.set(false) });
+        if (panic.on && !(ctx.panicQuiet && ctx.panicQuiet()) && cv && typeof cv.roundRect === 'function') kitpages.banner(cv, ctx.theme(), { by: panic.by, resume: () => panic.set(false) });
         return image(name, cv, cell);
     };
 

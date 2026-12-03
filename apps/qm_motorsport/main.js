@@ -45,7 +45,8 @@ function xmasStrip(i, p) {
     const st = xmasSt;
     return G.layer('qm.xmas.wall.' + xmasStKey + '.' + i, Math.ceil((st.d[i + 1] - st.d[i]) / p) + 1, Math.ceil(st.dh / p) + 1, (c) => QMXmas.drawWallStrip(c, st, i, p)) || null;
 }
-let tuneBusy = () => false;      // (set once the tune control exists: the fuel poll holds off while it sends)
+let tuneBusy = () => false;
+let stopAllOn = false;            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMSide = require('./qm_side');
@@ -735,7 +736,7 @@ mgu.run({
         async function pollFuel() {
             // the Fault codes page scanning or clearing: hold off (the transport takes one request at a time)
             // (also while the light control is being found or runs, and while a tune command goes to the engine unit)
-            if ((faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy() || (xmasAt && Date.now() - xmasAt < QMXmas.MS)) { fuelTimer = setTimeout(pollFuel, 500); return; }      // (the easter egg: its cabin light has the link)
+            if (stopAllOn || (faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy() || (xmasAt && Date.now() - xmasAt < QMXmas.MS)) { fuelTimer = setTimeout(pollFuel, 500); return; }      // (the easter egg: its cabin light has the link)
             fuelBusy = true; fuelLast = Date.now();
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
@@ -967,8 +968,8 @@ mgu.run({
         tuneBusy = () => tune.busy || !!(flap.state && flap.state.busy);       // (the fuel poll steps aside for a flap command too)
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
         let flapAngle = 0.18;
-        const flapPress = (mode) => () => autoFlap.press(mode).catch((e) => log.warn('flap: ' + (e && e.message || e)));
-        const tuneAct = (fn) => () => fn().catch((e) => log.warn('tune: ' + (e && e.message || e)));
+        const flapPress = (mode) => () => (stopAllOn && mode !== 'OEM' ? Promise.resolve() : autoFlap.press(mode)).catch((e) => log.warn('flap: ' + (e && e.message || e)));
+        const tuneAct = (fn) => () => (stopAllOn ? Promise.resolve() : fn()).catch((e) => log.warn('tune: ' + (e && e.message || e)));
         const exActs = {
             oem: flapPress('OEM'), open: flapPress('OPEN'), close: flapPress('CLOSED'), drive: flapPress('DRIVE'),
             map: (n) => tuneAct(() => tune.setMap(n)), cooling: (on) => tuneAct(() => tune.setCooling(on)),
@@ -987,7 +988,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             cv.xf(side.s, side.w * side.s, side.oy);
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
@@ -1025,6 +1026,7 @@ mgu.run({
         }
         /* ---- Lights (qm_lights.js): a tab on the Exhaust page, private property only ---- */
         lights = new QMLights.Lights({ signals: ctx.signals, log, settings,
+            stopped: () => stopAllOn,
             parked: () => { const d = data(); if (usingDemo()) return null; return G.isNum(d.speed) ? d.speed < 1 : null; } });
         const exTab = { tab: 'exhaust' };
         const music = new QMMusic.Music({ lights, log, dataDir: ctx.dataDir });
@@ -1544,6 +1546,7 @@ mgu.run({
         setInterval(() => { if (cabin) cabin.hold('qm', !!((lights && (lights.running || lights.finding)) || (faults && faults.busy) || (pulls && pulls.active() && cabin.mode() !== 'boost'))); }, 500).unref();
         // the climate bar feature is gone: QM taken out of any Overlays slot once, quietly (qm_strip.js)
         setTimeout(() => { QMStrip.cleanup(log); }, 20000).unref();
+        setTimeout(() => { QMStrip.cleanup(log); }, 90000).unref();       // (again: Overlays may start after QM)
         // the ambient light follows boost and revs: settings ambientBoost, ambientShift, colours (qm_ambient.js)
         ambient = QMAmbient.start(ctx, {
             data: () => {
@@ -1551,6 +1554,42 @@ mgu.run({
                 return { boost: P(d.boost), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], rpm: d.rpm, red: engine.redline(), demo: usingDemo() };
             },
         });
+        /*
+         * Safety (Stop all, the kit's panic.js): pressed in any app of the kit, QM gives the car back - the exhaust
+         * flap to the car (OEM), a light show stopped, the cabin light back to the car's colour - and sends nothing
+         * more to the car (engine-unit reads, flap, maps) until it is resumed. QM's own STOP ALL button
+         * (Settings, Exhaust & Tune) presses it for every app. With an OBD tool seen on the port (qm_share.js) and the
+         * setting obdStopOthers on, QM holds Stop all for the other apps so they leave the engine unit alone, and lets
+         * go once the tool has gone; QM itself goes on, gently, meanwhile.
+         */
+        const panic = ctx.panic || null;
+        let obdHold = false;
+        const mineForObd = (by) => obdHold && by === ctx.spec.id;
+        ctx.panicQuiet = () => !!(panic && panic.on && mineForObd(panic.by));
+        if (ctx.onPanic) ctx.onPanic((on, by) => {
+            if (on && mineForObd(by)) return;                        // our own hold for the OBD tool: QM goes on
+            stopAllOn = !!on;
+            if (!on) { log.info('stop all ended: QM goes on'); return; }
+            log.warn('stop all (from ' + by + '): QM gives the car back');
+            autoFlap.press('OEM').catch(() => {});
+            if (lights) { try { lights.stop(); } catch (e) { /* stopped */ } }
+            if (cabin) { try { if (cabin.lights && cabin.ours) cabin.lights.carColour(); cabin.hold('stopall', true); } catch (e) { /* gone */ } }
+        });
+        if (ctx.onPanic) ctx.onPanic((on) => { if (!on && cabin) cabin.hold('stopall', false); });
+        const stopAllBtn = () => {
+            if (settings.get('stopAll') !== true) return;
+            settings.set('stopAll', false);
+            if (!panic) return;
+            if (panic.on) { obdHold = false; panic.set(false); } else { obdHold = false; panic.set(true); }
+        };
+        stopAllBtn();
+        settings.onChange((k) => { if (k === 'stopAll') stopAllBtn(); });
+        setInterval(() => {
+            if (!panic) return;
+            const want = QMShare.state().shared && settings.get('obdStopOthers') !== 'off';
+            if (want && !panic.on) { obdHold = true; panic.set(true); log.warn('obd share: the other apps stopped while the OBD tool uses the engine unit'); }
+            else if (!want && obdHold) { obdHold = false; if (panic.on && panic.by === ctx.spec.id) panic.set(false); log.info('obd share: the other apps go on again'); }
+        }, 2000).unref();
         log.info('first render');
         const t0 = Date.now();
         render().then(() => log.info('first frame done ' + (Date.now() - t0) + ' ms')).catch((e) => log.warn('first render: ' + e));
