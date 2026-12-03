@@ -6,7 +6,9 @@
     "icon": "icon.png",
     "build": {
       "python": "kit/tools/build.py",
-      "args": ["{id}"],
+      "args": [
+        "{id}"
+      ],
       "sdk": "oap-sdk",
       "output": "dist/{id}@{version}.tgz",
       "shared": [
@@ -21,5 +23,15 @@
         "oap-sdk"
       ]
     }
-  }
+  },
+  "components": [
+    {
+      "id": "qm-cluster-bg",
+      "kind": "tool",
+      "path": "tools/qm-cluster-bg",
+      "mguHmi": [
+        "ID8"
+      ]
+    }
+  ]
 }

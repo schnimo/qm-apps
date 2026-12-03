@@ -49,6 +49,10 @@ const WIDGET = { x: 820, y: 215, w: 600, h: 470 };
 // right of about x 1580; the M / sport layout shows only x 690-1530 (cluster-render README). The wide widget keeps
 // inside both: 780 wide, a third more than the compact one, whichever layout the driver picks)
 const WIDE = { x: 745, y: 220, w: 780, h: 480 };
+// the big widget (clusterSize = big, a test): the size cluster-render's README names as the best fit for a big picture
+// (1140 x 480 at 550,220, layout 4). In the normal layout its outer columns may sit under the cluster's gauge
+// panels: that is what the test shows (with a black background, Settings, Cluster background, they may look best)
+const BIG = { x: 550, y: 220, w: 1140, h: 480 };
 const HUD_DEFAULT = { w: 353, h: 203 };
 const FRAME_MS = 100;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
@@ -127,6 +131,7 @@ function background(cv, r, a, glowR, glowStep, glowA, cy) {
 }
 
 function drawWidget(cv, s, fx) {
+    if (cv.w >= BIG.w) return drawBig(cv, s, fx);
     // other looks, picked in Settings (clusterDesign); the classic one below stays the default
     if (s.design === 'gauge') return drawGaugeW(cv, s, fx);
     if (s.design === 'digital') return drawDigitalW(cv, s, fx);
@@ -296,6 +301,31 @@ function drawRaceW(cv, s, fx) {
  * boost trace (the last 12 s, the ghost's boost marked) in the middle, five readings under a rule (oil, coolant,
  * gearbox, intake air, lambda), the throttle along the bottom.
  */
+/** The big widget (1140 x 480): the wide picture in the middle, a column either side with what the wide picture
+ *  doesn't show: the gear and the speed on the left, torque and the outside air on the right. */
+let bigMid = null;
+function drawBig(cv, s, fx) {
+    if (!bigMid) bigMid = new Canvas(WIDE.w, WIDE.h);
+    drawWidget(bigMid, s, fx);
+    cv.clear([0, 0, 0, 0]);
+    const side = (BIG.w - WIDE.w) / 2, tw = side - 14, th = 228;
+    const tile = (x, y, label, val, unit, col, size, frac) => {
+        cv.roundRect(x, y, tw, th, 14, [14, 15, 18, 235]);
+        cv.fillRect(x, y + 26, 4, th - 52, GOLD);
+        cv.text(label, x + tw / 2, y + 40, 14, DIM, { align: 'center', font: 'bold', spacing: 0.25 });
+        cv.text(val, x + tw / 2, y + 128 + size * 0.3, size, col, { align: 'center', font: size > 90 ? 'gear' : 'num' });
+        if (unit) cv.text(unit, x + tw / 2, y + th - 34, 15, GOLD, { align: 'center', font: 'bold', spacing: 0.2 });
+        if (frac != null) { cv.roundRect(x + 22, y + th - 22, tw - 44, 6, 3, TRACK); if (frac > 0) cv.roundRect(x + 22, y + th - 22, Math.max(6, (tw - 44) * clamp(frac, 0, 1)), 6, 3, GOLD); }
+    };
+    const shift = isNum(s.rpm) && s.rpm >= (s.red || 7000) && Math.floor(Date.now() / 120) % 2 === 0;
+    tile(4, 8, 'GEAR', s.gear || '-', '', shift ? RED : GOLD, 120, null);
+    tile(4, 244, 'SPEED', isNum(s.speed) ? String(Math.round(s.speed)) : '--', (s.vUnit || 'km/h').toUpperCase(), CREAM, 64, null);
+    const rx = side + WIDE.w + 10, T = (c) => (isNum(c) ? (s.T ? s.T(c) : c) : null);
+    tile(rx, 8, 'TORQUE', isNum(s.torque) ? String(Math.round(s.torque)) : '--', 'NM', CREAM, 64, isNum(s.torque) ? s.torque / 700 : 0);
+    tile(rx, 244, 'OUTSIDE', isNum(s.ambient) ? String(Math.round(T(s.ambient))) : '--', s.tUnit || '°C', CREAM, 64, null);
+    cv.blit(bigMid, side, 0);
+}
+
 function drawWide(cv, s, fx) {
     const W = cv.w, H = cv.h;
     background(cv, 28, 252, 480, 40, 26, 140);
@@ -661,7 +691,7 @@ function start(ctx, src) {
      */
     let id7 = false, W7 = WIDGET, WIDE7 = WIDE, GUIDE7 = null;
     const inMap = (g, top) => { const m = sizes.map || { w: 1088, h: 480 }; const w = Math.min(g.w, m.w), h = Math.min(g.h, m.h); return { x: Math.round((m.w - w) / 2), y: top ? 0 : Math.round((m.h - h) / 2), w, h }; };
-    const geo = () => (settings.get('clusterSize') === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET));
+    const geo = () => { const z = settings.get('clusterSize'); return z === 'big' ? (id7 ? WIDE7 : BIG) : z === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET); };
     // (the QM cluster theme on iDrive 7, qm_theme7.js: on the panel, over the middle column)
     let themeOn = false, known8 = false;
     const popT = () => (themeOn ? 'panel' : id7 ? 'map' : 'popup');
@@ -679,7 +709,14 @@ function start(ctx, src) {
      * change; 'menu' on the widget target, shown once picked in the cluster's widget menu (the cluster forgets the
      * pick on a layout change). Warnings and the pull report still pop up over it.
      */
-    const wTarget = () => (id7 ? 'map' : settings.get('clusterMode') === 'menu' ? 'widget' : 'popup');
+    // (Cluster background, a test: the QM cluster backgrounds tool, tools/qm-cluster-bg, adds widget targets with the
+    // cluster's own artwork blacked out behind them; used when the cluster-render service names them)
+    const wTarget = () => {
+        if (id7) return 'map';
+        const bg = settings.get('clusterBg') || 'default', t = 'qm' + bg;
+        if (bg !== 'default' && sizes[t]) return t;
+        return settings.get('clusterMode') === 'menu' ? 'widget' : 'popup';
+    };
     let targetNow = wTarget();
     let geoNow = geo();
     const trace = [];
@@ -1059,11 +1096,11 @@ function start(ctx, src) {
             s.trace = trace;
             s.design = settings.get('clusterDesign') || 'classic';
             const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
-            const wide = geoNow.w === WIDE.w;
+            const wide = geoNow.w === WIDE.w, big = geoNow.w === BIG.w;
             const hh = geoNow.h, rows = [];
             for (let y = 0; y < hh; y += 48) rows.push([y, Math.min(hh, y + 48)]);      // (the other looks: even bands)
-            const bands = s.design !== 'classic' ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
-            push(o, targetNow, (cv) => drawWidget(cv, s, fx), wide ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) : key, bands, geoNow);
+            const bands = s.design !== 'classic' || big ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
+            push(o, targetNow, (cv) => drawWidget(cv, s, fx), wide || big ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) + (big ? '|' + [s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.torque) ? Math.round(s.torque / 5) : '', fmt(s.ambient, 0)].join(',') : '') : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
             overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
