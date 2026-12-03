@@ -294,14 +294,19 @@ function drawRails(cv, t, d, o) {
 /** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */
 const EMBLEM_ID = 0x514d01;
 let emblemSet = '';
-function drawBrand(cv, t, right, G) {
+function drawBrand(cv, t, right, G, compact) {
     const x = right, y = 30;
-    const mw = cv.textWidth('MOTORSPORT', 22, { font: 'bold' });
-    cv.text('MOTORSPORT', x, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
-    cv.quad([[x - mw + 6, y + 5], [x + 2, y + 5], [x - 1, y + 9], [x - mw + 3, y + 9]], GOLD);
-    const qw = cv.text('QUEENSLAND', x - mw - 14, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
+    // compact (the tabs fill the header: iDrive 7's 1920 screen has no room beside the page): the badge alone
+    let ex0 = x;
+    if (!compact) {
+        const mw = cv.textWidth('MOTORSPORT', 22, { font: 'bold' });
+        cv.text('MOTORSPORT', x, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
+        cv.quad([[x - mw + 6, y + 5], [x + 2, y + 5], [x - 1, y + 9], [x - mw + 3, y + 9]], GOLD);
+        const qw = cv.text('QUEENSLAND', x - mw - 14, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
+        ex0 = x - mw - 14 - qw - 12;
+    }
     // the Queensland Motorsport badge in front
-    const em = require('./qm_art').get('badge40'), ex = x - mw - 14 - qw - (em ? em.w : 0) - 12;
+    const em = require('./qm_art').get('badge40'), ex = ex0 - (em ? em.w : 0);
     if (em) {
         // GPU renderer (a Recorder): a registered pixel image drawn by id; software canvas: blitted
         if (typeof cv.image === 'function') {

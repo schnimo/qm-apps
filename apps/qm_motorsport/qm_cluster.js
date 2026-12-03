@@ -652,14 +652,31 @@ function start(ctx, src) {
     };
     let xmasAt = 0;
     const claim = new HudClaim('qm_motorsport', log);
-    const geo = () => (settings.get('clusterSize') === 'wide' ? WIDE : WIDGET);
+    /*
+     * iDrive 7 (cluster-render's targets map 1088x480, panel 1920x720, hud 800x480 or 480x240: no widget, popup or
+     * guide): the widget and the popups go in the middle of the 'map' target (the cluster's central area under the
+     * gauges), the shift-light strip at its top while the widget is off, and the HUD's 353x203 picture is scaled up to
+     * the HUD's size. Told from the targets the service names after each connect.
+     */
+    let id7 = false, W7 = WIDGET, WIDE7 = WIDE, GUIDE7 = null;
+    const inMap = (g, top) => { const m = sizes.map || { w: 1088, h: 480 }; const w = Math.min(g.w, m.w), h = Math.min(g.h, m.h); return { x: Math.round((m.w - w) / 2), y: top ? 0 : Math.round((m.h - h) / 2), w, h }; };
+    const geo = () => (settings.get('clusterSize') === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET));
+    const popT = () => (id7 ? 'map' : 'popup');
+    const popG = () => (id7 ? W7 : WIDGET);
+    /** The HUD's canvas and where it goes: 353x203 drawn, scaled up to fit (centred) on a bigger HUD (iDrive 7). */
+    const hudGeo = () => {
+        const sz = sizes.hud || HUD_DEFAULT;
+        if (sz.w <= 400 && sz.h <= 240 && !id7) return { cw: sz.w, ch: sz.h, place: null };
+        const k = Math.min(sz.w / HUD_DEFAULT.w, sz.h / HUD_DEFAULT.h), w = Math.round(HUD_DEFAULT.w * k), h = Math.round(HUD_DEFAULT.h * k);
+        return { cw: HUD_DEFAULT.w, ch: HUD_DEFAULT.h, place: { x: Math.round((sz.w - w) / 2), y: Math.round((sz.h - h) / 2), w, h } };
+    };
     /*
      * Where the widget goes (setting clusterMode): 'always' draws it on the cluster's popup target, which asks the
      * cluster to show it by itself (focus) on a black middle, so it comes back by itself after a drive mode / layout
      * change; 'menu' on the widget target, shown once picked in the cluster's widget menu (the cluster forgets the
      * pick on a layout change). Warnings and the pull report still pop up over it.
      */
-    const wTarget = () => (settings.get('clusterMode') === 'menu' ? 'widget' : 'popup');
+    const wTarget = () => (id7 ? 'map' : settings.get('clusterMode') === 'menu' ? 'widget' : 'popup');
     let targetNow = wTarget();
     let geoNow = geo();
     const trace = [];
@@ -720,6 +737,10 @@ function start(ctx, src) {
         cr = new ClusterRender('qm_motorsport');
         cr.on('ready', safe('ready', () => {
             connected = true; sizes = parseTargets(cr.targets); if (!connectedAt) connectedAt = Date.now();
+            const was7 = id7;
+            id7 = !sizes.widget && !sizes.popup && !!(sizes.map || sizes.panel);
+            if (id7) { W7 = inMap(WIDGET); WIDE7 = inMap(WIDE); GUIDE7 = inMap(GUIDE_DEFAULT, true); }
+            if (id7 !== was7) { geoNow = null; targetNow = null; out.widget.cur = null; out.hud.cur = null; out.guide.cur = null; log.info('cluster: ' + (id7 ? 'iDrive 7 targets: widget and popups in the map area' : 'iDrive 8 targets')); }
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
             out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
@@ -730,6 +751,7 @@ function start(ctx, src) {
             // a target shown again (after the car took it for navigation, a call, a layout change ...): send the whole
             // picture again, the frames sent meanwhile may not have reached it
             const o = name === 'hud' ? out.hud : name === 'guide' ? out.guide : name === targetNow ? out.widget : null;
+            if (id7 && name === 'map' && state === 'shown') { out.guide.first = true; out.guide.key = ''; }
             const was = targetState[name];
             targetState[name] = { state, since: was && was.state === state ? was.since : Date.now(), holder: holder || '', reason: reason || '' };
             if (state !== 'shown' && holder && holder !== 'qm_motorsport') log.warn('cluster: ' + name + ' held by ' + holder + (reason ? ' (' + reason + ')' : ''));
@@ -804,9 +826,9 @@ function start(ctx, src) {
     function showPopup(p, ms) {
         const o = out.popup;
         if (o.layer) drop(o);
-        const cv = new Canvas(WIDGET.w, WIDGET.h);
+        const cv = new Canvas(WIDGET.w, WIDGET.h), G = popG();
         drawPopup(cv, p);
-        o.layer = cr.image({ target: 'popup', klass: 'alert', z: 0, x: WIDGET.x, y: WIDGET.y, w: WIDGET.w, h: WIDGET.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
+        o.layer = cr.image({ target: popT(), klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
         cr.pixels(o.layer, null, asBuffer(cv.d));
         o.until = Date.now() + ms; o.kind = p.kind + (p.title ? ':' + p.title : '');
         log.info('cluster: popup ' + o.kind);
@@ -848,14 +870,14 @@ function start(ctx, src) {
         const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 50);
         if (e < T.cluster[0]) XMAS.prepCluster(Canvas, WIDGET.w, WIDGET.h, 6);      // the cluster's picture, a slice a frame
         if (e >= T.hud[0] && e < T.hud[1]) {
-            const o = out.xHud, sz = sizes.hud || HUD_DEFAULT;
-            if (!o.cur) { o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); }
-            push(o, 'hud', (cv) => XMAS.drawHud(cv, e), 'x' + fr, [[0, 60], [60, sz.h]], null, 'overlay', 5);
+            const o = out.xHud, hg = hudGeo();
+            if (!o.cur) { o.cur = new Canvas(hg.cw, hg.ch); o.prev = new Canvas(hg.cw, hg.ch); }
+            push(o, 'hud', (cv) => XMAS.drawHud(cv, e), 'x' + fr, [[0, 60], [60, hg.ch]], hg.place, 'overlay', 5);
         } else if (out.xHud.layer) { drop(out.xHud); out.xHud.cur = null; }
         if (e >= T.cluster[0] && e < T.cluster[1]) {
             const o = out.xPop;
             if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-            push(o, 'popup', (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], WIDGET, 'alert', 5);
+            push(o, popT(), (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], popG(), 'alert', id7 ? 25 : 5);
         } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
         cover();
         if (e > XMAS.MS) { xmasAt = 0; XMAS.release(); if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
@@ -895,7 +917,7 @@ function start(ctx, src) {
             s.trace = trace;
             s.design = settings.get('clusterDesign') || 'classic';
             const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
-            const wide = geoNow === WIDE;
+            const wide = geoNow.w === WIDE.w;
             const hh = geoNow.h, rows = [];
             for (let y = 0; y < hh; y += 48) rows.push([y, Math.min(hh, y + 48)]);      // (the other looks: even bands)
             const bands = s.design !== 'classic' ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
@@ -911,31 +933,33 @@ function start(ctx, src) {
 
         // HUD
         if (w.hud !== 'off') {
-            const o = out.hud, sz = sizes.hud || HUD_DEFAULT;
-            if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; }
+            const o = out.hud, hg = hudGeo(), sz = { w: hg.cw, h: hg.ch };
+            const hk = JSON.stringify(hg.place);
+            if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud || o.hk !== hk) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; o.hk = hk; }
             const grow = settings.get('hudGrow') !== false && isNum(s.boost) ? clamp(s.boost / (s.boostMax || 37), 0, 1) : 0;
             const opts = { logoSize: Math.round((15 + 7 * grow) * 2) / 2, splash: now < splashUntil, shift: settings.get('hudShift') !== false, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
-            if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]]);
+            if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]], hg.place);
             else {
                 const key = [s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
-                push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]]);
+                push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]], hg.place);
             }
             claim.hold(true);
             watch(o, 'hud', now);
         } else { drop(out.hud); claim.hold(false); }
 
         // the QM guide strip (setting clusterGuide: off / shift / full): the cluster's guiding panel, top centre
-        if (w.guide !== 'off') {
-            const o = out.guide, sz = sizes.guide || GUIDE_DEFAULT;
+        // (iDrive 7 has no guide target: the strip goes at the top of the map area, and only while the widget is off)
+        if (w.guide !== 'off' && !(id7 && w.widget)) {
+            const o = out.guide, sz = id7 ? GUIDE_DEFAULT : (sizes.guide || GUIDE_DEFAULT), gT = id7 ? 'map' : 'guide';
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.guide) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.guide; }
             const red = s.red || 7000, flash = Math.floor(now / 100) % 2 === 0;
             const lit = isNum(s.rpm) && s.rpm >= red * 0.65 ? Math.min(8, Math.ceil((s.rpm - red * 0.65) / (red * 0.35) * 8)) : 0;
             const key = w.guide === 'full'
                 ? [lit, isNum(s.rpm) && s.rpm >= red ? flash : '', fmt(s.boost, 1), fmt(s.peak, 1), fmt(s.oil, 0), fmt(s.iat, 0), s.pUnit, s.tUnit].join('|')
                 : [lit, isNum(s.rpm) && s.rpm >= red ? flash : ''].join('|');
-            push(o, 'guide', (cv) => drawGuide(cv, s, { mode: w.guide }, flash), key, [[0, 70], [70, 160], [160, sz.h]]);
-            watch(o, 'guide', now);
+            push(o, gT, (cv) => drawGuide(cv, s, { mode: w.guide }, flash), key, [[0, 70], [70, 160], [160, sz.h]], id7 ? GUIDE7 : null);
+            watch(o, gT, now);
         } else drop(out.guide);
 
         if (xmasAt) eggFrame(now);

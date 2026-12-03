@@ -1,6 +1,6 @@
-# Queensland Motorsport apps for iDrive 8 (MGU)
+# Queensland Motorsport apps for iDrive 7 and iDrive 8 (MGU)
 
-Apps for BMW iDrive 8 head units, installed with [MGU Store](https://github.com/robertnisipeanu/mgu-store).
+Apps for BMW iDrive 7 and iDrive 8 head units, installed with [MGU Store](https://github.com/robertnisipeanu/mgu-store).
 
 ## Install (customers)
 1. Your car needs root access and MGU Store installed.

@@ -865,7 +865,7 @@ mgu.run({
         function header(cv, t) {
             // with the rail the kit shows no header (app.json "header": false); its tabs come back over the settings
             G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }]);
-            if (!cv.chrome) QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G);   // the kit's own header (chrome) shows the app's name itself
+            if (!cv.chrome) QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G, !side && TAB_NAMES().length > 6);   // (iDrive 7: the badge alone, clear of the tabs)   // the kit's own header (chrome) shows the app's name itself
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
