@@ -70,6 +70,8 @@ const Demo = require('./demo');
 const Engine = require('./kit/engine');
 const { GearGuess, selectionOf } = require('./kit/car');
 const { Diag } = require('./kit/diag');
+const QMShare = require('./qm_share');
+QMShare.install(Diag, null, null);      // (every Diag request watched for an OBD tool sharing the engine unit: qm_share.js)
 const { DidReader } = require('./kit/dids');
 const TwinDme = require('./kit/twin_dme');
 
@@ -522,6 +524,7 @@ mgu.run({
          * keeps filling. A value the DME refuses is only re-tried every 30 s. */
         const dme = Object.assign({ ecu: 18 }, (ctx.spec.config && ctx.spec.config.dme) || {});
         // connect in the background: the screen must not wait for the diagnostic link
+        QMShare.install(Diag, settings, log);
         const link = new Diag(ctx.signals, log);
         require('./qm_guard').guard(link, log);         // read-only: refuses any write / routine / reset (qm_guard.js)
         link.quiet = true;
@@ -753,7 +756,14 @@ mgu.run({
                 && (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             if (logKeys && pulling && (dme.boostTarget || []).length && logKeys.indexOf('boostCtl') < 0) logKeys.push('boostCtl');
             if (logKeys && pulling && (dme.loadTarget || []).length && logKeys.indexOf('load') < 0) logKeys.push('load');
-            const fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            let fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            // another tool on the OBD port (an MHD adapter logging): only what the car's own signals can't give
+            // (boost when the sport display has none, a recording's channels), and a slower round (qm_share.js)
+            const sharing = QMShare.state().shared;
+            if (sharing) {
+                fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : engineKeys.length && (now - engineSeen < 1500 || now - qmSeen < 1500) ? engineKeys : null;
+                if (!fast && (pollFuel.n || 0) % 6 !== 0) { pollFuel.n = (pollFuel.n || 0) + 1; fuelBusy = false; fuelTimer = setTimeout(pollFuel, 5000); return; }
+            }
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
             pollFuel.n = (pollFuel.n || 0) + 1;
             const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 4 === 0));
@@ -781,7 +791,7 @@ mgu.run({
                 }
             } catch (e) { log.warn('engine unit poll: ' + e); }
             fuelBusy = false;
-            fuelTimer = setTimeout(pollFuel, pulls && pulls.active() ? 20 : fast ? 400 : 5000);     // during a pull: as fast as the link goes
+            fuelTimer = setTimeout(pollFuel, sharing ? (fast ? 900 : 5000) : pulls && pulls.active() ? 20 : fast ? 400 : 5000);     // during a pull: as fast as the link goes (sharing: gently)
         }
         fuelTimer = setTimeout(pollFuel, 1000);
         /** Page opened: don't wait for the slow timer. */
@@ -855,7 +865,7 @@ mgu.run({
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
             QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, logoTap: xmasTap, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
-                offX: -side.mL, glow: settings.get('logoSweep') !== false,
+                offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: QMShare.state().shared ? 'OBD SHARED' : '',
                 pick: (i) => {
                     if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the QM settings page
                     showSet = false; page = i; return render();
@@ -864,8 +874,10 @@ mgu.run({
         }
         function header(cv, t) {
             // with the rail the kit shows no header (app.json "header": false); its tabs come back over the settings
-            G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }]);
-            if (!cv.chrome) QM.drawBrand(cv, t, usingDemo() ? 1470 : 1576, G, !side && TAB_NAMES().length > 6);   // (iDrive 7: the badge alone, clear of the tabs)   // the kit's own header (chrome) shows the app's name itself
+            G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }, QMShare.state().shared && { text: 'OBD SHARED' }]);
+            const compact = !side && TAB_NAMES().length > 6, sh = QMShare.state().shared;
+            // (the tabs fill the header, iDrive 7: with the OBD SHARED badge there is no room left for the QM badge)
+            if (!cv.chrome && !(compact && sh)) QM.drawBrand(cv, t, 1576 - (usingDemo() ? 106 : 0) - (sh ? 168 : 0), G, compact);   // (iDrive 7: the badge alone, clear of the tabs)   // the kit's own header (chrome) shows the app's name itself
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */

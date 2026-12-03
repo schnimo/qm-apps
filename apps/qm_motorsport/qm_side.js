@@ -146,7 +146,10 @@ function drawSide(cv, G, o) {
     if (o.logoTap && typeof cv.target === 'function') cv.target(cx - w / 2 + 8 + (o.offX || 0), top + 4, w - 16, bh + 12, o.logoTap, 'side.logo', 12, 0, 'touch');
     // icons only, evenly spaced under the badge; the open page: its icon gold, a gold bar at the rail's edge and a
     // soft gold tile behind it; the others a quiet grey
-    const y0 = top + 10 + bh + 14, ih = Math.min(70, (bot - 6 - y0) / n), ts = Math.min(60, ih - 4);
+    const chip = o.chip ? 34 : 0;
+    const y0 = top + 10 + bh + 14, ih = Math.min(70, (bot - 6 - chip - y0) / n), ts = Math.min(60, ih - 4);
+    // a status chip at the rail's foot (OBD SHARED: another tool on the OBD port, qm_share.js)
+    if (o.chip) { cv.roundRect(8, bot - 32, w - 16, 26, 6, [255, 122, 26, 46]); cv.text(o.chip, cx, bot - 14, 12, '#ff9a4a', { align: 'center', font: 'bold', spacing: 0.15 }); }
     o.items.forEach((it, i) => {
         const y = y0 + i * ih, on = i === o.sel, c = on ? GOLD : '#8a8e95', iy = y + ih / 2;
         if (on) {
