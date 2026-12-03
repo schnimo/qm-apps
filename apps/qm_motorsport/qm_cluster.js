@@ -33,6 +33,7 @@ const { Canvas } = require('./kit/canvas');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
 const XMAS = require('./qm_xmas');
+const TH = require('./qm_theme7');
 let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
@@ -661,8 +662,10 @@ function start(ctx, src) {
     let id7 = false, W7 = WIDGET, WIDE7 = WIDE, GUIDE7 = null;
     const inMap = (g, top) => { const m = sizes.map || { w: 1088, h: 480 }; const w = Math.min(g.w, m.w), h = Math.min(g.h, m.h); return { x: Math.round((m.w - w) / 2), y: top ? 0 : Math.round((m.h - h) / 2), w, h }; };
     const geo = () => (settings.get('clusterSize') === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET));
-    const popT = () => (id7 ? 'map' : 'popup');
-    const popG = () => (id7 ? W7 : WIDGET);
+    // (the QM cluster theme on iDrive 7, qm_theme7.js: on the panel, over the middle column)
+    let themeOn = false, known8 = false;
+    const popT = () => (themeOn ? 'panel' : id7 ? 'map' : 'popup');
+    const popG = () => (themeOn ? TH.LAYOUT.pop : id7 ? W7 : WIDGET);
     /** The HUD's canvas and where it goes: 353x203 drawn, scaled up to fit (centred) on a bigger HUD (iDrive 7). */
     const hudGeo = () => {
         const sz = sizes.hud || HUD_DEFAULT;
@@ -720,6 +723,7 @@ function start(ctx, src) {
     const want = () => ({
         widget: settings.get('clusterWidget') === 'on',
         hud: settings.get('hud') || 'off',
+        theme: settings.get('clusterTheme7') !== 'car',       // (iDrive 7 only: the whole cluster in QM's design)
         popups: settings.get('popups') !== false,
         start: settings.get('popupStart') !== false,
         // with the cluster widget on, the strip shows only the shift lights: the full plate runs into the widget's top
@@ -736,9 +740,11 @@ function start(ctx, src) {
         if (cr || !ClusterRender) { if (!ClusterRender) log.warn('cluster: no cluster-render client'); return; }
         cr = new ClusterRender('qm_motorsport');
         cr.on('ready', safe('ready', () => {
+            themeDrop();
             connected = true; sizes = parseTargets(cr.targets); if (!connectedAt) connectedAt = Date.now();
             const was7 = id7;
             id7 = !sizes.widget && !sizes.popup && !!(sizes.map || sizes.panel);
+            if (!id7) known8 = true;
             if (id7) { W7 = inMap(WIDGET); WIDE7 = inMap(WIDE); GUIDE7 = inMap(GUIDE_DEFAULT, true); }
             if (id7 !== was7) { geoNow = null; targetNow = null; out.widget.cur = null; out.hud.cur = null; out.guide.cur = null; log.info('cluster: ' + (id7 ? 'iDrive 7 targets: widget and popups in the map area' : 'iDrive 8 targets')); }
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
@@ -768,6 +774,7 @@ function start(ctx, src) {
     }
     function disconnect() {
         if (!cr) return;
+        themeDrop();
         try { cr.removeAllListeners(); cr.close(); } catch (e) { /* closing */ }
         cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
         claim.hold(false);
@@ -820,6 +827,62 @@ function start(ctx, src) {
             if (rs.length) cr.pixels(o.layer, rs, packRects(o.cur.d, o.cur.w, rs));
         }
         const t = o.prev; o.prev = o.cur; o.cur = t;
+    }
+
+    /* ---- the QM cluster theme on iDrive 7 (qm_theme7.js): the panel's layers, made once, then only what changed */
+    const TH_PARTS = ['bg', 'faceL', 'faceR', 'speed', 'gear', 'centre', 'bottom'];
+    const th = { on: false, faceKey: '', nL: null, nR: null };
+    TH_PARTS.forEach((k) => { th[k] = { layer: 0, cur: null, prev: null, first: true, key: '' }; });
+    function themeDrop() {
+        if (!th.on) return;
+        TH_PARTS.forEach((k) => { if (cr) drop(th[k]); else th[k].layer = 0; th[k].cur = null; th[k].prev = null; });
+        ['nL', 'nR'].forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
+        th.on = false; th.faceKey = '';
+        log.info('cluster: QM cluster theme off');
+    }
+    const canv = (o, w, h) => { if (!o.cur) { o.cur = new Canvas(w, h); o.prev = new Canvas(w, h); } };
+    /** a needle: an effect layer the renderer turns; to a new angle over 110 ms (one small message) */
+    function needleTo(k, c, a, now) {
+        const N = TH.LAYOUT.needle;
+        let n = th[k];
+        if (!n) {
+            const ref = cr.effect({ target: 'panel', klass: 'content', z: 3, x: Math.round(c[0] - N.w / 2), y: Math.round(c[1] - N.len), w: N.w, h: N.len, px: N.w / 2, py: N.len, rotate: a, fs: TH.NEEDLE_FS, blend: 'premultiplied' });
+            cr.uniform(ref, 'u_color', [0.96, 0.72, 0.08, 1]);
+            n = th[k] = { ref, from: a, to: a, since: now, ms: 1, anim: 0 };
+            return;
+        }
+        if (Math.abs(a - n.to) < 0.25) return;
+        const at = n.from + (n.to - n.from) * Math.min(1, (now - n.since) / n.ms);
+        n.anim = cr.animate(n.ref, { property: 'rotate', anim: n.anim, keys: '0:' + at.toFixed(1) + ' 110:' + a.toFixed(1) });
+        n.from = at; n.to = a; n.since = now; n.ms = 110;
+    }
+    function themeFrame(s, now) {
+        const L = TH.LAYOUT, o = { mph: s.vUnit === 'mph', red: s.red || 7000 }, fk = JSON.stringify(o);
+        if (!th.on) { th.on = true; log.info('cluster: QM cluster theme on the panel'); }
+        if (fk !== th.faceKey) { drop(th.faceL); drop(th.faceR); th.faceL.cur = th.faceR.cur = null; th.faceKey = fk; }
+        const flash = Math.floor(now / 120) % 2 === 0, shift = isNum(s.rpm) && s.rpm >= o.red;
+        canv(th.bg, 960, 360);
+        push(th.bg, 'panel', TH.drawBg, 'bg', [[0, 360]], { x: 0, y: 0, w: L.W, h: L.H }, 'content', 0);
+        canv(th.faceL, 600, 600);
+        push(th.faceL, 'panel', (cv) => TH.drawFace(cv, 'speed', o), fk, [[0, 600]], L.faceL, 'content', 1);
+        canv(th.faceR, 600, 600);
+        push(th.faceR, 'panel', (cv) => TH.drawFace(cv, 'rpm', o), fk, [[0, 600]], L.faceR, 'content', 1);
+        needleTo('nL', L.cL, TH.angle('speed', s.speed, o), now);
+        needleTo('nR', L.cR, TH.angle('rpm', s.rpm, o), now);
+        const hb = L.speedBox.w;
+        canv(th.speed, hb, hb);
+        push(th.speed, 'panel', (cv) => TH.drawSpeed(cv, s), [isNum(s.speed) ? Math.round(s.speed) : '', s.vUnit].join('|'), [[0, hb]], L.speedBox, 'content', 4);
+        canv(th.gear, hb, hb);
+        push(th.gear, 'panel', (cv) => TH.drawGear(cv, s, flash), [s.gear, isNum(s.rpm) ? Math.round(s.rpm / 50) : '', shift ? flash : ''].join('|'), [[0, hb / 2], [hb / 2, hb]], L.gearBox, 'content', 4);
+        canv(th.centre, L.centre.w, L.centre.h);
+        const lit = isNum(s.rpm) && s.rpm >= o.red * 0.6 ? Math.min(12, Math.ceil((s.rpm - o.red * 0.6) / (o.red * 0.4) * 12)) : 0;
+        const ck = [lit, shift ? flash : '', fmt(s.boost, 1), fmt(s.peak, 1), fmt(s.lambda, 2), isNum(s.throttle) ? Math.round(s.throttle) : '', s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', s.demo, s.pUnit].join('|');
+        push(th.centre, 'panel', (cv) => TH.drawCentre(cv, s, flash), ck, [[0, 176], [176, 214], [214, 380], [380, 500], [500, L.centre.h]], L.centre, 'content', 2);
+        canv(th.bottom, L.bottom.w, L.bottom.h);
+        push(th.bottom, 'panel', (cv) => TH.drawBottom(cv, s), [fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), fmt(s.iat, 0), s.tUnit].join('|'), [[0, L.bottom.h]], L.bottom, 'content', 2);
+        // the watchdog on the middle column: a lost panel layer makes the whole theme again
+        watch(th.centre, 'panel', now);
+        if (!th.centre.layer) themeDrop();
     }
 
     /** Show popup p for ms (the cluster shows the target by itself); drop it when its time is up. */
@@ -885,9 +948,10 @@ function start(ctx, src) {
     let eggTimer = null;
     const tick = safe('frame', () => {
         const w = want();
-        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !xmasAt) { disconnect(); return; }
+        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !xmasAt && !(w.theme && !known8)) { disconnect(); return; }
         connect();
         if (!connected) return;
+        themeOn = id7 && w.theme && !!sizes.panel;
         const s = src.data(w.widget || w.hud !== 'off' || w.guide !== 'off'), now = Date.now();
         popups(w, s, now);
         cover();
@@ -905,7 +969,9 @@ function start(ctx, src) {
         const fx = { rush, psst, t: now };
 
         // cluster widget: the picture, its glow (opacity by boost) and the blow-off flash, the shake as an offset
-        if (w.widget) {
+        if (themeOn) themeFrame(s, now);
+        else if (th.on) themeDrop();
+        if (w.widget && !themeOn) {
             const o = out.widget;
             // the size changed (setting clusterSize): the widget's layers made again at the new size
             const G1 = geo();
@@ -950,7 +1016,7 @@ function start(ctx, src) {
 
         // the QM guide strip (setting clusterGuide: off / shift / full): the cluster's guiding panel, top centre
         // (iDrive 7 has no guide target: the strip goes at the top of the map area, and only while the widget is off)
-        if (w.guide !== 'off' && !(id7 && w.widget)) {
+        if (w.guide !== 'off' && !(id7 && w.widget) && !themeOn) {
             const o = out.guide, sz = id7 ? GUIDE_DEFAULT : (sizes.guide || GUIDE_DEFAULT), gT = id7 ? 'map' : 'guide';
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.guide) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.guide; }
             const red = s.red || 7000, flash = Math.floor(now / 100) % 2 === 0;
@@ -976,7 +1042,7 @@ function start(ctx, src) {
         // for the settings page: where the widget and the HUD stand (null: both off)
         health: () => {
             const w = want();
-            if (!w.widget && w.hud === 'off') return null;
+            if (!w.widget && w.hud === 'off' && !themeOn) return null;
             if (!ClusterRender || !cr) return { ok: false, warn: true, text: 'cluster-render is not installed (MGU Store: Cluster Render)' };
             if (!connected) return { ok: false, warn: true, text: 'cluster-render is not running: waiting for it' };
             const part = (label, name) => {
@@ -987,7 +1053,8 @@ function start(ctx, src) {
                 return label + ' ' + t.state + (t.reason ? ' (' + t.reason + ')' : '');
             };
             const parts = [];
-            if (w.widget) parts.push(part('Widget', targetNow));
+            if (themeOn) parts.push(part('QM cluster', 'panel'));
+            else if (w.widget) parts.push(part('Widget', targetNow));
             if (w.hud !== 'off') parts.push(part('HUD', 'hud'));
             const bad = parts.filter((p) => !/shown$/.test(p)).length;
             return { ok: !bad, warn: parts.some((p) => /taken by/.test(p)), text: parts.join(' · ') };
