@@ -830,14 +830,14 @@ function start(ctx, src) {
     }
 
     /* ---- the QM cluster theme on iDrive 7 (qm_theme7.js): the panel's layers, made once, then only what changed */
-    const TH_PARTS = ['bg', 'faceL', 'faceR', 'speed', 'gear', 'centre', 'bottom'];
-    const th = { on: false, faceKey: '', nL: null, nR: null };
+    const TH_PARTS = ['bg', 'faceL', 'faceR', 'speed', 'gear', 'centre', 'bottom', 'shield', 'revs', 'boost', 'left', 'right'];
+    const th = { on: false, faceKey: '', style: '', nL: null, nR: null, arc: null };
     TH_PARTS.forEach((k) => { th[k] = { layer: 0, cur: null, prev: null, first: true, key: '' }; });
     function themeDrop() {
         if (!th.on) return;
         TH_PARTS.forEach((k) => { if (cr) drop(th[k]); else th[k].layer = 0; th[k].cur = null; th[k].prev = null; });
-        ['nL', 'nR'].forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
-        th.on = false; th.faceKey = '';
+        ['nL', 'nR', 'arc'].forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
+        th.on = false; th.faceKey = ''; th.style = '';
         log.info('cluster: QM cluster theme off');
     }
     const canv = (o, w, h) => { if (!o.cur) { o.cur = new Canvas(w, h); o.prev = new Canvas(w, h); } };
@@ -856,9 +856,56 @@ function start(ctx, src) {
         n.anim = cr.animate(n.ref, { property: 'rotate', anim: n.anim, keys: '0:' + at.toFixed(1) + ' 110:' + a.toFixed(1) });
         n.from = at; n.to = a; n.since = now; n.ms = 110;
     }
+    /** the modern cluster (the default): the gold shield, the rev arc by shader, the gear, side panels of bars */
+    function themeModern(s, now) {
+        const M = TH.MODERN, o = { mph: s.vUnit === 'mph', red: s.red || 7000 }, fk = JSON.stringify(o);
+        if (fk !== th.faceKey) { drop(th.shield); th.shield.cur = null; th.faceKey = fk; }
+        const flash = Math.floor(now / 120) % 2 === 0, shift = isNum(s.rpm) && s.rpm >= o.red, sc = TH.scale('rpm', o);
+        canv(th.bg, 960, 360);
+        push(th.bg, 'panel', TH.drawModernBg, 'mbg', [[0, 360]], { x: 0, y: 0, w: TH.LAYOUT.W, h: TH.LAYOUT.H }, 'content', 0);
+        canv(th.shield, M.shield.w, M.shield.h);
+        push(th.shield, 'panel', (cv) => TH.drawShield(cv, o), fk, [[0, M.shield.h]], M.shield, 'content', 1);
+        // the rev arc: one effect layer; its lit length a uniform, moved over 100 ms (a few bytes a change)
+        const val = isNum(s.rpm) ? clamp(s.rpm / 1000 / sc.max, 0, 1) : 0, fl = shift && flash ? 1 : 0;
+        if (!th.arc) {
+            const b = M.arcBox;
+            const ref = cr.effect({ target: 'panel', klass: 'content', z: 2, x: b.x, y: b.y, w: b.w, h: b.h, fs: TH.REV_FS, blend: 'premultiplied' });
+            cr.uniform(ref, 'u_val', [val]); cr.uniform(ref, 'u_red', [sc.red / sc.max]); cr.uniform(ref, 'u_flash', [fl]);
+            th.arc = { ref, from: val, to: val, since: now, ms: 1, anim: 0, red: sc.red / sc.max, fl };
+        } else {
+            const A = th.arc;
+            if (Math.abs(val - A.to) > 0.002) {
+                const at = A.from + (A.to - A.from) * Math.min(1, (now - A.since) / A.ms);
+                A.anim = cr.animate(A.ref, { property: 'uniform', name: 'u_val', anim: A.anim, keys: '0:' + at.toFixed(4) + ' 100:' + val.toFixed(4) });
+                A.from = at; A.to = val; A.since = now; A.ms = 100;
+            }
+            if (A.red !== sc.red / sc.max) { A.red = sc.red / sc.max; cr.uniform(A.ref, 'u_red', [A.red]); }
+            if (A.fl !== fl) { A.fl = fl; cr.uniform(A.ref, 'u_flash', [fl]); }
+        }
+        canv(th.revs, M.revs.w, M.revs.h);
+        push(th.revs, 'panel', (cv) => TH.drawMRevs(cv, s), isNum(s.rpm) ? String(Math.round(s.rpm / 50)) : '', [[0, M.revs.h]], M.revs, 'content', 3);
+        canv(th.gear, M.gear.w, M.gear.h);
+        push(th.gear, 'panel', (cv) => TH.drawMGear(cv, s, flash), [s.gear, shift ? flash : ''].join('|'), [[0, M.gear.h]], M.gear, 'content', 3);
+        canv(th.speed, M.speed.w, M.speed.h);
+        push(th.speed, 'panel', (cv) => TH.drawMSpeed(cv, s), [isNum(s.speed) ? Math.round(s.speed) : '', s.vUnit].join('|'), [[0, M.speed.h]], M.speed, 'content', 3);
+        canv(th.boost, M.boost.w, M.boost.h);
+        push(th.boost, 'panel', (cv) => TH.drawMBoost(cv, s), [fmt(s.boost, 1), fmt(s.peak, 1), fmt(s.lambda, 2), s.demo, s.pUnit].join('|'), [[0, 40], [40, 78], [78, M.boost.h]], M.boost, 'content', 3);
+        canv(th.left, M.left.w, M.left.h);
+        push(th.left, 'panel', (cv) => TH.drawSide(cv, s, 'left'), [fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.boost, 1), s.tUnit, s.pUnit].join('|'), [[0, 170], [170, M.left.h]], M.left, 'content', 1);
+        canv(th.right, M.right.w, M.right.h);
+        push(th.right, 'panel', (cv) => TH.drawSide(cv, s, 'right'), [fmt(s.gearbox, 0), fmt(s.iat, 0), isNum(s.throttle) ? Math.round(s.throttle) : '', s.tUnit].join('|'), [[0, 170], [170, M.right.h]], M.right, 'content', 1);
+        watch(th.shield, 'panel', now);
+        if (!th.shield.layer) themeDrop();
+    }
     function themeFrame(s, now) {
+        const style = settings.get('clusterTheme7') === 'dials' ? 'dials' : 'modern';
+        if (th.on && th.style !== style) themeDrop();
+        if (!th.on) { th.on = true; th.style = style; log.info('cluster: QM cluster theme (' + style + ') on the panel'); }
+        if (style === 'modern') return themeModern(s, now);
+        return themeDials(s, now);
+    }
+    function themeDials(s, now) {
         const L = TH.LAYOUT, o = { mph: s.vUnit === 'mph', red: s.red || 7000 }, fk = JSON.stringify(o);
-        if (!th.on) { th.on = true; log.info('cluster: QM cluster theme on the panel'); }
         if (fk !== th.faceKey) { drop(th.faceL); drop(th.faceR); th.faceL.cur = th.faceR.cur = null; th.faceKey = fk; }
         const flash = Math.floor(now / 120) % 2 === 0, shift = isNum(s.rpm) && s.rpm >= o.red;
         canv(th.bg, 960, 360);

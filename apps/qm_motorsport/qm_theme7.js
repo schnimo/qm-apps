@@ -191,3 +191,195 @@ function drawBottom(cv, s) {
 }
 
 module.exports = { LAYOUT, NEEDLE_FS, scale, angle, drawBg, drawFace, drawSpeed, drawGear, drawCentre, drawBottom };
+
+/* ===================================================================================================================
+ * The modern QM cluster (the default): no needles. A gold shield in the middle with a segmented rev arc across its
+ * top (the lit segments drawn by a shader from one number: no pixels as the revs move), the gear huge in the middle,
+ * speed and revs as numbers, boost and lambda under them; dark side panels with bar gauges: oil, coolant and boost on
+ * the left, gearbox, intake air and throttle on the right.
+ * =================================================================================================================== */
+const M = {
+    shield: { x: 420, y: 24, w: 1080, h: 600 },
+    arc: { cx: 960, cy: 452, r0: 318, r1: 352, grow: 46, a0: -104, a1: 104, n: 56 },
+    revs: { x: 830, y: 192, w: 260, h: 44 },
+    gear: { x: 780, y: 236, w: 360, h: 196 },
+    speed: { x: 740, y: 430, w: 440, h: 78 },
+    boost: { x: 770, y: 506, w: 380, h: 104 },
+    left: { x: 70, y: 112, w: 340, h: 500 },
+    right: { x: 1510, y: 112, w: 340, h: 500 },
+    pop: { x: 660, y: 125, w: 600, h: 470 },
+};
+// the rev arc's layer: the arc's bounding box
+M.arcBox = (() => { const a = M.arc, R = a.r1 + a.grow + 4, s = Math.sin(-a.a0 * Math.PI / 180); return { x: Math.round(a.cx - R * s) - 4, y: a.cy - R, w: Math.round(R * s * 2) + 8, h: Math.round(R - Math.cos(-a.a0 * Math.PI / 180) * a.r0) + 8 }; })();
+
+/* the shield's outline (a stretched hexagon, as a sports car's binnacle), in shield coordinates */
+const SHIELD = [[110, 0], [970, 0], [1080, 170], [1010, 600], [70, 600], [0, 170]];
+const SHIELD_IN = [[124, 12], [956, 12], [1062, 172], [996, 586], [84, 586], [18, 172]];
+
+/** The rev arc's shader: segment i of n lit while i < u_val * n; red from u_red on; all red while u_flash. */
+const REV_FS = (() => {
+    const a = M.arc, b = M.arcBox, f = (v) => v.toFixed(1);
+    return `#version 100
+precision mediump float;
+uniform float u_val;
+uniform float u_red;
+uniform float u_flash;
+varying vec2 v_uv;
+void main() {
+    vec2 p = v_uv * vec2(${f(b.w)}, ${f(b.h)}) - vec2(${f(a.cx - b.x)}, ${f(a.cy - b.y)});
+    float r = length(p);
+    float ang = degrees(atan(p.x, -p.y));
+    float t = (ang - (${f(a.a0)})) / ${f(a.a1 - a.a0)};
+    float idx = floor(t * ${f(a.n)});
+    float fr = fract(t * ${f(a.n)});
+    float rOut = ${f(a.r1)} + t * t * ${f(a.grow)};
+    float inR = smoothstep(${f(a.r0)} - 1.0, ${f(a.r0)} + 1.0, r) * (1.0 - smoothstep(rOut - 1.0, rOut + 1.0, r));
+    float gap = smoothstep(0.10, 0.16, fr) * (1.0 - smoothstep(0.84, 0.90, fr));
+    float inT = step(0.0, t) * step(t, 1.0);
+    float lit = step(idx + 0.5, u_val * ${f(a.n)});
+    float red = max(step(u_red, (idx + 0.5) / ${f(a.n)}), u_flash);
+    vec3 c = mix(vec3(0.07, 0.07, 0.08), vec3(0.86, 0.06, 0.12), red);
+    float al = inR * gap * inT * max(lit, u_flash);
+    gl_FragColor = vec4(c * al, al);
+}`;
+})();
+
+const YEL = [246, 190, 26, 255], YEL_HI = [255, 214, 74, 255], YEL_LO = [214, 146, 8, 255], INK = [16, 16, 18, 255];
+
+/** the background around the shield (half size, 960 x 360) */
+function drawModernBg(cv) {
+    const k = cv.w / W;
+    cv.clear([5, 5, 7, 255]);
+    cv.gradientRect(0, 0, cv.w, cv.h, [[0, [16, 17, 20, 255]], [1, [4, 4, 6, 255]]]);
+    for (let y = 0; y < cv.h; y += 3) for (let x = (y / 3) % 2 ? 0 : 3; x < cv.w; x += 6) cv.fillRect(x, y, 3, 1, [255, 255, 255, 5]);
+    // a gold haze around the shield
+    for (let i = 0; i < 12; i++) cv.roundRect((M.shield.x - 30 + i * 3) * k, (M.shield.y - 10 + i * 2) * k, (M.shield.w + 60 - i * 6) * k, (M.shield.h + 20 - i * 4) * k, 60 * k, [245, 184, 20, 3]);
+}
+
+/** the shield, static: the gold face, the scale's ticks and numbers, the labels (1080 x 600, full size) */
+function drawShield(cv, o) {
+    const S = M.shield, a = M.arc, ox = -S.x, oy = -S.y, sc = scale('rpm', o);
+    cv.clear([0, 0, 0, 0]);
+    // the gold face: light from the top, darker at the bottom, a faint racing grid, a sheen; then cut to the shield
+    for (let y = 0; y < cv.h; y += 2) {
+        const t = y / cv.h, c = t < 0.4 ? mixc(YEL_HI, YEL, t / 0.4) : mixc(YEL, YEL_LO, (t - 0.4) / 0.6);
+        cv.fillRect(0, y, cv.w, 2, [c[0], c[1], c[2], 255]);
+    }
+    for (let x = 140; x < 960; x += 40) cv.fillRect(x, 300, 1, 290, [120, 80, 0, 26]);
+    for (let y = 320; y < 590; y += 40) cv.fillRect(40, y, 1000, 1, [120, 80, 0, 26]);
+    cv.fill([[124, 12], [956, 12], [700, 150], [380, 150]], [255, 255, 255, 18]);
+    clip(cv, SHIELD_IN);
+    // the bevel: a dark rim between the two outlines
+    cv.stroke(SHIELD.concat([SHIELD[0]]), 3, [60, 62, 68, 255]);
+    cv.stroke(SHIELD_IN.concat([SHIELD_IN[0]]), 10, [26, 27, 30, 255]);
+    // the scale: each segment's place, faint (the lit ones are drawn over it), a thin track, the numbers inside
+    const cx = a.cx + ox, cy = a.cy + oy;
+    for (let i = 0; i < a.n; i++) {
+        const t0 = (i + 0.13) / a.n, t1 = (i + 0.87) / a.n, hot = (i + 0.5) / a.n >= sc.red / sc.max;
+        const p = (t, r) => { const g = (a.a0 + t * (a.a1 - a.a0)) * Math.PI / 180; return [cx + Math.sin(g) * r, cy - Math.cos(g) * r]; };
+        cv.convex([p(t0, a.r0), p(t0, a.r1 + t0 * t0 * a.grow), p(t1, a.r1 + t1 * t1 * a.grow), p(t1, a.r0)], hot ? [200, 20, 34, 70] : [60, 40, 0, 46]);
+    }
+    cv.arc(cx, cy, a.r0 - 6, a.r0 - 3, a.a0, a.a1, [40, 32, 10, 170]);
+    for (let v = 0; v <= sc.max; v++) {
+        const t = v / sc.max, ang = (a.a0 + t * (a.a1 - a.a0)) * Math.PI / 180, rn = a.r0 - 40;
+        cv.text(String(v), cx + Math.sin(ang) * rn, cy - Math.cos(ang) * rn + 16, 44, v >= sc.red ? [196, 16, 28, 255] : INK, { align: 'center', font: 'num' });
+    }
+}
+/** everything outside polygon pts (convex enough by rows: one span a row) made see-through */
+function clip(cv, pts) {
+    for (let y = 0; y < cv.h; y++) {
+        const yc = y + 0.5, xs = [];
+        for (let i = 0; i < pts.length; i++) {
+            const p = pts[i], q = pts[(i + 1) % pts.length];
+            if ((p[1] <= yc && q[1] > yc) || (q[1] <= yc && p[1] > yc)) xs.push(p[0] + (yc - p[1]) / (q[1] - p[1]) * (q[0] - p[0]));
+        }
+        xs.sort((u, v) => u - v);
+        const x0 = xs.length >= 2 ? Math.max(0, Math.ceil(xs[0])) : cv.w, x1 = xs.length >= 2 ? Math.min(cv.w, Math.floor(xs[xs.length - 1])) : cv.w;
+        const row = y * cv.w * 4;
+        if (x0 >= x1) { cv.d.fill(0, row, row + cv.w * 4); continue; }
+        cv.d.fill(0, row, row + x0 * 4); cv.d.fill(0, row + x1 * 4, row + cv.w * 4);
+    }
+}
+function mixc(a, b, t) { return [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * clamp(t, 0, 1))); }
+
+function drawMGear(cv, s, flash) {
+    cv.clear([0, 0, 0, 0]);
+    const red = s.red || 7000, shift = isNum(s.rpm) && s.rpm >= red;
+    const g = s.gear || 'N', size = g.length > 1 ? 150 : 196;
+    cv.text(g, cv.w / 2 + 6, cv.h - 18, size, [0, 0, 0, 60], { align: 'center', font: 'gear' });    // a soft shadow
+    cv.text(g, cv.w / 2, cv.h - 24, size, shift && flash ? [200, 14, 26, 255] : INK, { align: 'center', font: 'gear' });
+    // leaned forward, as a race car's gear: each row moved right by its height over the baseline
+    const d = cv.d, rw = cv.w * 4;
+    for (let y = 0; y < cv.h; y++) {
+        const sh = Math.round((cv.h - y) * 0.18) - Math.round(cv.h * 0.09);
+        if (!sh) continue;
+        const row = d.slice(y * rw, (y + 1) * rw), o = y * rw;
+        d.fill(0, o, o + rw);
+        if (sh > 0) d.set(row.subarray(0, rw - sh * 4), o + sh * 4); else d.set(row.subarray(-sh * 4), o);
+    }
+}
+function drawMSpeed(cv, s) {
+    cv.clear([0, 0, 0, 0]);
+    const v = isNum(s.speed) ? String(Math.round(s.speed)) : '--', u = (s.vUnit || 'km/h').toUpperCase();
+    const vw = cv.textWidth(v, 66, { font: 'num' }), uw = cv.textWidth(u, 18, { font: 'bold', spacing: 0.3 }), x = (cv.w - vw - 10 - uw) / 2;
+    cv.text(v, x, 66, 66, INK, { font: 'num' });
+    cv.text(u, x + vw + 10, 66, 18, [70, 52, 10, 255], { font: 'bold', spacing: 0.3 });
+}
+function drawMRevs(cv, s) {
+    cv.clear([0, 0, 0, 0]);
+    const v = isNum(s.rpm) ? String(Math.round(s.rpm / 50) * 50) : '--';
+    const vw = cv.textWidth(v, 30, { font: 'num' }), uw = cv.textWidth('RPM', 14, { font: 'bold', spacing: 0.3 }), x = (cv.w - vw - 8 - uw) / 2;
+    cv.text(v, x, 34, 30, INK, { font: 'num' });
+    cv.text('RPM', x + vw + 8, 34, 14, [70, 52, 10, 255], { font: 'bold', spacing: 0.3 });
+}
+function drawMBoost(cv, s) {
+    cv.clear([0, 0, 0, 0]);
+    const max = s.boostMax || 37, b = s.boost, hot = isNum(b) && b > max * 0.89, cx = cv.w / 2;
+    // a dark plate so it reads as a display in the shield
+    cv.roundRect(10, 4, cv.w - 20, 92, 14, [20, 20, 22, 240]);
+    cv.text('BOOST', 32, 28, 13, [245, 184, 20, 255], { font: 'bold', spacing: 0.3 });
+    if (s.demo) cv.text('DEMO', cx, 28, 13, ORANGE, { align: 'center', font: 'bold', spacing: 0.3 });
+    const bw = cv.text(isNum(b) ? b.toFixed(1) : '--', 30, 72, 44, hot ? '#ff4b4b' : CREAM, { font: 'num' });
+    cv.text((s.pUnit || 'psi').toUpperCase(), 30 + bw + 6, 72, 14, DIM, { font: 'bold' });
+    const lw = cv.text(fmt(s.lambda, 2), cv.w - 32, 52, 24, CREAM, { align: 'right', font: 'num' });
+    cv.text('LAMBDA', cv.w - 32 - lw - 8, 52, 11, DIM, { align: 'right', font: 'bold', spacing: 0.2 });
+    cv.text('PEAK ' + fmt(s.peak, 1), cv.w - 32, 74, 13, DIM, { align: 'right', font: 'bold', spacing: 0.15 });
+    const N = 18, x0 = 30, ww = cv.w - 60, g = 3, sw = (ww - g * (N - 1)) / N, lit = isNum(b) ? Math.round(clamp(b / max, 0, 1) * N) : 0;
+    for (let i = 0; i < N; i++) { const f = i / N; seg(cv, x0 + i * (sw + g), 82, sw, 7, i < lit ? (f >= 0.865 ? RED : f >= 0.7 ? ORANGE : GOLD) : TRACK); }
+}
+
+/** a side panel: a dark slanted plate, a gold title tab, three vertical bar gauges with their numbers */
+function drawSide(cv, s, side) {
+    cv.clear([0, 0, 0, 0]);
+    const Wd = cv.w, Hd = cv.h, L = side === 'left';
+    const plate = L ? [[40, 0], [Wd, 0], [Wd - 10, Hd], [0, Hd]] : [[0, 0], [Wd - 40, 0], [Wd, Hd], [10, Hd]];
+    cv.fill(plate, [30, 32, 36, 255]);
+    cv.fill(L ? [[44, 4], [Wd - 4, 4], [Wd - 14, Hd - 4], [5, Hd - 4]] : [[4, 4], [Wd - 44, 4], [Wd - 5, Hd - 4], [14, Hd - 4]], [12, 13, 15, 255]);
+    // the title tab, gold, as the shield
+    const tab = L ? [[52, 14], [Wd - 14, 14], [Wd - 18, 58], [46, 58]] : [[14, 14], [Wd - 52, 14], [Wd - 46, 58], [18, 58]];
+    cv.fill(tab, YEL);
+    cv.text(L ? 'QUEENSLAND' : 'MOTORSPORT', Wd / 2, 45, 22, INK, { align: 'center', font: 'bold', spacing: 0.25 });
+    const T = (c) => (isNum(c) ? (s.T ? s.T(c) : c) : null), u = s.tUnit || '°C', max = s.boostMax || 37;
+    const items = L
+        ? [['OIL', s.oil, 40, 140, 125, 60, (v) => String(Math.round(T(v))), u], ['COOLANT', s.coolant, 40, 130, 113, 60, (v) => String(Math.round(T(v))), u], ['BOOST', s.boost, 0, max, max * 0.89, -1, (v) => v.toFixed(1), (s.pUnit || 'psi').toUpperCase()]]
+        : [['GEARBOX', s.gearbox, 20, 140, 120, 40, (v) => String(Math.round(T(v))), u], ['INTAKE', s.iat, -10, 80, 60, -99, (v) => String(Math.round(T(v))), u], ['THROTTLE', s.throttle, 0, 100, 999, -1, (v) => String(Math.round(v)), '%']];
+    const cw = (Wd - 60) / 3;
+    items.forEach(([n, v, lo, hi, hot, cold, txt, unit], i) => {
+        const x = 30 + i * cw + cw / 2;
+        const col = !isNum(v) ? CREAM : v >= hot ? RED : v < cold ? BLUE : CREAM;
+        cv.text(n, x, 96, 14, DIM, { align: 'center', font: 'bold', spacing: 0.2 });
+        cv.text(isNum(v) ? txt(v) : '--', x, 140, 36, col, { align: 'center', font: 'num' });
+        cv.text(unit, x, 162, 13, GOLD, { align: 'center', font: 'bold' });
+        // the bar: 14 slanted cells bottom up, the scale's ticks beside it
+        const N = 14, by = Hd - 34, bh = 290, g = 4, ch = (bh - g * (N - 1)) / N, bw = 34, lit = isNum(v) ? Math.round(clamp((v - lo) / (hi - lo), 0, 1) * N) : 0;
+        for (let j = 0; j < N; j++) {
+            const f = j / N, y = by - (j + 1) * ch - j * g, hotCell = lo + (hi - lo) * (j + 0.5) / N >= hot;
+            seg(cv, x - bw / 2, y, bw, ch, j < lit ? (hotCell ? RED : n === 'BOOST' && f >= 0.7 ? ORANGE : GOLD) : TRACK);
+        }
+        cv.fillRect(x + bw / 2 + 8, by - bh, 2, bh, [255, 255, 255, 40]);
+    });
+}
+
+module.exports.MODERN = M;
+module.exports.REV_FS = REV_FS;
+Object.assign(module.exports, { drawModernBg, drawShield, drawMGear, drawMSpeed, drawMRevs, drawMBoost, drawSide });
