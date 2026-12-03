@@ -193,32 +193,36 @@ function drawBottom(cv, s) {
 module.exports = { LAYOUT, NEEDLE_FS, scale, angle, drawBg, drawFace, drawSpeed, drawGear, drawCentre, drawBottom };
 
 /* ===================================================================================================================
- * The modern QM cluster (the default): no needles. A gold shield in the middle with a segmented rev arc across its
- * top (the lit segments drawn by a shader from one number: no pixels as the revs move), the gear huge in the middle,
- * speed and revs as numbers, boost and lambda under them; dark side panels with bar gauges: oil, coolant and boost on
- * the left, gearbox, intake air and throttle on the right.
+ * The modern QM cluster (the default): one dark dash, no needles. A rev ring in the middle (fine segments, gold to
+ * amber to red, lit by a shader from one number), the gear huge inside it, the speed in the ring's open bottom;
+ * boost on an arc hugging the ring's left with its number big beside it, throttle on the right arc with lambda;
+ * the temperatures as tiles at the far sides; shift lights across the top.
  * =================================================================================================================== */
+const RING = { cx: 960, cy: 368, r0: 252, r1: 292, a0: -135, a1: 135, n: 64 };
+const SIDEARC = { r0: 318, r1: 330 };
 const M = {
-    shield: { x: 420, y: 24, w: 1080, h: 600 },
-    arc: { cx: 960, cy: 452, r0: 318, r1: 352, grow: 46, a0: -104, a1: 104, n: 56 },
-    revs: { x: 830, y: 226, w: 260, h: 44 },
-    gear: { x: 780, y: 262, w: 360, h: 172 },
-    speed: { x: 740, y: 430, w: 440, h: 78 },
-    boost: { x: 770, y: 506, w: 380, h: 104 },
-    left: { x: 70, y: 112, w: 340, h: 500 },
-    right: { x: 1510, y: 112, w: 340, h: 500 },
+    ring: RING,
+    face: { x: 610, y: 18, w: 700, h: 700 },             // the static scale around the ring and the side arcs
+    revBox: { x: RING.cx - RING.r1 - 14, y: RING.cy - RING.r1 - 14, w: (RING.r1 + 14) * 2, h: (RING.r1 + 14) * 2 },
+    boostBox: { x: RING.cx - SIDEARC.r1 - 12, y: RING.cy - SIDEARC.r1 - 12, w: SIDEARC.r1 + 12 - 60, h: (SIDEARC.r1 + 12) * 2 },
+    thrBox: { x: RING.cx + 60, y: RING.cy - SIDEARC.r1 - 12, w: SIDEARC.r1 + 12 - 60, h: (SIDEARC.r1 + 12) * 2 },
+    boostArc: { a0: -140, a1: -40 }, thrArc: { a0: 140, a1: 40 },
+    gear: { x: 810, y: 196, w: 300, h: 230 },
+    revs: { x: 840, y: 430, w: 240, h: 40 },
+    speed: { x: 760, y: 544, w: 400, h: 112 },
+    leds: { x: 700, y: 14, w: 520, h: 34 },
+    boost: { x: 330, y: 230, w: 290, h: 280 },
+    lambda: { x: 1300, y: 230, w: 290, h: 280 },
+    left: { x: 40, y: 150, w: 270, h: 440 },
+    right: { x: 1610, y: 150, w: 270, h: 440 },
+    brand: { x: 660, y: 676, w: 600, h: 40 },
     pop: { x: 660, y: 125, w: 600, h: 470 },
 };
-// the rev arc's layer: the arc's bounding box
-M.arcBox = (() => { const a = M.arc, R = a.r1 + a.grow + 4, s = Math.sin(-a.a0 * Math.PI / 180); return { x: Math.round(a.cx - R * s) - 4, y: a.cy - R, w: Math.round(R * s * 2) + 8, h: Math.round(R - Math.cos(-a.a0 * Math.PI / 180) * a.r0) + 8 }; })();
 
-/* the shield's outline (a stretched hexagon, as a sports car's binnacle), in shield coordinates */
-const SHIELD = [[110, 0], [970, 0], [1080, 170], [1010, 600], [70, 600], [0, 170]];
-const SHIELD_IN = [[124, 12], [956, 12], [1062, 172], [996, 586], [84, 586], [18, 172]];
-
-/** The rev arc's shader: segment i of n lit while i < u_val * n; red from u_red on; all red while u_flash. */
-const REV_FS = (() => {
-    const a = M.arc, b = M.arcBox, f = (v) => v.toFixed(1);
+/** an arc's shader. kind 'rev': segments, unlit ones as a dark track, lit gold - amber - red (from u_red on), a glow,
+ *  all red while u_flash. kind 'boost' / 'thr': one continuous bar on a dark track, coloured along its length. */
+function arcFS(box, g, kind) {
+    const f = (v) => (+v).toFixed(1), seg = kind === 'rev';
     return `#version 100
 precision mediump float;
 uniform float u_val;
@@ -226,227 +230,155 @@ uniform float u_red;
 uniform float u_flash;
 varying vec2 v_uv;
 void main() {
-    vec2 p = v_uv * vec2(${f(b.w)}, ${f(b.h)}) - vec2(${f(a.cx - b.x)}, ${f(a.cy - b.y)});
+    vec2 p = v_uv * vec2(${f(box.w)}, ${f(box.h)}) - vec2(${f(g.cx - box.x)}, ${f(g.cy - box.y)});
     float r = length(p);
     float ang = degrees(atan(p.x, -p.y));
-    float t = (ang - (${f(a.a0)})) / ${f(a.a1 - a.a0)};
-    float idx = floor(t * ${f(a.n)});
-    float fr = fract(t * ${f(a.n)});
-    float rOut = ${f(a.r1)} + t * t * ${f(a.grow)};
-    float inR = smoothstep(${f(a.r0)} - 1.0, ${f(a.r0)} + 1.0, r) * (1.0 - smoothstep(rOut - 1.0, rOut + 1.0, r));
-    float gap = smoothstep(0.10, 0.16, fr) * (1.0 - smoothstep(0.84, 0.90, fr));
+    float t = (ang - (${f(g.a0)})) / (${f(g.a1 - g.a0)});
     float inT = step(0.0, t) * step(t, 1.0);
-    float lit = step(idx + 0.5, u_val * ${f(a.n)});
-    float red = max(step(u_red, (idx + 0.5) / ${f(a.n)}), u_flash);
-    float rf = clamp((r - ${f(a.r0)}) / (rOut - ${f(a.r0)}), 0.0, 1.0);
-    vec3 dark = mix(vec3(0.04, 0.04, 0.05), vec3(0.16, 0.16, 0.18), rf);
-    vec3 hotc = mix(vec3(0.62, 0.02, 0.06), vec3(1.0, 0.16, 0.18), rf);
-    vec3 c = mix(dark, hotc, red);
-    c += vec3(1.0, 0.85, 0.4) * smoothstep(rOut - 4.0, rOut - 1.0, r) * 0.5;
-    float al = inR * gap * inT * max(lit, u_flash);
-    gl_FragColor = vec4(c * al, al);
+    float band = smoothstep(${f(g.r0)} - 1.0, ${f(g.r0)} + 1.0, r) * (1.0 - smoothstep(${f(g.r1)} - 1.0, ${f(g.r1)} + 1.0, r));
+    float rf = clamp((r - ${f(g.r0)}) / ${f(g.r1 - g.r0)}, 0.0, 1.0);
+    ${seg ? `float idx = floor(t * ${f(g.n)});
+    float fr = fract(t * ${f(g.n)});
+    float gap = smoothstep(0.12, 0.2, fr) * (1.0 - smoothstep(0.8, 0.88, fr));
+    float tt = (idx + 0.5) / ${f(g.n)};
+    float lit = max(step(tt, u_val), u_flash);
+    vec3 gold = vec3(0.96, 0.72, 0.08), amber = vec3(1.0, 0.45, 0.06), red = vec3(1.0, 0.1, 0.14);
+    vec3 c = tt < u_red - 0.14 ? gold : (tt < u_red ? amber : red);
+    c = u_flash > 0.5 ? red : c;
+    c *= mix(0.78, 1.18, rf);
+    vec3 track = vec3(0.10, 0.105, 0.12) + (tt >= u_red ? vec3(0.08, 0.0, 0.01) : vec3(0.0));
+    float halo = inT * lit * (1.0 - smoothstep(0.0, 16.0, abs(r - ${f((g.r0 + g.r1) / 2)}) - ${f((g.r1 - g.r0) / 2)})) * 0.22;
+    vec3 col = mix(track, c, lit);
+    float a = band * gap * inT;
+    gl_FragColor = vec4(col * a + c * halo * (1.0 - a), max(a, halo));` : `float lit = step(t, u_val);
+    vec3 c0 = ${kind === 'boost' ? 'vec3(0.96, 0.72, 0.08)' : 'vec3(0.93, 0.91, 0.86)'}, c1 = ${kind === 'boost' ? 'vec3(1.0, 0.12, 0.14)' : 'vec3(0.96, 0.72, 0.08)'};
+    vec3 c = mix(c0, c1, smoothstep(0.55, 1.0, t)) * mix(0.85, 1.15, rf);
+    vec3 col = mix(vec3(0.10, 0.105, 0.12), c, lit);
+    float a = band * inT;
+    float halo = inT * lit * (1.0 - smoothstep(0.0, 12.0, abs(r - ${f((g.r0 + g.r1) / 2)}) - ${f((g.r1 - g.r0) / 2)})) * 0.3;
+    gl_FragColor = vec4(col * a + c * halo * (1.0 - a), max(a, halo));`}
 }`;
-})();
+}
+const REV_FS = arcFS(M.revBox, RING, 'rev');
+const BOOST_FS = arcFS(M.boostBox, Object.assign({ cx: RING.cx, cy: RING.cy }, SIDEARC, M.boostArc), 'boost');
+const THR_FS = arcFS(M.thrBox, Object.assign({ cx: RING.cx, cy: RING.cy }, SIDEARC, M.thrArc), 'thr');
 
-const YEL = [246, 190, 26, 255], YEL_HI = [255, 216, 80, 255], YEL_LO = [206, 138, 6, 255], INK = [16, 16, 18, 255];
-// the dark chin in the shield's lower middle (shield coordinates): speed and the boost plate sit on it
-const CHIN = [[340, 404], [740, 404], [776, 588], [304, 588]];
+function withA(c, a) { if (typeof c === 'string') { const n = parseInt(c.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, a]; } return [c[0], c[1], c[2], a]; }
 
-/** the background around the shield (half size, 960 x 360): a deep vignette, a gold floor grid in perspective
- *  under the shield, light streaks out from its sides, a glowing horizon */
+/** the background (half size, 960 x 360): near black, a soft light behind the ring, fine gold lines */
 function drawModernBg(cv) {
-    const k = cv.w / W, cx = W / 2 * k;
-    cv.clear([4, 4, 6, 255]);
-    cv.gradientRect(0, 0, cv.w, cv.h, [[0, [18, 19, 23, 255]], [0.6, [8, 8, 10, 255]], [1, [3, 3, 4, 255]]]);
-    for (let y = 0; y < cv.h; y += 3) for (let x = (y / 3) % 2 ? 0 : 3; x < cv.w; x += 6) cv.fillRect(x, y, 3, 1, [255, 255, 255, 4]);
-    // the floor: lines running to a point behind the shield, and cross lines closer together toward it
-    const hy = 640 * k, vy = 300 * k;
-    for (let i = -14; i <= 14; i++) {
-        const xb = cx + i * 150 * k;
-        cv.line(cx + (xb - cx) * 0.28, hy, xb, cv.h + 40 * k, 1, [245, 184, 20, Math.max(6, 26 - Math.abs(i))]);
-    }
-    for (let j = 0; j < 6; j++) { const y = hy + (cv.h - hy) * Math.pow(j / 5, 1.8); cv.fillRect(0, y, cv.w, 1, [245, 184, 20, 16]); }
-    // the horizon, glowing
-    for (let i = 0; i < 8; i++) cv.fillRect(0, hy - i, cv.w, 1, [245, 184, 20, 14 - i]);
-    cv.fillRect(0, hy, cv.w, 1, [245, 184, 20, 90]);
-    // light streaks out from the shield's sides
-    [[-1, 0], [1, 0]].forEach(([d]) => {
-        for (let i = 0; i < 5; i++) {
-            const y0 = (150 + i * 70) * k, x0 = cx + d * 560 * k, x1 = cx + d * (900 + i * 30) * k;
-            cv.quad([[x0, y0], [x1, y0 - (14 + i * 6) * k * 0.5], [x1, y0 + (2 + i) * k * 0.5], [x0, y0 + 2 * k]], [245, 184, 20, 10]);
-        }
-    });
-    // a soft gold haze behind the shield
-    for (let i = 0; i < 14; i++) cv.roundRect((M.shield.x - 40 + i * 3) * k, (M.shield.y - 14 + i * 2) * k, (M.shield.w + 80 - i * 6) * k, (M.shield.h + 28 - i * 4) * k, 70 * k, [245, 184, 20, 4]);
+    const k = cv.w / W;
+    cv.clear([5, 6, 8, 255]);
+    cv.gradientRect(0, 0, cv.w, cv.h, [[0, [13, 14, 17, 255]], [1, [4, 5, 6, 255]]]);
+    for (let i = 0; i < 30; i++) cv.circle(RING.cx * k, RING.cy * k, (RING.r1 + 120 - i * 5) * k, [245, 184, 20, 2]);
+    cv.circle(RING.cx * k, RING.cy * k, (RING.r0 - 6) * k, [8, 9, 11, 255]);
+    for (let i = 0; i < 18; i++) cv.circle(RING.cx * k, RING.cy * k, (RING.r0 - 10 - i * 8) * k, [255, 255, 255, 2]);
+    // the horizon line, fading out to the sides, under everything
+    for (let x = 0; x < cv.w; x++) { const d = Math.abs(x - cv.w / 2) / (cv.w / 2); cv.fillRect(x, 668 * k, 1, 1, [245, 184, 20, Math.round(70 * (1 - d * d))]); }
     // vignette
-    for (let i = 0; i < 24; i++) cv.strokeRoundRect(i * k * 4, i * k * 4, cv.w - i * k * 8, cv.h - i * k * 8, 30 * k, 4 * k, [0, 0, 0, 10]);
+    for (let i = 0; i < 20; i++) cv.strokeRoundRect(i * 2, i * 2, cv.w - i * 4, cv.h - i * 4, 20, 2, [0, 0, 0, 12]);
 }
 
-/** the shield, static: the gold face with a honeycomb and a gloss, a chrome-gold rim, the dark chin, the scale's
- *  segments and numbers, chevrons in the lower corners (1080 x 600, full size) */
-function drawShield(cv, o) {
-    const S = M.shield, a = M.arc, ox = -S.x, oy = -S.y, sc = scale('rpm', o);
+/** the scale around the ring and on the side arcs (700 x 700, full size, static) */
+function drawMFace(cv, o) {
     cv.clear([0, 0, 0, 0]);
-    for (let y = 0; y < cv.h; y += 2) {
-        const t = y / cv.h, c = t < 0.35 ? mixc(YEL_HI, YEL, t / 0.35) : mixc(YEL, YEL_LO, (t - 0.35) / 0.65);
-        cv.fillRect(0, y, cv.w, 2, [c[0], c[1], c[2], 255]);
-    }
-    // a honeycomb, faint
-    const hs = 22, hh = hs * Math.sqrt(3) / 2;
-    for (let row = 0, y = 8; y < cv.h; row++, y += hh) {
-        for (let x = (row % 2) * hs * 0.75 - hs; x < cv.w + hs; x += hs * 1.5) {
-            const p = []; for (let i = 0; i < 6; i++) { const g = i * Math.PI / 3; p.push([x + Math.cos(g) * hs * 0.5, y + Math.sin(g) * hs * 0.5]); }
-            cv.stroke(p.concat([p[0]]), 1, [130, 84, 0, 20]);
-        }
-    }
-    // a gloss: a bright band across the top, a fainter diagonal one
-    cv.fill([[124, 12], [956, 12], [800, 120], [280, 120]], [255, 255, 255, 26]);
-    cv.fill([[620, 12], [760, 12], [380, 588], [240, 588]], [255, 255, 255, 10]);
-    // the chin: dark, a gold edge on top, carbon on it
-    cv.fill(CHIN, [18, 18, 21, 255]);
-    for (let y = 406; y < 588; y += 3) for (let x = 300 + ((y / 3) % 2 ? 0 : 3); x < 780; x += 6) cv.fillRect(x, y, 3, 1, [255, 255, 255, 6]);
-    clip(cv, SHIELD_IN);
-    cv.fill([[340, 400], [740, 400], [741, 406], [339, 406]], [245, 184, 20, 255]);
-    cv.stroke([[340, 404], [304, 588]], 3, [245, 184, 20, 200]);
-    cv.stroke([[740, 404], [776, 588]], 3, [245, 184, 20, 200]);
-    // chevrons in the lower corners, black on gold, pointing to the middle
-    for (let i = 0; i < 4; i++) {
-        const x = 150 + i * 34; cv.fill([[x, 520], [x + 18, 520], [x + 38, 552], [x + 18, 584], [x, 584], [x + 20, 552]], [16, 16, 18, 170 - i * 30]);
-        const xr = 930 - i * 34; cv.fill([[xr, 520], [xr - 18, 520], [xr - 38, 552], [xr - 18, 584], [xr, 584], [xr - 20, 552]], [16, 16, 18, 170 - i * 30]);
-    }
-    // the inner shadow along the edges, then the rim: dark, then chrome gold from light to deep
-    for (let i = 0; i < 6; i++) cv.stroke(SHIELD_IN.concat([SHIELD_IN[0]]), 14 - i * 2, [0, 0, 0, 14]);
-    cv.stroke(SHIELD.concat([SHIELD[0]]), 12, [22, 22, 26, 255]);
-    cv.stroke(SHIELD_IN.concat([SHIELD_IN[0]]), 6, [120, 80, 6, 255]);
-    cv.stroke(SHIELD_IN.concat([SHIELD_IN[0]]), 3, [255, 220, 110, 255]);
-    cv.stroke([[110, 2], [970, 2]], 2, [255, 240, 190, 200]);
-    // the scale: each segment's place, faint (the lit ones are drawn over it), a fine track, minor ticks, numbers
-    const cx = a.cx + ox, cy = a.cy + oy;
-    const p = (t, r) => { const g = (a.a0 + t * (a.a1 - a.a0)) * Math.PI / 180; return [cx + Math.sin(g) * r, cy - Math.cos(g) * r]; };
-    for (let i = 0; i < a.n; i++) {
-        const t0 = (i + 0.13) / a.n, t1 = (i + 0.87) / a.n, hot = (i + 0.5) / a.n >= sc.red / sc.max;
-        cv.convex([p(t0, a.r0), p(t0, a.r1 + t0 * t0 * a.grow), p(t1, a.r1 + t1 * t1 * a.grow), p(t1, a.r0)], hot ? [200, 20, 34, 80] : [70, 46, 0, 50]);
-    }
-    cv.arc(cx, cy, a.r0 - 7, a.r0 - 4, a.a0, a.a1, [40, 30, 6, 200]);
+    const F = M.face, cx = RING.cx - F.x, cy = RING.cy - F.y, sc = scale('rpm', o);
+    const P = (a, r) => { const g = a * Math.PI / 180; return [cx + Math.sin(g) * r, cy - Math.cos(g) * r]; };
+    // numbers inside the ring, ticks each quarter
     for (let i = 0; i <= sc.max * 4; i++) {
-        const t = i / (sc.max * 4), q0 = p(t, a.r0 - 8), q1 = p(t, a.r0 - (i % 4 ? 16 : 24));
-        cv.line(q0[0], q0[1], q1[0], q1[1], i % 4 ? 2 : 4, t >= sc.red / sc.max ? [196, 16, 28, 255] : [40, 30, 6, 220]);
+        const t = i / (sc.max * 4), a = RING.a0 + t * (RING.a1 - RING.a0), hot = t * sc.max >= sc.red;
+        const q0 = P(a, RING.r0 - 8), q1 = P(a, RING.r0 - (i % 4 ? 15 : 24));
+        cv.line(q0[0], q0[1], q1[0], q1[1], i % 4 ? 2 : 3.5, hot ? [229, 23, 47, 230] : i % 4 ? [255, 255, 255, 70] : [244, 240, 230, 200]);
     }
     for (let v = 0; v <= sc.max; v++) {
-        const t = v / sc.max, q = p(t, a.r0 - 52);
-        cv.text(String(v), q[0], q[1] + 17, 46, v >= sc.red ? [196, 16, 28, 255] : INK, { align: 'center', font: 'num' });
+        const a = RING.a0 + v / sc.max * (RING.a1 - RING.a0), q = P(a, RING.r0 - 50);
+        cv.text(String(v), q[0], q[1] + 13, 34, v >= sc.red ? RED : [200, 204, 210, 255], { align: 'center', font: 'num' });
     }
+    // the side arcs' end ticks and labels
+    const tick = (a, col) => { const q0 = P(a, SIDEARC.r0 - 6), q1 = P(a, SIDEARC.r1 + 6); cv.line(q0[0], q0[1], q1[0], q1[1], 2, col); };
+    tick(M.boostArc.a0, [255, 255, 255, 80]); tick(M.boostArc.a1, [229, 23, 47, 200]); tick(M.thrArc.a0, [255, 255, 255, 80]); tick(M.thrArc.a1, [245, 184, 20, 200]);
+    const lab = (a, txt, al) => { const q = P(a, SIDEARC.r1 + 22); cv.text(txt, q[0], q[1] + 5, 13, DIM, { align: al, font: 'bold', spacing: 0.3 }); };
+    lab(M.boostArc.a1 - 4, 'BOOST', 'right'); lab(M.thrArc.a1 + 4, 'THROTTLE', 'left');
 }
-/** everything outside polygon pts (one span a row) made see-through */
-function clip(cv, pts) {
-    for (let y = 0; y < cv.h; y++) {
-        const yc = y + 0.5, xs = [];
-        for (let i = 0; i < pts.length; i++) {
-            const p = pts[i], q = pts[(i + 1) % pts.length];
-            if ((p[1] <= yc && q[1] > yc) || (q[1] <= yc && p[1] > yc)) xs.push(p[0] + (yc - p[1]) / (q[1] - p[1]) * (q[0] - p[0]));
-        }
-        xs.sort((u, v) => u - v);
-        const x0 = xs.length >= 2 ? Math.max(0, Math.ceil(xs[0])) : cv.w, x1 = xs.length >= 2 ? Math.min(cv.w, Math.floor(xs[xs.length - 1])) : cv.w;
-        const row = y * cv.w * 4;
-        if (x0 >= x1) { cv.d.fill(0, row, row + cv.w * 4); continue; }
-        cv.d.fill(0, row, row + x0 * 4); cv.d.fill(0, row + x1 * 4, row + cv.w * 4);
-    }
-}
-function mixc(a, b, t) { return [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * clamp(t, 0, 1))); }
 
+function drawLeds(cv, s, flash) {
+    cv.clear([0, 0, 0, 0]);
+    const red = s.red || 7000, N = 15, r = 9, g = (cv.w - 40) / (N - 1);
+    const lit = isNum(s.rpm) && s.rpm >= red * 0.62 ? Math.min(N, Math.ceil((s.rpm - red * 0.62) / (red * 0.38) * N)) : 0, shift = isNum(s.rpm) && s.rpm >= red;
+    for (let i = 0; i < N; i++) {
+        const x = 20 + i * g, y = cv.h / 2, col = i < 5 ? GREEN : i < 10 ? GOLD : RED;
+        const on = shift ? flash : i < lit, c = shift ? '#5aa9ff' : col;
+        if (on) cv.circle(x, y, r + 6, withA(c, 60));
+        cv.circle(x, y, r, on ? c : [32, 34, 38, 255]);
+    }
+}
 function drawMGear(cv, s, flash) {
     cv.clear([0, 0, 0, 0]);
-    const red = s.red || 7000, shift = isNum(s.rpm) && s.rpm >= red;
-    const g = s.gear || 'N', size = g.length > 1 ? 136 : 176, x = cv.w / 2, y = cv.h - 14;
-    cv.text(g, x + 8, y + 7, size, [90, 50, 0, 90], { align: 'center', font: 'gear' });           // the shadow
-    cv.text(g, x - 2, y - 2, size, [255, 236, 160, 200], { align: 'center', font: 'gear' });      // a light edge
-    cv.text(g, x, y, size, shift && flash ? [200, 14, 26, 255] : INK, { align: 'center', font: 'gear' });
-    // leaned forward, as a race car's gear: each row moved right by its height over the baseline
-    const d = cv.d, rw = cv.w * 4;
-    for (let yy = 0; yy < cv.h; yy++) {
-        const sh = Math.round((cv.h - yy) * 0.18) - Math.round(cv.h * 0.09);
-        if (!sh) continue;
-        const row = d.slice(yy * rw, (yy + 1) * rw), o = yy * rw;
-        d.fill(0, o, o + rw);
-        if (sh > 0) d.set(row.subarray(0, rw - sh * 4), o + sh * 4); else d.set(row.subarray(-sh * 4), o);
-    }
-}
-function drawMSpeed(cv, s) {
-    cv.clear([0, 0, 0, 0]);
-    const v = isNum(s.speed) ? String(Math.round(s.speed)) : '--', u = (s.vUnit || 'km/h').toUpperCase();
-    const vw = cv.textWidth(v, 66, { font: 'num' }), uw = cv.textWidth(u, 18, { font: 'bold', spacing: 0.3 }), x = (cv.w - vw - 10 - uw) / 2;
-    cv.text(v, x, 66, 66, CREAM, { font: 'num' });
-    cv.text(u, x + vw + 10, 66, 18, GOLD, { font: 'bold', spacing: 0.3 });
+    const shift = isNum(s.rpm) && s.rpm >= (s.red || 7000), g = s.gear || 'N', size = g.length > 1 ? 150 : 200;
+    cv.text(g, cv.w / 2, cv.h / 2 + size * 0.36, size, shift ? (flash ? RED : CREAM) : GOLD, { align: 'center', font: 'gear' });
 }
 function drawMRevs(cv, s) {
     cv.clear([0, 0, 0, 0]);
     const v = isNum(s.rpm) ? String(Math.round(s.rpm / 50) * 50) : '--';
-    const vw = cv.textWidth(v, 30, { font: 'num' }), uw = cv.textWidth('RPM', 14, { font: 'bold', spacing: 0.3 }), x = (cv.w - vw - 8 - uw) / 2;
-    cv.text(v, x, 34, 30, INK, { font: 'num' });
-    cv.text('RPM', x + vw + 8, 34, 14, [70, 52, 10, 255], { font: 'bold', spacing: 0.3 });
+    const vw = cv.textWidth(v, 28, { font: 'num' }), uw = cv.textWidth('RPM', 13, { font: 'bold', spacing: 0.3 }), x = (cv.w - vw - 8 - uw) / 2;
+    cv.text(v, x, 30, 28, CREAM, { font: 'num' });
+    cv.text('RPM', x + vw + 8, 30, 13, DIM, { font: 'bold', spacing: 0.3 });
+}
+function drawMSpeed(cv, s) {
+    cv.clear([0, 0, 0, 0]);
+    const v = isNum(s.speed) ? String(Math.round(s.speed)) : '--';
+    cv.text(v, cv.w / 2, 78, 84, CREAM, { align: 'center', font: 'num' });
+    cv.text((s.vUnit || 'km/h').toUpperCase(), cv.w / 2, 104, 16, GOLD, { align: 'center', font: 'bold', spacing: 0.35 });
+}
+/** a big readout beside the ring: a label, the number, its unit, a line of detail under it */
+function bigTile(cv, align, label, val, unit, col, detail) {
+    cv.clear([0, 0, 0, 0]);
+    const R = align === 'right', x = R ? cv.w - 10 : 10, al = R ? 'right' : 'left';
+    seg(cv, R ? cv.w - 60 : 10, 40, 50, 4, GOLD);
+    cv.text(label, x, 76, 16, DIM, { align: al, font: 'bold', spacing: 0.35 });
+    // the unit after the number: on the right-aligned tile the unit takes the edge and the number sits left of it
+    const vw = cv.textWidth(val, 104, { font: 'num' }), uw = unit ? cv.textWidth(unit, 18, { font: 'bold', spacing: 0.2 }) + 8 : 0;
+    cv.text(val, R ? x - uw : x, 186, 104, col, { align: al, font: 'num' });
+    if (unit) cv.text(unit, R ? x : x + vw + 8, 186, 18, GOLD, { align: al, font: 'bold', spacing: 0.2 });
+    detail.forEach((d, i) => cv.text(d[0], x, 228 + i * 26, 16, d[1] || DIM, { align: al, font: 'bold', spacing: 0.15 }));
 }
 function drawMBoost(cv, s) {
-    cv.clear([0, 0, 0, 0]);
-    const max = s.boostMax || 37, b = s.boost, hot = isNum(b) && b > max * 0.89, cx = cv.w / 2;
-    cv.text('BOOST', 32, 28, 13, GOLD, { font: 'bold', spacing: 0.3 });
-    if (s.demo) { cv.roundRect(cx - 32, 13, 64, 20, 4, [255, 122, 26, 50]); cv.text('DEMO', cx, 28, 12, ORANGE, { align: 'center', font: 'bold', spacing: 0.3 }); }
-    const bw = cv.text(isNum(b) ? b.toFixed(1) : '--', 30, 72, 44, hot ? '#ff4b4b' : CREAM, { font: 'num' });
-    cv.text((s.pUnit || 'psi').toUpperCase(), 30 + bw + 6, 72, 14, DIM, { font: 'bold' });
-    const lw = cv.text(fmt(s.lambda, 2), cv.w - 32, 52, 24, CREAM, { align: 'right', font: 'num' });
-    cv.text('LAMBDA', cv.w - 32 - lw - 8, 52, 11, DIM, { align: 'right', font: 'bold', spacing: 0.2 });
-    cv.text('PEAK ' + fmt(s.peak, 1), cv.w - 32, 74, 13, DIM, { align: 'right', font: 'bold', spacing: 0.15 });
-    const N = 22, x0 = 30, ww = cv.w - 60, g = 3, sw = (ww - g * (N - 1)) / N, lit = isNum(b) ? Math.round(clamp(b / max, 0, 1) * N) : 0;
-    for (let i = 0; i < N; i++) {
-        const f = i / N, col = f >= 0.865 ? RED : f >= 0.7 ? ORANGE : GOLD;
-        if (i < lit) seg(cv, x0 + i * (sw + g) - 1, 80, sw + 2, 11, withA(col, 70));
-        seg(cv, x0 + i * (sw + g), 82, sw, 7, i < lit ? col : TRACK);
-    }
+    const max = s.boostMax || 37, b = s.boost, hot = isNum(b) && b > max * 0.89;
+    bigTile(cv, 'right', 'BOOST', isNum(b) ? b.toFixed(1) : '--', (s.pUnit || 'psi').toUpperCase(), hot ? RED : CREAM, [['PEAK ' + fmt(s.peak, 1)], s.demo ? ['DEMO', ORANGE] : ['']]);
 }
-function withA(c, a) { if (typeof c === 'string') { const n = parseInt(c.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, a]; } return [c[0], c[1], c[2], a]; }
-
-/** a side panel: a dark wing, its outer edge slanted as the shield's, a gold rim on the inner side, a header with
- *  the badge, three bar gauges with a glow on the lit cells */
+function drawMLambda(cv, s) {
+    const l = s.lambda, off = isNum(l) && (l < 0.75 || l > 1.15);
+    bigTile(cv, 'left', 'LAMBDA', fmt(l, 2), '', off ? ORANGE : CREAM, [['THROTTLE ' + (isNum(s.throttle) ? Math.round(s.throttle) + '%' : '--')], s.ghost && isNum(s.ghost.delta) ? ['GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', s.ghost.delta <= 0 ? GREEN : '#ff5a4e'] : ['']]);
+}
+/** a column of two temperature tiles, each: label, number, a thin bar with the hot end red */
 function drawSide(cv, s, side) {
     cv.clear([0, 0, 0, 0]);
-    const Wd = cv.w, Hd = cv.h, L = side === 'left';
-    const wing = L ? [[60, 0], [Wd, 20], [Wd - 12, Hd], [0, Hd - 30]] : [[0, 20], [Wd - 60, 0], [Wd, Hd - 30], [12, Hd]];
-    cv.fill(wing, [34, 35, 40, 255]);
-    const inner = L ? [[64, 5], [Wd - 5, 25], [Wd - 16, Hd - 5], [6, Hd - 34]] : [[5, 25], [Wd - 64, 5], [Wd - 6, Hd - 34], [16, Hd - 5]];
-    cv.fill(inner, [11, 12, 14, 255]);
-    for (let y = 8; y < Hd; y += 3) for (let x = (y / 3) % 2 ? 0 : 3; x < Wd; x += 6) cv.fillRect(x, y, 3, 1, [255, 255, 255, 5]);
-    clip(cv, wing);
-    // the gold rim on the side toward the shield, and a thin one along the top
-    cv.stroke(L ? [[Wd - 3, 22], [Wd - 15, Hd - 2]] : [[3, 22], [15, Hd - 2]], 4, GOLD);
-    cv.stroke(L ? [[62, 2], [Wd - 2, 22]] : [[2, 22], [Wd - 62, 2]], 2, [245, 184, 20, 120]);
-    // the header: the badge and the name
-    const B = ART.get('badge44');
-    const hx = L ? 84 : 40;
-    if (B) cv.blit(B, hx, 30);
-    cv.text(L ? 'QUEENSLAND' : 'MOTORSPORT', hx + (B ? B.w + 12 : 0), 62, 20, L ? CREAM : GOLD, { font: 'bold', spacing: 0.22 });
-    const T = (c) => (isNum(c) ? (s.T ? s.T(c) : c) : null), u = s.tUnit || '°C', max = s.boostMax || 37;
-    const items = L
-        ? [['OIL', s.oil, 40, 140, 125, 60, (v) => String(Math.round(T(v))), u], ['COOLANT', s.coolant, 40, 130, 113, 60, (v) => String(Math.round(T(v))), u], ['BOOST', s.boost, 0, max, max * 0.89, -1, (v) => v.toFixed(1), (s.pUnit || 'psi').toUpperCase()]]
-        : [['GEARBOX', s.gearbox, 20, 140, 120, 40, (v) => String(Math.round(T(v))), u], ['INTAKE', s.iat, -10, 80, 60, -99, (v) => String(Math.round(T(v))), u], ['THROTTLE', s.throttle, 0, 100, 999, -1, (v) => String(Math.round(v)), '%']];
-    const cw = (Wd - 70) / 3;
-    items.forEach(([n, v, lo, hi, hot, cold, txt, unit], i) => {
-        const x = 36 + i * cw + cw / 2;
+    const L = side === 'left', T = (c) => (isNum(c) ? (s.T ? s.T(c) : c) : null), u = s.tUnit || '°C';
+    const items = L ? [['OIL', s.oil, 40, 140, 125, 60], ['COOLANT', s.coolant, 40, 130, 113, 60]] : [['GEARBOX', s.gearbox, 20, 140, 120, 40], ['INTAKE AIR', s.iat, -10, 80, 60, -99]];
+    items.forEach(([n, v, lo, hi, hot, cold], i) => {
+        const y = i * 220, al = L ? 'left' : 'right', x = L ? 20 : cv.w - 20;
         const col = !isNum(v) ? CREAM : v >= hot ? RED : v < cold ? BLUE : CREAM;
-        cv.text(n, x, 104, 13, DIM, { align: 'center', font: 'bold', spacing: 0.2 });
-        cv.text(isNum(v) ? txt(v) : '--', x, 146, 38, col, { align: 'center', font: 'num' });
-        cv.text(unit, x, 168, 13, GOLD, { align: 'center', font: 'bold' });
-        const N = 16, by = Hd - 44, bh = 280, g = 3, ch = (bh - g * (N - 1)) / N, bw = 36, lit = isNum(v) ? Math.round(clamp((v - lo) / (hi - lo), 0, 1) * N) : 0;
-        for (let j = 0; j < N; j++) {
-            const f = j / N, y = by - (j + 1) * ch - j * g, hotCell = lo + (hi - lo) * (j + 0.5) / N >= hot;
-            const c = hotCell ? RED : n === 'BOOST' && f >= 0.7 ? ORANGE : (v < cold && isNum(v)) ? BLUE : GOLD;
-            if (j < lit) seg(cv, x - bw / 2 - 3, y - 2, bw + 6, ch + 4, withA(c, 60));
-            seg(cv, x - bw / 2, y, bw, ch, j < lit ? c : [36, 38, 43, 255]);
-        }
-        // the scale beside the bar: a fine line, a tick each quarter
-        cv.fillRect(x + bw / 2 + 9, by - bh, 2, bh, [255, 255, 255, 36]);
-        for (let q = 0; q <= 4; q++) cv.fillRect(x + bw / 2 + 9, by - bh * q / 4 - 1, 8, 2, [255, 255, 255, 60]);
+        cv.roundRect(0, y + 10, cv.w, 190, 16, [255, 255, 255, 7]);
+        cv.fillRect(L ? 0 : cv.w - 4, y + 34, 4, 142, i ? [245, 184, 20, 120] : GOLD);
+        cv.text(n, x, y + 52, 15, DIM, { align: al, font: 'bold', spacing: 0.35 });
+        const txt = isNum(v) ? String(Math.round(T(v))) : '--', vw = cv.textWidth(txt, 72, { font: 'num' }), uw = cv.textWidth(u, 18, { font: 'bold' }) + 6;
+        cv.text(txt, L ? x : x - uw, y + 136, 72, col, { align: al, font: 'num' });
+        cv.text(u, L ? x + vw + 6 : x, y + 136, 18, GOLD, { align: al, font: 'bold' });
+        // the bar: the track, the value, the hot end marked
+        const bx = 20, bw = cv.w - 40, by = y + 160, f = isNum(v) ? clamp((v - lo) / (hi - lo), 0, 1) : 0, hx = bx + bw * clamp((hot - lo) / (hi - lo), 0, 1);
+        cv.roundRect(bx, by, bw, 8, 4, [36, 38, 43, 255]);
+        cv.roundRect(hx, by, bx + bw - hx, 8, 4, [229, 23, 47, 70]);
+        if (f > 0) cv.roundRect(L ? bx : bx + bw * (1 - f), by, Math.max(8, bw * f), 8, 4, col === CREAM ? GOLD : col);
     });
+}
+function drawBrand(cv) {
+    cv.clear([0, 0, 0, 0]);
+    const B = ART.get('badge40'), cx = cv.w / 2;
+    const tw = cv.textWidth('QUEENSLAND  MOTORSPORT', 16, { font: 'bold', spacing: 0.4 }), x0 = cx - (tw + (B ? B.w + 10 : 0)) / 2;
+    if (B) cv.blit(B, Math.round(x0), 0);
+    const x1 = x0 + (B ? B.w + 10 : 0), qw = cv.text('QUEENSLAND ', x1, 26, 16, CREAM, { font: 'bold', spacing: 0.4 });
+    cv.text('MOTORSPORT', x1 + qw + 6, 26, 16, GOLD, { font: 'bold', spacing: 0.4 });
 }
 
 module.exports.MODERN = M;
-module.exports.REV_FS = REV_FS;
-Object.assign(module.exports, { drawModernBg, drawShield, drawMGear, drawMSpeed, drawMRevs, drawMBoost, drawSide });
+Object.assign(module.exports, { REV_FS, BOOST_FS, THR_FS, drawModernBg, drawModernFace: drawMFace, drawLeds, drawMGear, drawMRevs, drawMSpeed, drawMBoost, drawMLambda, drawSide, drawBrand });

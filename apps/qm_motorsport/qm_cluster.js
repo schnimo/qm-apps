@@ -830,13 +830,13 @@ function start(ctx, src) {
     }
 
     /* ---- the QM cluster theme on iDrive 7 (qm_theme7.js): the panel's layers, made once, then only what changed */
-    const TH_PARTS = ['bg', 'faceL', 'faceR', 'speed', 'gear', 'centre', 'bottom', 'shield', 'revs', 'boost', 'left', 'right'];
-    const th = { on: false, faceKey: '', style: '', nL: null, nR: null, arc: null };
+    const TH_PARTS = ['bg', 'faceL', 'faceR', 'speed', 'gear', 'centre', 'bottom', 'face', 'brand', 'leds', 'revs', 'boost', 'lambda', 'left', 'right'];
+    const th = { on: false, faceKey: '', style: '', nL: null, nR: null, arc: null, arcB: null, arcT: null };
     TH_PARTS.forEach((k) => { th[k] = { layer: 0, cur: null, prev: null, first: true, key: '' }; });
     function themeDrop() {
         if (!th.on) return;
         TH_PARTS.forEach((k) => { if (cr) drop(th[k]); else th[k].layer = 0; th[k].cur = null; th[k].prev = null; });
-        ['nL', 'nR', 'arc'].forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
+        ['nL', 'nR', 'arc', 'arcB', 'arcT'].forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
         th.on = false; th.faceKey = ''; th.style = '';
         log.info('cluster: QM cluster theme off');
     }
@@ -856,46 +856,48 @@ function start(ctx, src) {
         n.anim = cr.animate(n.ref, { property: 'rotate', anim: n.anim, keys: '0:' + at.toFixed(1) + ' 110:' + a.toFixed(1) });
         n.from = at; n.to = a; n.since = now; n.ms = 110;
     }
-    /** the modern cluster (the default): the gold shield, the rev arc by shader, the gear, side panels of bars */
+    /** the modern cluster (the default): the rev ring, the side arcs and their readouts, temperature tiles */
+    function arcLayer(k, box, fs, val, red, fl, now) {
+        if (!th[k]) {
+            const ref = cr.effect({ target: 'panel', klass: 'content', z: 2, x: box.x, y: box.y, w: box.w, h: box.h, fs, blend: 'premultiplied' });
+            cr.uniform(ref, 'u_val', [val]); cr.uniform(ref, 'u_red', [red]); cr.uniform(ref, 'u_flash', [fl]);
+            th[k] = { ref, from: val, to: val, since: now, ms: 1, anim: 0, red, fl };
+            return;
+        }
+        const A = th[k];
+        if (Math.abs(val - A.to) > 0.002) {
+            const at = A.from + (A.to - A.from) * Math.min(1, (now - A.since) / A.ms);
+            A.anim = cr.animate(A.ref, { property: 'uniform', name: 'u_val', anim: A.anim, keys: '0:' + at.toFixed(4) + ' 100:' + val.toFixed(4) });
+            A.from = at; A.to = val; A.since = now; A.ms = 100;
+        }
+        if (A.red !== red) { A.red = red; cr.uniform(A.ref, 'u_red', [red]); }
+        if (A.fl !== fl) { A.fl = fl; cr.uniform(A.ref, 'u_flash', [fl]); }
+    }
     function themeModern(s, now) {
         const M = TH.MODERN, o = { mph: s.vUnit === 'mph', red: s.red || 7000 }, fk = JSON.stringify(o);
-        if (fk !== th.faceKey) { drop(th.shield); th.shield.cur = null; th.faceKey = fk; }
+        if (fk !== th.faceKey) { drop(th.face); th.face.cur = null; th.faceKey = fk; }
         const flash = Math.floor(now / 120) % 2 === 0, shift = isNum(s.rpm) && s.rpm >= o.red, sc = TH.scale('rpm', o);
+        const one = (k, G, draw, key, bands, z) => { canv(th[k], G.w, G.h); push(th[k], 'panel', draw, key, bands || [[0, G.h]], G, 'content', z == null ? 3 : z); };
         canv(th.bg, 960, 360);
-        push(th.bg, 'panel', TH.drawModernBg, 'mbg', [[0, 360]], { x: 0, y: 0, w: TH.LAYOUT.W, h: TH.LAYOUT.H }, 'content', 0);
-        canv(th.shield, M.shield.w, M.shield.h);
-        push(th.shield, 'panel', (cv) => TH.drawShield(cv, o), fk, [[0, M.shield.h]], M.shield, 'content', 1);
-        // the rev arc: one effect layer; its lit length a uniform, moved over 100 ms (a few bytes a change)
-        const val = isNum(s.rpm) ? clamp(s.rpm / 1000 / sc.max, 0, 1) : 0, fl = shift && flash ? 1 : 0;
-        if (!th.arc) {
-            const b = M.arcBox;
-            const ref = cr.effect({ target: 'panel', klass: 'content', z: 2, x: b.x, y: b.y, w: b.w, h: b.h, fs: TH.REV_FS, blend: 'premultiplied' });
-            cr.uniform(ref, 'u_val', [val]); cr.uniform(ref, 'u_red', [sc.red / sc.max]); cr.uniform(ref, 'u_flash', [fl]);
-            th.arc = { ref, from: val, to: val, since: now, ms: 1, anim: 0, red: sc.red / sc.max, fl };
-        } else {
-            const A = th.arc;
-            if (Math.abs(val - A.to) > 0.002) {
-                const at = A.from + (A.to - A.from) * Math.min(1, (now - A.since) / A.ms);
-                A.anim = cr.animate(A.ref, { property: 'uniform', name: 'u_val', anim: A.anim, keys: '0:' + at.toFixed(4) + ' 100:' + val.toFixed(4) });
-                A.from = at; A.to = val; A.since = now; A.ms = 100;
-            }
-            if (A.red !== sc.red / sc.max) { A.red = sc.red / sc.max; cr.uniform(A.ref, 'u_red', [A.red]); }
-            if (A.fl !== fl) { A.fl = fl; cr.uniform(A.ref, 'u_flash', [fl]); }
-        }
-        canv(th.revs, M.revs.w, M.revs.h);
-        push(th.revs, 'panel', (cv) => TH.drawMRevs(cv, s), isNum(s.rpm) ? String(Math.round(s.rpm / 50)) : '', [[0, M.revs.h]], M.revs, 'content', 3);
-        canv(th.gear, M.gear.w, M.gear.h);
-        push(th.gear, 'panel', (cv) => TH.drawMGear(cv, s, flash), [s.gear, shift ? flash : ''].join('|'), [[0, M.gear.h]], M.gear, 'content', 3);
-        canv(th.speed, M.speed.w, M.speed.h);
-        push(th.speed, 'panel', (cv) => TH.drawMSpeed(cv, s), [isNum(s.speed) ? Math.round(s.speed) : '', s.vUnit].join('|'), [[0, M.speed.h]], M.speed, 'content', 3);
-        canv(th.boost, M.boost.w, M.boost.h);
-        push(th.boost, 'panel', (cv) => TH.drawMBoost(cv, s), [fmt(s.boost, 1), fmt(s.peak, 1), fmt(s.lambda, 2), s.demo, s.pUnit].join('|'), [[0, 40], [40, 78], [78, M.boost.h]], M.boost, 'content', 3);
-        canv(th.left, M.left.w, M.left.h);
-        push(th.left, 'panel', (cv) => TH.drawSide(cv, s, 'left'), [fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.boost, 1), s.tUnit, s.pUnit].join('|'), [[0, 170], [170, M.left.h]], M.left, 'content', 1);
-        canv(th.right, M.right.w, M.right.h);
-        push(th.right, 'panel', (cv) => TH.drawSide(cv, s, 'right'), [fmt(s.gearbox, 0), fmt(s.iat, 0), isNum(s.throttle) ? Math.round(s.throttle) : '', s.tUnit].join('|'), [[0, 170], [170, M.right.h]], M.right, 'content', 1);
-        watch(th.shield, 'panel', now);
-        if (!th.shield.layer) themeDrop();
+        push(th.bg, 'panel', TH.drawModernBg, 'mbg3', [[0, 360]], { x: 0, y: 0, w: TH.LAYOUT.W, h: TH.LAYOUT.H }, 'content', 0);
+        one('face', M.face, (cv) => TH.drawModernFace(cv, o), fk, null, 1);
+        one('brand', M.brand, TH.drawBrand, 'brand', null, 1);
+        // the arcs: effect layers, their lit length a uniform moved over 100 ms (a few bytes a change)
+        const max = s.boostMax || 37;
+        arcLayer('arc', M.revBox, TH.REV_FS, isNum(s.rpm) ? clamp(s.rpm / 1000 / sc.max, 0, 1) : 0, sc.red / sc.max, shift && flash ? 1 : 0, now);
+        arcLayer('arcB', M.boostBox, TH.BOOST_FS, isNum(s.boost) ? clamp(s.boost / max, 0, 1) : 0, 1, 0, now);
+        arcLayer('arcT', M.thrBox, TH.THR_FS, isNum(s.throttle) ? clamp(s.throttle / 100, 0, 1) : 0, 1, 0, now);
+        const lit = isNum(s.rpm) && s.rpm >= o.red * 0.62 ? Math.min(15, Math.ceil((s.rpm - o.red * 0.62) / (o.red * 0.38) * 15)) : 0;
+        one('leds', M.leds, (cv) => TH.drawLeds(cv, s, flash), [lit, shift ? flash : ''].join('|'));
+        one('gear', M.gear, (cv) => TH.drawMGear(cv, s, flash), [s.gear, shift ? flash : ''].join('|'));
+        one('revs', M.revs, (cv) => TH.drawMRevs(cv, s), isNum(s.rpm) ? String(Math.round(s.rpm / 50)) : '');
+        one('speed', M.speed, (cv) => TH.drawMSpeed(cv, s), [isNum(s.speed) ? Math.round(s.speed) : '', s.vUnit].join('|'));
+        one('boost', M.boost, (cv) => TH.drawMBoost(cv, s), [fmt(s.boost, 1), fmt(s.peak, 1), s.demo, s.pUnit].join('|'), [[0, 200], [200, M.boost.h]]);
+        one('lambda', M.lambda, (cv) => TH.drawMLambda(cv, s), [fmt(s.lambda, 2), isNum(s.throttle) ? Math.round(s.throttle) : '', s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : ''].join('|'), [[0, 200], [200, M.lambda.h]]);
+        one('left', M.left, (cv) => TH.drawSide(cv, s, 'left'), [fmt(s.oil, 0), fmt(s.coolant, 0), s.tUnit].join('|'), [[0, 220], [220, M.left.h]]);
+        one('right', M.right, (cv) => TH.drawSide(cv, s, 'right'), [fmt(s.gearbox, 0), fmt(s.iat, 0), s.tUnit].join('|'), [[0, 220], [220, M.right.h]]);
+        watch(th.face, 'panel', now);
+        if (!th.face.layer) themeDrop();
     }
     function themeFrame(s, now) {
         const style = settings.get('clusterTheme7') === 'dials' ? 'dials' : 'modern';
