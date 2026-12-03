@@ -1538,8 +1538,13 @@ mgu.run({
             settings.set('stripAdd', false);
             QMStrip.add(+settings.get('stripSlot') || 4, log).then((m) => { stripNote = m; log.info('strip: ' + m); }).catch((e) => { stripNote = 'Could not reach Overlays: ' + (e && e.message || e); });
         };
-        stripAdd();
-        settings.onChange((k) => { if (k === 'stripAdd') stripAdd(); });
+        const stripRemove = () => {
+            if (settings.get('stripRemove') !== true) return;
+            settings.set('stripRemove', false);
+            QMStrip.remove(log).then((m) => { stripNote = m; log.info('strip: ' + m); }).catch((e) => { stripNote = 'Could not reach Overlays: ' + (e && e.message || e); });
+        };
+        stripAdd(); stripRemove();
+        settings.onChange((k) => { if (k === 'stripAdd') stripAdd(); if (k === 'stripRemove') stripRemove(); });
         // the ambient light follows boost and revs: settings ambientBoost, ambientShift, colours (qm_ambient.js)
         ambient = QMAmbient.start(ctx, {
             data: () => {

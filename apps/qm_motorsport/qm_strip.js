@@ -22,6 +22,7 @@ const { Canvas } = require('./kit/canvas');
 const CTL = '/run/iteriodev-overlays/ctl.sock';
 const LIVE_DIR = process.env.MGU_LIVE_DIR || '/dev/shm/mgu-live';
 const APP = 'qm_motorsport';
+const DEFAULT_TITLES = ['Media', 'Navigation', 'Phone', 'All apps'];      // (what Overlays puts in its four slots by default)
 const W = 140, H = 120;
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#ff4b4b', TRACK = [255, 255, 255, 34];
 const isNum = (x) => typeof x === 'number' && isFinite(x);
@@ -63,6 +64,27 @@ async function add(n, log) {
     await ask([{ op: 'slot', i: clamp((n | 0) - 1, 0, 3), target }, { op: 'set', settings: { shortcuts: true } }], null, 1500);
     log.info('strip: QM put into Overlays slot ' + n);
     return 'Done: slot ' + n + ' opens Queensland Motorsport';
+}
+
+/**
+ * Take QM out of the climate bar: every Overlays slot that opens QM goes back to what Overlays puts there by default
+ * (Media, Navigation, Phone, All apps, by the slot's place). The other slots, and Overlays itself, stay as they are.
+ */
+async function remove(log) {
+    if (!present()) return 'Overlays is not installed: nothing to remove';
+    const st = await ask([{ op: 'get' }], 'state'), t = await ask([{ op: 'targets' }], 'targets');
+    const slots = st && st.state && st.state.slots || [], bmw = t && t.targets && t.targets.bmw || [];
+    const mine = slots.map((x, i) => (x && x.kind === 'app' && (x.app === APP || x.title === 'Queensland Motorsport') ? i : -1)).filter((i) => i >= 0);
+    if (!mine.length) return 'QM is not in the climate bar';
+    const lines = [];
+    mine.forEach((i) => {
+        const d = bmw.find((b) => b.title === DEFAULT_TITLES[i]) || bmw[i];
+        if (d) lines.push({ op: 'slot', i, target: { state: d.state, applet: d.applet } }, { op: 'icon', i, icon: null });
+    });
+    if (!lines.length) return 'Could not reach Overlays';
+    await ask(lines, null, 1500);
+    log.info('strip: QM taken out of Overlays slot(s) ' + mine.map((i) => i + 1).join(', '));
+    return 'Done: QM taken out of slot ' + mine.map((i) => i + 1).join(' and ') + ' (back to ' + mine.map((i) => DEFAULT_TITLES[i]).join(', ') + ')';
 }
 
 /* the QM badge (qm_logo.js), scaled down once to fit h px high */
@@ -154,4 +176,4 @@ function live(o) {
     return { stop() { clearInterval(timer); } };
 }
 
-module.exports = { add, live, draw, present, W, H };
+module.exports = { add, remove, live, draw, present, W, H };
