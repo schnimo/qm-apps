@@ -126,6 +126,10 @@ function background(cv, r, a, glowR, glowStep, glowA, cy) {
 }
 
 function drawWidget(cv, s, fx) {
+    // other looks, picked in Settings (clusterDesign); the classic one below stays the default
+    if (s.design === 'gauge') return drawGaugeW(cv, s, fx);
+    if (s.design === 'digital') return drawDigitalW(cv, s, fx);
+    if (s.design === 'race') return drawRaceW(cv, s, fx);
     if (cv.w >= 700) return drawWide(cv, s, fx);
     const W = cv.w, H = cv.h;
     // the window: dark, a warm glow from below, a thin gold line round it (cached)
@@ -176,6 +180,114 @@ function drawWidget(cv, s, fx) {
         cv.text(s.tUnit, x + w2 + 6, 400, 18, '#8c9097');
     });
     if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
+    bottomRow(cv, s, W, H);
+}
+/* ---------------------------------------------------------------- other widget looks (Settings: Cluster widget design)
+ * Each fills the widget's canvas (600 x 470 compact, 780 x 480 wide: laid out from W and H), on the same dark window,
+ * with the same data. Warm colours by boost share as the classic: cream, gold, orange, red near the gauge's top. */
+const bcol = (f) => (f > 0.865 ? RED : f > 0.7 ? ORANGE : f > 0.32 ? GOLD : CREAM);
+const boostTxt = (b) => (isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--');
+function smallBadge(cv, cx, y, key) {
+    const bd = ART.get(key || 'badge44');
+    if (bd) cv.blit(bd, Math.round(cx - bd.w / 2), Math.round(y));
+    return bd ? bd.h : 0;
+}
+function tempCell(cv, s, x, y, name, v, warn, align) {
+    cv.text(name, x, y, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align });
+    const txt = isNum(v) ? fmt(s.T(v), 0) + (s.tUnit || '') : '--';
+    cv.text(txt, x, y + 40, 34, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num', align });
+}
+/** Round gauge: a 270° ring of boost segments, the rpm on a thin inner ring, boost big in the middle. */
+function drawGaugeW(cv, s, fx) {
+    const W = cv.w, H = cv.h;
+    background(cv, 26, 240, 360, 30, 30, 120);
+    const cx = W / 2, cy = Math.round(H * 0.52), R1 = Math.min(W * 0.36, H * 0.44), R0 = R1 - 30;
+    const b = s.boost, max = s.boostMax || 37, N = 30, A0 = -135, A1 = 135, span = (A1 - A0) / N;
+    const fb = isNum(b) ? clamp(b / max, 0, 1) : 0, lit = Math.round(fb * N);
+    for (let i = 0; i < N; i++) {
+        const a = A0 + i * span, on = i < lit, c = bcol((i + 1) / N);
+        if (on) cv.arc(cx, cy, R0 - 3, R1 + 3, a, a + span - 1.2, [245, 184, 20, 40]);
+        cv.arc(cx, cy, R0, R1, a + 0.6, a + span - 1.6, on ? c : '#22252a');
+    }
+    [0, 10, 20, 30].concat([max]).forEach((v) => {
+        const a = (A0 + clamp(v / max, 0, 1) * (A1 - A0)) * Math.PI / 180, r = R1 + 20;
+        cv.text(fmt(v, 0), cx + Math.sin(a) * r, cy - Math.cos(a) * r + 6, 14, v === max ? '#ff5a4e' : '#8c9097', { font: 'bold', align: 'center' });
+    });
+    // rpm: a thin inner ring, red from 90 % of the redline, flashing at it
+    const red = s.red || 7000, rpm = s.rpm, fr = isNum(rpm) ? clamp(rpm / red, 0, 1) : 0, flash = isNum(rpm) && rpm >= red;
+    cv.arc(cx, cy, R0 - 18, R0 - 10, A0, A1, '#1b1d21');
+    if (fr > 0 && (!flash || Math.floor(Date.now() / 120) % 2 === 0)) cv.arc(cx, cy, R0 - 18, R0 - 10, A0, A0 + fr * (A1 - A0), flash || fr > 0.9 ? RED : fr > 0.75 ? ORANGE : '#cfcbc2');
+    // the middle
+    const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
+    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), cx, cy - 58, 15, '#bdb9b0', { font: 'bold', spacing: 0.4, align: 'center' });
+    cv.text(fx.psst ? 'PSSHH!' : boostTxt(b), cx, cy + 34, fx.psst ? 40 : 92, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num', align: 'center' });
+    cv.text((isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--') + ' RPM', cx, cy + 70, 16, flash ? '#ff5a4e' : '#bdb9b0', { font: 'bold', spacing: 0.2, align: 'center' });
+    if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(1), cx, cy + 96, 14, GOLD, { font: 'bold', spacing: 0.3, align: 'center' });
+    smallBadge(cv, cx, cy + R0 - 4, 'badge44');
+    // temperatures in the corners
+    tempCell(cv, s, 30, H - 62, 'OIL', s.oil, 120);
+    tempCell(cv, s, W - 30, H - 62, 'COOLANT', s.coolant, 110, 'right');
+    if (s.demo) cv.text('DEMO', W - 30, 34, 14, ORANGE, { align: 'right', font: 'bold' });
+}
+/** Digital: one huge boost number, a thin rpm line across the top, four readings along the bottom. */
+function drawDigitalW(cv, s, fx) {
+    const W = cv.w, H = cv.h;
+    background(cv, 26, 240, 360, 30, 30, 120);
+    const red = s.red || 7000, rpm = s.rpm, fr = isNum(rpm) ? clamp(rpm / red, 0, 1) : 0, flash = isNum(rpm) && rpm >= red;
+    cv.fillRect(30, 28, W - 60, 6, '#1b1d21');
+    if (fr > 0 && (!flash || Math.floor(Date.now() / 120) % 2 === 0)) cv.fillRect(30, 28, Math.round((W - 60) * fr), 6, flash || fr > 0.9 ? RED : fr > 0.75 ? ORANGE : GOLD);
+    cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) + ' RPM' : '-- RPM', 30, 62, 16, flash ? '#ff5a4e' : '#bdb9b0', { font: 'bold', spacing: 0.2 });
+    const bh = smallBadge(cv, W / 2, 46, 'badge40');
+    const gh = s.ghost;
+    if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 62, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', align: 'right' });
+    else if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(1), W - 30, 62, 16, GOLD, { font: 'bold', spacing: 0.2, align: 'right' });
+    const b = s.boost, max = s.boostMax || 37, peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
+    const top = 46 + bh + 34;
+    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), W / 2, top, 15, '#bdb9b0', { font: 'bold', spacing: 0.4, align: 'center' });
+    cv.text(fx.psst ? 'PSSHH!' : boostTxt(b), W / 2, top + Math.round(H * 0.33), fx.psst ? 60 : Math.round(H * 0.34), peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num', align: 'center' });
+    // a thin bar under it, the colour of where it is on the gauge
+    const by = top + Math.round(H * 0.33) + 26, bx = 60, bw = W - 120, f = isNum(b) ? clamp(b / max, 0, 1) : 0;
+    cv.fillRect(bx, by, bw, 4, '#1b1d21');
+    if (f > 0) cv.fillRect(bx, by, Math.round(bw * f), 4, bcol(f));
+    // four readings
+    const lam = s.lambda, cells = [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115]];
+    const cw = (W - 60) / 4;
+    cells.forEach(([n, v, w2], i) => tempCell(cv, s, 30 + cw * i + cw / 2, H - 72, n, v, w2, 'center'));
+    const lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
+    cv.text('LAMBDA', 30 + cw * 3.5, H - 72, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'center' });
+    cv.text(isNum(lam) ? lam.toFixed(2) : '--', 30 + cw * 3.5, H - 32, 34, lc, { font: 'num', align: 'center' });
+    if (s.demo) cv.text('DEMO', W - 30, 92, 14, ORANGE, { align: 'right', font: 'bold' });
+}
+/** Race: shift lights right across the top, the gear huge in the middle, boost and rpm left, temperatures right. */
+function drawRaceW(cv, s, fx) {
+    const W = cv.w, H = cv.h;
+    background(cv, 26, 240, 360, 30, 30, 120);
+    const red = s.red || 7000, rpm = s.rpm, from = red * 0.5, N = 15, g = 6, x0 = 30, sw = (W - 60 - g * (N - 1)) / N;
+    const lit = isNum(rpm) ? Math.round(clamp((rpm - from) / (red - from), 0, 1) * N) : 0, flash = isNum(rpm) && rpm >= red;
+    const blink = flash && Math.floor(Date.now() / 120) % 2 === 0;
+    for (let i = 0; i < N; i++) {
+        const f = (i + 1) / N, c = flash ? RED : f > 0.8 ? RED : f > 0.55 ? ORANGE : f > 0.3 ? GOLD : '#3ddc84', on = flash ? blink : i < lit;
+        if (on) seg(cv, x0 + i * (sw + g) - 2, 24, sw + 4, 32, [245, 184, 20, 45]);
+        seg(cv, x0 + i * (sw + g), 26, sw, 28, on ? c : '#22252a');
+    }
+    // the gear
+    const gear = s.gear || '-', gs = Math.round(H * 0.5);
+    cv.text(gear, W / 2, Math.round(H * 0.66), gs, flash ? '#ff5a4e' : GOLD, { font: 'gear', align: 'center' });
+    // left: boost, rpm
+    const b = s.boost, max = s.boostMax || 37, peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
+    cv.text('BOOST', 30, 104, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    cv.text(fx.psst ? 'PSSH' : boostTxt(b), 30, 160, 54, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num' });
+    cv.text((s.pUnit || 'psi').toUpperCase(), 32, 184, 13, '#8c9097', { font: 'bold', spacing: 0.3 });
+    cv.text('RPM', 30, 230, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
+    cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--', 30, 278, 40, flash ? '#ff5a4e' : CREAM, { font: 'num' });
+    // right: temperatures
+    tempCell(cv, s, W - 30, 104, 'OIL', s.oil, 120, 'right');
+    tempCell(cv, s, W - 30, 200, 'COOLANT', s.coolant, 110, 'right');
+    const gh = s.ghost;
+    if (gh && isNum(gh.delta)) { cv.text('GHOST', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text((gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 332, 30, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'num', align: 'right' }); }
+    else if (isNum(s.peak)) { cv.text('PEAK', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text(s.peak.toFixed(1), W - 30, 332, 30, GOLD, { font: 'num', align: 'right' }); }
+    smallBadge(cv, 30 + 19, H - 104, 'badge44');
+    if (s.demo) cv.text('DEMO', W - 30, H - 70, 14, ORANGE, { align: 'right', font: 'bold' });
     bottomRow(cv, s, W, H);
 }
 /**
@@ -777,9 +889,12 @@ function start(ctx, src) {
             if (isNum(s.boost) && (!trace.length || now - trace[trace.length - 1][0] >= 100)) trace.push([now, s.boost]);
             while (trace.length && now - trace[0][0] > 13000) trace.shift();
             s.trace = trace;
-            const key = [s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
+            s.design = settings.get('clusterDesign') || 'classic';
+            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
             const wide = geoNow === WIDE;
-            const bands = wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
+            const hh = geoNow.h, rows = [];
+            for (let y = 0; y < hh; y += 48) rows.push([y, Math.min(hh, y + 48)]);      // (the other looks: even bands)
+            const bands = s.design !== 'classic' ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
             push(o, targetNow, (cv) => drawWidget(cv, s, fx), wide ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
