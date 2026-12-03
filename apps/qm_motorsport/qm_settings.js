@@ -15,7 +15,7 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', CARD = '#1a1d21';
 
 /** Which group each setting is in (app.json's own "group", else this), in the order shown. */
-const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Cabin light', 'Tiles', 'Fuel mix', 'System'];
+const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Running on the car', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Cabin light', 'Tiles', 'Fuel mix', 'System'];
 const GROUP_OF = {
     page: 'Display', theme: 'Display', Screen: 'Display',
     tempUnit: 'Units', pressUnit: 'Units', speedUnit: 'Units', powerUnit: 'Units', torqueUnit: 'Units',
@@ -79,6 +79,13 @@ function cards(ui, group) {
     if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
     if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
     if (group === 'Cluster & HUD' && ui.cluster) out.unshift({ kind: 'cluster' });
+    // Running on the car (qm_running.js): Stop all's state first, then every app and tool, running ones first
+    if (group === 'Running on the car' && ui.running) {
+        out.unshift({ kind: 'runhead' });
+        const r = ui.running();
+        r.apps.forEach((it) => out.push({ kind: 'run', it, tool: false }));
+        r.tools.forEach((it) => out.push({ kind: 'run', it, tool: true }));
+    }
     if (group === 'Datalogger' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
@@ -99,7 +106,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const groups = ORDER.filter((g) => cards(ui, g).length > 0);
 
     /* ---- groups ---- */
-    const gx = 24, gw = 250, gh = Math.min(50, (bot - top) / groups.length);
+    const gx = 24, gw = 250, gh = Math.min(50, (bot - top - 16) / groups.length);
     panel(cv, gx, top, gw, bot - top);
     groups.forEach((g, i) => {
         const y = top + 6 + i * gh, on = g === S.group;
@@ -119,7 +126,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'cluster' || c.kind === 'cabin', need = c.kind === 'colour' ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'cluster' || c.kind === 'cabin' || c.kind === 'runhead' || c.kind === 'run', need = c.kind === 'colour' ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
@@ -153,6 +160,28 @@ function drawSettings(cv, t, G, ui, lay) {
                 cv.text('LOOK AGAIN', bx + bw / 2 + 4, by + 24, 14, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
                 target(cv, bx, by, bw + 9, bh, () => ui.cabin.lookAgain(), 'set.cabin.again', 6, 9);
             }
+            return;
+        }
+        if (c.kind === 'runhead') {     // Stop all, the OBD tool, the cluster: one line each side
+            const r = ui.running(), sa = ui.stopAll ? ui.stopAll() : '', ob = ui.obd ? ui.obd() : '';
+            cv.fillRect(x, y, 3, h, sa ? '#e5172f' : '#3ddc84');
+            cv.text('STOP ALL', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text(fit(cv, sa ? sa.replace(/: press again to resume$/, '') : 'Off · the apps work normally', 16, w / 2 - 40, {}), x + 18, y + 47, 16, sa ? '#ff6b6b' : CREAM);
+            const right = [ob, r.cluster ? 'Cluster: ' + r.cluster : '', r.procs ? '' : 'Running state not readable here'].filter(Boolean).join(' · ') || 'No OBD tool seen';
+            cv.text(fit(cv, right, 15, w / 2 - 30, {}), x + w - 18, y + 40, 15, ob ? '#ffb27a' : DIM, { align: 'right' });
+            return;
+        }
+        if (c.kind === 'run') {         // one app or tool: running or not, and how it is stopped
+            const it = c.it, on = it.running === true, unk = it.running == null;
+            cv.fillRect(x, y, 3, h, on ? '#3ddc84' : unk ? DIM : '#30343b');
+            const tag = c.tool ? 'TOOL' : 'APP';
+            cv.roundRect(x + 18, y + 19, 50, 24, 5, c.tool ? '#24303a' : '#2a230b');
+            cv.text(tag, x + 43, y + 36, 12, c.tool ? '#7fb8ff' : GOLD, { align: 'center', font: 'bold', spacing: 0.2 });
+            cv.text(fit(cv, it.title + (it.self ? '  (this app)' : ''), 18, w * 0.42, { font: 'bold' }), x + 84, y + 38, 18, CREAM, { font: 'bold' });
+            const st = on ? 'RUNNING' : unk ? 'NOT KNOWN' : 'NOT RUNNING';
+            cv.text(st, x + w * 0.58, y + 38, 14, on ? '#3ddc84' : DIM, { align: 'center', font: 'bold', spacing: 0.2 });
+            const how = c.tool ? (it.store ? 'Part of the Store' : on ? 'Runs all the time · Remove in the Store' : 'Remove in the Store') : it.kit ? 'Follows STOP ALL' : 'Own settings · Remove in the Store';
+            cv.text(fit(cv, how, 14, w * 0.34, { font: 'bold' }), x + w - 18, y + 38, 14, !c.tool && it.kit ? GOLD : DIM, { align: 'right', font: 'bold', spacing: 0.1 });
             return;
         }
         if (c.kind === 'cluster') {     // where the cluster widget and the HUD stand, and who has them if not QM
