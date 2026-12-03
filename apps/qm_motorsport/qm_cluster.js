@@ -899,10 +899,37 @@ function start(ctx, src) {
         watch(th.face, 'panel', now);
         if (!th.face.layer) themeDrop();
     }
+    /** the race dash (the default): the tacho with its needle, the data rows either side */
+    function themeRace(s, now) {
+        const R = TH.RACE, o = { mph: s.vUnit === 'mph', red: s.red || 7000 }, fk = JSON.stringify(o);
+        if (fk !== th.faceKey) { drop(th.face); th.face.cur = null; th.faceKey = fk; }
+        const flash = Math.floor(now / 120) % 2 === 0, shift = isNum(s.rpm) && s.rpm >= o.red;
+        const one = (k, G, draw, key, bands, z) => { canv(th[k], G.w, G.h); push(th[k], 'panel', draw, key, bands || [[0, G.h]], G, 'content', z == null ? 3 : z); };
+        canv(th.bg, 960, 360);
+        push(th.bg, 'panel', TH.drawRaceBg, 'rbg', [[0, 360]], { x: 0, y: 0, w: TH.LAYOUT.W, h: TH.LAYOUT.H }, 'content', 0);
+        one('face', R.face, (cv) => TH.drawRaceFace(cv, o), fk, null, 1);
+        const rowBands = [0, 1, 2, 3, 4].map((i) => [R.rows[i] - 50 - R.left.y, R.rows[i] + 50 - R.left.y]);
+        one('left', R.left, (cv) => TH.drawRaceSide(cv, s, 'left'), [isNum(s.ambient) ? Math.round(s.ambient) : '', fmt(s.iat, 0), fmt(s.boost, 1), isNum(s.torque) ? Math.round(s.torque) : '', fmt(s.lambda, 2), s.tUnit, s.pUnit].join('|'), rowBands, 2);
+        one('right', R.right, (cv) => TH.drawRaceSide(cv, s, 'right'), [isNum(s.throttle) ? Math.round(s.throttle) : '', fmt(s.coolant, 0), fmt(s.oil, 0), fmt(s.gearbox, 0), fmt(s.peak, 1), s.tUnit, s.pUnit].join('|'), rowBands, 2);
+        one('centre', R.centre, (cv) => TH.drawRaceCentre(cv, s, flash), [isNum(s.rpm) ? Math.round(s.rpm / 50) : '', isNum(s.speed) ? Math.round(s.speed) : '', s.gear, s.vUnit, s.demo, shift ? flash : ''].join('|'), [[0, 70], [70, 200], [200, R.centre.h]], 3);
+        // the needle: an effect layer the renderer turns, over everything
+        const a = TH.raceAngle(s.rpm, o), N = R.needle, c = R.c;
+        if (!th.nL) {
+            const ref = cr.effect({ target: 'panel', klass: 'content', z: 5, x: Math.round(c.cx - N.w / 2), y: Math.round(c.cy - N.len), w: N.w, h: N.len, px: N.w / 2, py: N.len, rotate: a, fs: TH.RACE_NEEDLE_FS, blend: 'premultiplied' });
+            th.nL = { ref, from: a, to: a, since: now, ms: 1, anim: 0 };
+        } else if (Math.abs(a - th.nL.to) >= 0.25) {
+            const n = th.nL, at = n.from + (n.to - n.from) * Math.min(1, (now - n.since) / n.ms);
+            n.anim = cr.animate(n.ref, { property: 'rotate', anim: n.anim, keys: '0:' + at.toFixed(1) + ' 110:' + a.toFixed(1) });
+            n.from = at; n.to = a; n.since = now; n.ms = 110;
+        }
+        watch(th.face, 'panel', now);
+        if (!th.face.layer) themeDrop();
+    }
     function themeFrame(s, now) {
-        const style = settings.get('clusterTheme7') === 'dials' ? 'dials' : 'modern';
+        const v = settings.get('clusterTheme7'), style = v === 'dials' ? 'dials' : v === 'ring' ? 'modern' : 'race';
         if (th.on && th.style !== style) themeDrop();
         if (!th.on) { th.on = true; th.style = style; log.info('cluster: QM cluster theme (' + style + ') on the panel'); }
+        if (style === 'race') return themeRace(s, now);
         if (style === 'modern') return themeModern(s, now);
         return themeDials(s, now);
     }
