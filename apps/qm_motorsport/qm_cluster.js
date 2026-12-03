@@ -671,14 +671,16 @@ function start(ctx, src) {
      * for WATCH_MS, or that the service stalled or refused, is made again (at most once each REDO_MS), and every
      * FULL_MS the whole picture is sent again in any case.
      */
-    const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000;
+    const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000, PARK_MS = 30000;
     function watch(o, name, now) {
         if (!o.layer) return;
         const st = layerState[o.layer], tg = targetState[name];
         // (while the car has the target itself, parked: wait for it, the layer comes back when the target does)
-        const parked = tg && tg.state !== 'shown';
+        // (but not for ever: parked over PARK_MS the layer is made again too, at most once each PARK_MS: a target
+        // left with another app's layer, or a state that never came back, no longer leaves the HUD dark for good)
+        const parked = tg && tg.state !== 'shown' && now - tg.since < PARK_MS;
         const bad = st && st.state !== 'shown' && (st.state === 'error' || st.state === 'stalled' || (!parked && now - Math.max(st.since, tg ? tg.since : 0) > WATCH_MS));
-        if (bad && now - (lastRedo[name] || 0) > REDO_MS) {
+        if (bad && now - (lastRedo[name] || 0) > (tg && tg.state !== 'shown' ? PARK_MS : REDO_MS)) {
             lastRedo[name] = now;
             log.info('cluster: ' + name + ' layer ' + st.state + ' for ' + Math.round((now - st.since) / 1000) + ' s: made again');
             delete layerState[o.layer];
@@ -728,7 +730,9 @@ function start(ctx, src) {
             // a target shown again (after the car took it for navigation, a call, a layout change ...): send the whole
             // picture again, the frames sent meanwhile may not have reached it
             const o = name === 'hud' ? out.hud : name === 'guide' ? out.guide : name === targetNow ? out.widget : null;
-            targetState[name] = { state, since: Date.now() };
+            const was = targetState[name];
+            targetState[name] = { state, since: was && was.state === state ? was.since : Date.now(), holder: holder || '', reason: reason || '' };
+            if (state !== 'shown' && holder && holder !== 'qm_motorsport') log.warn('cluster: ' + name + ' held by ' + holder + (reason ? ' (' + reason + ')' : ''));
             if (o && state === 'shown') { o.first = true; o.key = ''; }
         }));
         // each layer's state (shown, waiting, suspended, stalled, hidden, error), for the watchdog in the frame tick
@@ -945,6 +949,25 @@ function start(ctx, src) {
         // the Christmas easter egg's cluster and HUD parts, from now
         xmas: () => { xmasAt = Date.now(); if (!eggTimer) { eggTimer = setInterval(safe('egg', () => eggFrame(Date.now())), 50); if (eggTimer.unref) eggTimer.unref(); } },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),
+        // for the settings page: where the widget and the HUD stand (null: both off)
+        health: () => {
+            const w = want();
+            if (!w.widget && w.hud === 'off') return null;
+            if (!ClusterRender || !cr) return { ok: false, warn: true, text: 'cluster-render is not installed (MGU Store: Cluster Render)' };
+            if (!connected) return { ok: false, warn: true, text: 'cluster-render is not running: waiting for it' };
+            const part = (label, name) => {
+                const t = targetState[name];
+                if (!t) return label + ' waiting for the cluster';
+                if (t.state === 'shown') return label + ' shown';
+                if (t.holder && t.holder !== 'qm_motorsport') return label + ' taken by ' + t.holder;
+                return label + ' ' + t.state + (t.reason ? ' (' + t.reason + ')' : '');
+            };
+            const parts = [];
+            if (w.widget) parts.push(part('Widget', targetNow));
+            if (w.hud !== 'off') parts.push(part('HUD', 'hud'));
+            const bad = parts.filter((p) => !/shown$/.test(p)).length;
+            return { ok: !bad, warn: parts.some((p) => /taken by/.test(p)), text: parts.join(' · ') };
+        },
         // for previews: draw the pictures without a renderer
         _draw: { drawWidget, drawGlow, drawFlash, drawHud, drawHudTest, drawGuide },
     };

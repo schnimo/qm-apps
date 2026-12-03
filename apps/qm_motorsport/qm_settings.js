@@ -78,6 +78,7 @@ function cards(ui, group) {
     });
     if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
     if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
+    if (group === 'Cluster & HUD' && ui.cluster) out.unshift({ kind: 'cluster' });
     if (group === 'Datalogger' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
@@ -118,7 +119,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'strip' || c.kind === 'cabin', need = c.kind === 'colour' ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'cluster' || c.kind === 'cabin', need = c.kind === 'colour' ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
@@ -154,11 +155,11 @@ function drawSettings(cv, t, G, ui, lay) {
             }
             return;
         }
-        if (c.kind === 'strip') {       // the climate bar (IterioDev Overlays): there or not, the last add's result
-            const st3 = ui.strip(), ok = /^Done|ready/.test(st3);
-            cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : /not installed|Could not/.test(st3) ? '#ff7a1a' : DIM);
-            cv.text('CLIMATE BAR (OVERLAYS)', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
-            cv.text(fit(cv, st3 || '', 16, w - 36, {}), x + 18, y + 47, 16, CREAM);
+        if (c.kind === 'cluster') {     // where the cluster widget and the HUD stand, and who has them if not QM
+            const hs = ui.cluster() || { ok: false, text: 'Cluster widget and HUD are off' };
+            cv.fillRect(x, y, 3, h, hs.ok ? '#3ddc84' : hs.warn ? '#ff7a1a' : DIM);
+            cv.text('CLUSTER & HUD', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text(fit(cv, hs.text || '', 16, w - 36, {}), x + 18, y + 47, 16, hs.warn ? '#ffb27a' : CREAM);
             return;
         }
         if (c.kind === 'kit') {
@@ -216,8 +217,8 @@ function drawSettings(cv, t, G, ui, lay) {
             }
             return;
         }
-        if (s.action) {                 // an action, not a switch (stripAdd): a button, and what came of the last press below
-            const note = (s.key === 'stripAdd' || s.key === 'stripRemove') && ui.strip ? ui.strip() : '', ok = /^Done/.test(note), bad = /not installed|Could not|did not/.test(note);
+        if (s.action) {                 // an action, not a switch : a button, and what came of the last press below
+            const note = '', ok = false, bad = false;
             cv.fillRect(x, y, 3, h, ok ? '#3ddc84' : bad ? '#ff7a1a' : GOLD);
             cv.text(fit(cv, s.label, 16, w - 190, { font: 'bold' }), x + 18, y + 26, 16, CREAM, { font: 'bold' });
             cv.text(fit(cv, note, 13, w - 190, {}), x + 18, y + 48, 13, ok ? '#3ddc84' : bad ? '#ffb27a' : DIM);
