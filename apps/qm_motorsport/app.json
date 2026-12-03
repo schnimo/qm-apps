@@ -1598,7 +1598,7 @@
     },
     {
       "key": "stripShow",
-      "label": "Climate bar live picture (waits for an Overlays update from IterioDev: until then the slot shows the QM icon)",
+      "label": "Climate bar live picture (needs a new Overlays)",
       "type": "choice",
       "default": "logo",
       "options": [
