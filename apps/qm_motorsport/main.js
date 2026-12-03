@@ -46,7 +46,8 @@ function xmasStrip(i, p) {
     return G.layer('qm.xmas.wall.' + xmasStKey + '.' + i, Math.ceil((st.d[i + 1] - st.d[i]) / p) + 1, Math.ceil(st.dh / p) + 1, (c) => QMXmas.drawWallStrip(c, st, i, p)) || null;
 }
 let tuneBusy = () => false;
-let stopAllOn = false;            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
+let stopAllOn = false;
+let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMSide = require('./qm_side');
@@ -1075,7 +1076,7 @@ mgu.run({
             log.info('exhaust: ' + flap.source + ', ' + flap.adapter.name);
         })().catch((e) => log.warn('exhaust start: ' + (e && e.stack || e)));
         ctx.signals.watch('de.bmw.infotainment.drivingexcitement.FES', '1', {
-            statusFESVehicleDynamicSwitchHMI: (s) => { const p = autoFlap.driveMode(s && s.actualValueModeDrivingExperience); if (p && p.catch) p.catch(() => {}); },
+            statusFESVehicleDynamicSwitchHMI: (s) => { driveNow = s ? s.actualValueModeDrivingExperience : null; const p = autoFlap.driveMode(s && s.actualValueModeDrivingExperience); if (p && p.catch) p.catch(() => {}); },
         }, log).catch(() => {});
         setInterval(() => { autoFlap.tick().catch((e) => log.warn('flap rpm: ' + e)); }, 250);
         settings.onChange((key) => Promise.resolve(FLAP_KEYS.indexOf(key) >= 0 && flap.refresh())
@@ -1536,7 +1537,7 @@ mgu.run({
                     // the report pops up once you're off the throttle (not mid-run when the gearbox shifts into the next gear)
                     report: pulls && pulls.report() && !pulls.active() && !(G.isNum(d.throttle) && d.throttle > 40) ? Object.assign({}, pulls.report(), { peakP: P(pulls.report().peak), pUnit: pU(), tUnit: tU(), iatDelta: G.isNum(pulls.report().iatRise) ? (tU() === '°F' ? pulls.report().iatRise * 1.8 : pulls.report().iatRise) : null }) : null, boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(), iat: d.iat, throttle: d.throttle, lambda: d.lambda, brake: !usingDemo() && Date.now() - brakeAt < 2000 ? !!live.brakeOn : false,
-                    gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(), ambient: d.ambient, torque: d.torque,
+                    gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(), ambient: d.ambient, torque: d.torque, driveName: require('./auto').modeName(driveNow),
                 };
             },
         };
