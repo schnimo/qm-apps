@@ -964,6 +964,9 @@ mgu.run({
         /* ---- Exhaust & Tune (qm_exhaust.js): the flap and the MHD tune ---- */
         const liveRpm = () => (usingDemo() || !G.isNum(live.rpm) ? null : live.rpm);
         const flap = new FlapController(ctx);
+        // (Stop all: the flap only ever goes back to the car, whoever asks - a press, the driving-mode link, the hold)
+        const setMode0 = flap.setMode.bind(flap);
+        flap.setMode = (m) => (stopAllOn && m !== 'OEM' ? Promise.resolve(flap.state) : setMode0(m));
         const tune = new TuneControl(ctx, { rpm: liveRpm });
         tuneBusy = () => tune.busy || !!(flap.state && flap.state.busy);       // (the fuel poll steps aside for a flap command too)
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
