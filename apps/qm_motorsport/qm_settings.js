@@ -61,6 +61,7 @@ const EXPERT = ['renderer', 'speedRate', 'layout', 'logoSweep', 'programSteady',
 let OFFX = 0;
 const oldGroupOf = (s) => GROUP_OF[s.key] || GROUP_OF[s.group] || s.group || 'System';
 const groupOf = (s) => (s.key === 'clusterWidget' || /^cluster|^popup|^boostFx$/.test(s.key) ? (NEW_OF_KEY[s.key] || 'Cluster') : NEW_OF_KEY[s.key] || NEW_OF[oldGroupOf(s)] || 'System');
+const STATS_ON = !!require('./qm_checkin').STATS_URL;
 const expertHidden = (ui, s) => EXPERT.indexOf(s.key) >= 0 && ui.settings.get('advanced') !== true;
 function fit(cv, s, size, w, opt) {
     if (cv.textWidth(s, size, opt) <= w) return s;
@@ -95,6 +96,7 @@ function cards(ui, groupShown) {
     const schema = quick ? QUICK.map((k) => (st.schema || []).filter((x) => x.key === k)[0]).filter(Boolean) : (st.schema || []);
     schema.forEach((s) => {
         if (s.hidden || (!quick && groupOf(s) !== groupShown)) return;
+        if (s.key === 'statsShare' && !STATS_ON) return;        // (no counter set up yet: the switch would do nothing)
         if (typeof st.shown === 'function' && !st.shown(s)) return;
         if (!quick && expertHidden(ui, s)) { hidden++; return; }
         const group = quick ? '' : oldGroupOf(s);

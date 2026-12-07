@@ -241,7 +241,7 @@ function drawLogger(cv, t, L, G, lay) {
     const auto = L.settings.get('logAuto') === true;
     cv.fillRect(lx + 24, bot - 62, lw - 48, 44, '#0f1114');
     cv.circle(lx + 46, bot - 40, 9, auto ? GOLD : '#4a4e55');
-    cv.text(auto ? 'Auto-record above ' + G.fmt(Number(L.settings.get('logAutoRpm')) || 4000, 0) + ' rpm at full throttle' : 'Auto-record off (Settings, Datalogger)', lx + 66, bot - 34, 16, '#cfcbc2');
+    cv.text(auto ? 'Auto-record above ' + G.fmt(Number(L.settings.get('logAutoRpm')) || 4000, 0) + ' rpm at full throttle' : 'Auto-record off (Settings, Recording)', lx + 66, bot - 34, 16, '#cfcbc2');
 
     /* ---- right: recording ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx, savH = 132, ry2 = bot - savH, rh = ry2 - 16 - top;

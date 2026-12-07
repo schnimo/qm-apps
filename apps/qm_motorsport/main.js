@@ -483,7 +483,8 @@ mgu.run({
         const subs = [], startT = Date.now();
         Promise.all(watches.map(([iface, h]) => ctx.signals.watch(iface, '1', h, log, POLL_MS[iface.split('.').pop()] ? { pollMs: POLL_MS[iface.split('.').pop()] } : undefined)
             .then((s) => { subs.push(s); return s; })))
-            .then((all) => log.info('signals: ' + all.map((s) => s.iface.split('.').pop() + (s.error ? '(err)' : '')).join(' ')));
+            .then((all) => log.info('signals: ' + all.map((s) => s.iface.split('.').pop() + (s.error ? '(err)' : '')).join(' ')))
+            .catch((e) => log.warn('signals: ' + (e && e.message || e)));      // (one failing must not stop the app)
 
         const demo = new Demo();
         demo.setRedline(engine.redline());
