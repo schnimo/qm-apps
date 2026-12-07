@@ -19,6 +19,9 @@ const { Lamps, FNS } = require('./lamps');
 const { F, PROBE } = require('./strobe');
 const PROBE_NAMES = PROBE.map((n) => 'fn' + ('0' + n.toString(16).toUpperCase()).slice(-2));
 const HAZARD_DEFAULT = 0x12;
+// (1.0.4: a new key, so a pick saved by a late tap in 1.0.1-1.0.3 (the next number) is dropped and 0x12 counts again)
+const HAZARD_KEY = 'hazardFnPick';
+const GRACE_MS = 1500;      // a tap this soon after the next number starts still picks the one before (reaction time)
 const hx2 = (n) => ('0' + n.toString(16).toUpperCase()).slice(-2);
 const FN_NAME = { high: 'HIGH BEAM', cornL: 'CORNER LIGHT L', cornR: 'CORNER LIGHT R', fog: 'FRONT FOG', indL: 'INDICATOR L', indR: 'INDICATOR R',
     parkL: 'PARK LIGHT L', parkR: 'PARK LIGHT R', brake: 'BRAKE LIGHTS', reverse: 'REVERSE', rearFog: 'REAR FOG' };
@@ -52,7 +55,7 @@ class Lights {
         this.probing = false; this.lastProbe = null;
         // the car's own hazard function: 0x12 (found on a G8x BDC, Dec 2026), or the one picked with FIND HAZARDS;
         // a car that refuses it falls back to both indicators (lamps.js)
-        const hz = +this.settings.get('hazardFn');
+        const hz = +this.settings.get(HAZARD_KEY);
         F.hazard = PROBE.indexOf(hz) >= 0 ? hz : HAZARD_DEFAULT;
     }
     /** The car's own hazard function number, once found (null: two indicator functions, which go left then right). */
@@ -60,28 +63,43 @@ class Lights {
     /** One step of hazards: the car's own function once found, else both indicators. */
     hazardStep() { return F.hazard ? ['hazard'] : ['indL', 'indR']; }
     /**
-     * FIND HAZARDS: the light function numbers the known table leaves out, one at a time (3 flashes each, a gap),
+     * FIND HAZARDS: the light function numbers the known table leaves out, one at a time (3 flashes each, a pause),
      * the number on screen; the ones the car refuses are skipped. The driver taps HAZARDS = <number> when both
      * indicators flash together, and the light show uses it from then on.
      */
     findHazards() {
         if (!this.lamps || this.lamps.running) return;
         const seq = [];
-        PROBE_NAMES.forEach((f) => { seq.push([f], [f], [f], []); });
+        PROBE_NAMES.forEach((f) => { seq.push([f], [f], [f], [], [], []); });      // 3 flashes, then a pause before the next number
         this.probing = true; this.lastProbe = null;
-        this.lamps.play(seq, { beatMs: 500, loops: 1, skip: true }).catch((e) => this.log.warn('lights: ' + e)).then(() => { this.probing = false; });
+        this.lamps.play(seq, { beatMs: 450, loops: 1, skip: true }).catch((e) => this.log.warn('lights: ' + e)).then(() => { this.probing = false; });
     }
-    /** The number FIND HAZARDS is on now: { n, i, refused }, or null; remembered 3 s for a late tap. */
+    /**
+     * The number FIND HAZARDS is on now: { n, i, refused, pick }, or null; remembered 3 s for a late tap. pick: the
+     * number the HAZARDS = button saves: the one before for the first GRACE_MS of a new number (a tap a moment late
+     * still saves the number that flashed), refused numbers never.
+     */
     probingNow() {
+        const now = Date.now();
         if (this.probing && this.lamps && this.lamps.running === 'sequence' && this.lamps.beat != null) {
-            const i = Math.floor(this.lamps.beat / 4), name = PROBE_NAMES[i];
-            if (name) this.lastProbe = { n: PROBE[i], i, refused: !!(this.lamps.refused && this.lamps.refused[name]), at: Date.now() };
+            const i = Math.floor(this.lamps.beat / 6), name = PROBE_NAMES[i];
+            if (name) {
+                const refused = !!(this.lamps.refused && this.lamps.refused[name]);
+                if (!this.lastProbe || this.lastProbe.i !== i) {
+                    const prev = this.lastProbe && !this.lastProbe.refused ? this.lastProbe.n : null;
+                    this.lastProbe = { n: PROBE[i], i, refused, since: now, prev };
+                }
+                this.lastProbe.refused = refused; this.lastProbe.at = now;
+            }
         }
-        return this.lastProbe && Date.now() - this.lastProbe.at < 3000 ? this.lastProbe : null;
+        const p = this.lastProbe;
+        if (!p || now - p.at >= 3000) return null;
+        p.pick = now - p.since < GRACE_MS && p.prev != null ? p.prev : p.refused ? null : p.n;
+        return p;
     }
     pickHazard(n) {
         if (PROBE.indexOf(n) < 0) return;
-        F.hazard = n; this.settings.set('hazardFn', n);
+        F.hazard = n; this.settings.set(HAZARD_KEY, n);
         this.log.info('lights: hazards are light function 0x' + hx2(n));
         this.stop();
     }
@@ -244,7 +262,7 @@ function drawLights(cv, t, G, L, lay) {
     const hw = (lw - 52 - 18 - 14) / 2 - 7;
     button(cv, lx + 26, bot - 168, hw, 54, testNow ? 'TESTING...' : 'TEST LIGHTS', canT ? '#1e2126' : '#17191c', canT || testNow ? CREAM : '#4a4e55', canT ? () => L.testLights() : null, 'lt.test', 17);
     // FIND HAZARDS: while it runs (and 3 s after a number), the button saves the number on screen as the hazards
-    const pick = probe && !probe.refused ? probe.n : null;
+    const pick = probe ? probe.pick : null;
     if (pick != null) button(cv, lx + 26 + hw + 28, bot - 168, hw, 54, 'HAZARDS = ' + hx2(pick), GOLD, '#111111', () => L.pickHazard(pick), 'lt.hz', 17);
     else button(cv, lx + 26 + hw + 28, bot - 168, hw, 54, L.probing ? 'FINDING...' : 'FIND HAZARDS', canT ? '#1e2126' : '#17191c', canT || L.probing ? CREAM : '#4a4e55', canT ? () => L.findHazards() : null, 'lt.find', 17);
     cv.text(L.probing ? 'Tap HAZARDS = when both indicators flash together' : L.hazardFn ? 'Hazards: the car\'s own (function ' + hx2(L.hazardFn) + ')' : 'Hazards: not found yet (left, right)', lx + 26, bot - 180, 13, L.probing || !L.hazardFn ? DIM : GREEN);
