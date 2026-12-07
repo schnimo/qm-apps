@@ -6,7 +6,7 @@
  * its starting sequence.
  *
  *   load(file) -> [{ name, beatMs, beats: [[fn, ...] x BEATS] } x SLOTS]    save(file, list)
- *   toggle(p, beat, fn)    lit(p, beat) -> Set of fn
+ *   toggle(p, beat, fn)    lit(p, beat) -> Set of fn    expand(beats): 'hazard' made indL + indR, for lamps.play
  *   EFFECTS    fill(p, id): the slot's 16 beats made by one of Light Show's effects (NamelsMissing's light_show,
  *              cauliflowermossgrape/idrive7-8-ssh-root, MIT) on the car's sides, front and rear
  */
@@ -15,10 +15,14 @@ const fs = require('fs');
 const BEATS = 16, SLOTS = 6;
 const LIGHTS = [
     ['high', 'High beam'], ['cornL', 'Cornering left'], ['cornR', 'Cornering right'], ['fog', 'Front fog'],
-    ['indL', 'Indicator left'], ['indR', 'Indicator right'], ['parkL', 'Parking left'], ['parkR', 'Parking right'],
+    ['indL', 'Indicator left'], ['indR', 'Indicator right'], ['hazard', 'Hazards'], ['parkL', 'Parking left'], ['parkR', 'Parking right'],
     ['brake', 'Brake'], ['reverse', 'Reverse'], ['rearFog', 'Rear fog'],
 ];
 const KNOWN = LIGHTS.map((l) => l[0]);
+// (QM: 'hazard' is not a light of its own: both indicators in the same step, played as indL + indR)
+const REAL = KNOWN.filter((f) => f !== 'hazard');
+const expand = (beats) => beats.map((b) => Array.from(new Set([].concat.apply([], (b || []).map((f) => (f === 'hazard' ? ['indL', 'indR'] : [f]))))));
+const cost = (b) => expand([b])[0].length;      // requests a step needs (hazards are two)
 const mk = (f) => Array.from({ length: BEATS }, (_, i) => f(i));
 const DEFAULTS = [
     { name: 'Welcome', beatMs: 250, beats: mk((i) => [['parkL', 'parkR'], ['cornL', 'cornR'], ['fog'], ['high'], ['brake'], ['reverse']][Math.floor(i / 3) % 6].concat(i >= 12 ? ['high', 'brake'] : [])) },
@@ -26,7 +30,7 @@ const DEFAULTS = [
     { name: 'Pulse', beatMs: 250, beats: mk((i) => (i % 4 === 0 ? ['high', 'fog', 'brake'] : i % 4 === 2 ? ['parkL', 'parkR'] : [])) },
     { name: 'Rear only', beatMs: 300, beats: mk((i) => (i % 2 ? ['reverse'] : ['brake', 'rearFog'])) },
     { name: 'Wave', beatMs: 200, beats: mk((i) => [['indL'], ['cornL'], ['high'], ['cornR'], ['indR'], ['cornR'], ['high'], ['cornL']][i % 8]) },
-    { name: 'Hazard style', beatMs: 400, beats: mk((i) => (i % 2 ? [] : ['indL', 'indR'])) },
+    { name: 'Hazard style', beatMs: 400, beats: mk((i) => (i % 2 ? [] : ['hazard'])) },
 ];
 
 const LEFT = ['indL', 'cornL', 'parkL'], RIGHT = ['indR', 'cornR', 'parkR'];
@@ -38,10 +42,10 @@ const EFFECTS = [
     ['chase', 'Chase', (i) => [ROW[i % ROW.length]]],
     ['pingpong', 'Knight Rider', (i) => { const n = ROW.length, k = i % (2 * n - 2); return [ROW[k < n ? k : 2 * n - 2 - k]]; }],
     ['wave', 'Front-Rear Wave', (i) => [FRONT, ['parkL', 'parkR', 'indL', 'indR'], REAR, []][i % 4]],
-    ['strobe', 'All Flash', (i) => (i % 2 ? [] : KNOWN)],
+    ['strobe', 'All Flash', (i) => (i % 2 ? [] : REAL)],
     ['alternate', 'Alternating', (i) => ROW.filter((_, k) => k % 2 === i % 2)],
     ['heartbeat', 'Heartbeat', (i) => ([0, 2].indexOf(i % 8) >= 0 ? FRONT.concat(REAR) : [])],
-    ['sparkle', 'Sparkle', (i) => [KNOWN[(i * 7 + 3) % KNOWN.length]]],
+    ['sparkle', 'Sparkle', (i) => [REAL[(i * 7 + 3) % REAL.length]]],
 ];
 
 function fill(p, id) {
@@ -78,4 +82,4 @@ function toggle(p, beat, fn) {
 
 const lit = (p, beat) => new Set(p && p.beats[beat] ? p.beats[beat] : []);
 
-module.exports = { BEATS, SLOTS, LIGHTS, DEFAULTS, EFFECTS, load, save, toggle, lit, clean, fill };
+module.exports = { BEATS, SLOTS, LIGHTS, DEFAULTS, EFFECTS, load, save, toggle, lit, clean, fill, expand, cost };

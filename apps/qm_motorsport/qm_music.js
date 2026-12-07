@@ -17,9 +17,9 @@ const path = require('path');
 const P = require('./presets');
 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', ORANGE = '#ff7a1a', GREEN = '#3ddc84';
-const SHORT = { high: 'HIGH BEAM', cornL: 'CORNER L', cornR: 'CORNER R', fog: 'FOG', indL: 'INDICATOR L', indR: 'INDICATOR R',
+const SHORT = { high: 'HIGH BEAM', cornL: 'CORNER L', cornR: 'CORNER R', fog: 'FOG', indL: 'INDICATOR L', indR: 'INDICATOR R', hazard: 'HAZARDS',
     parkL: 'PARK L', parkR: 'PARK R', brake: 'BRAKE', reverse: 'REVERSE', rearFog: 'REAR FOG' };
-const ROWC = { high: '#f4f0e6', cornL: '#f4f0e6', cornR: '#f4f0e6', fog: '#f4f0e6', indL: '#ff9a2e', indR: '#ff9a2e', parkL: '#f4f0e6', parkR: '#f4f0e6',
+const ROWC = { high: '#f4f0e6', cornL: '#f4f0e6', cornR: '#f4f0e6', fog: '#f4f0e6', indL: '#ff9a2e', indR: '#ff9a2e', hazard: '#ff9a2e', parkL: '#f4f0e6', parkR: '#f4f0e6',
     brake: '#ff3b3b', reverse: '#f4f0e6', rearFog: '#ff3b3b' };
 
 class Music {
@@ -67,7 +67,7 @@ class Music {
         if (!L.lamps || L.running) return;
         const ms = this.stepMs(), beatMs = Math.max(150, Math.min(1000, ms));
         const loops = Math.max(1, Math.min(10, Math.ceil(30000 / (P.BEATS * beatMs))));
-        L.lamps.play(this.slot.beats, { beatMs, loops }).catch((e) => this.log.warn('music: ' + e));
+        L.lamps.play(P.expand(this.slot.beats), { beatMs, loops }).catch((e) => this.log.warn('music: ' + e));
     }
 }
 
@@ -110,7 +110,7 @@ function drawMusic(cv, t, G, M, lay) {
     button(cv, lx + 20, fy, fw, 40, 'FILL', '#1e2126', playing ? '#4a4e55' : GOLD, playing ? null : () => M.fill(), 'mu.fill', 15);
     button(cv, lx + 20 + fw + 22, fy, fw, 40, 'CLEAR', '#1e2126', playing ? '#4a4e55' : CREAM, playing ? null : () => M.clear(), 'mu.clear', 15);
     let state, sc;
-    if (!L.enabled()) { state = 'Switch on in Settings: Exhaust & Tune'; sc = DIM; }
+    if (!L.enabled()) { state = 'Switch on in Settings: Light show'; sc = DIM; }
     else if (L.finding) { state = 'Finding the lamp control...'; sc = GOLD; }
     else if (L.lamps && L.lamps.kind && L.lamps.kind !== 'fn') { state = 'Needs the body controller\'s light functions'; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered'; sc = ORANGE; }
@@ -157,7 +157,7 @@ function drawMusic(cv, t, G, M, lay) {
             target(cv, x + 1, y + 1, cw - 2, rh - 2, playing ? null : () => M.toggle(c, r[0]), 'mu.g' + ri + '.' + c, 4);
         }
     });
-    const busyStep = lit.reduce((a, b) => Math.max(a, b.length), 0), ms = M.stepMs();
+    const busyStep = lit.reduce((a, b) => Math.max(a, P.cost(b)), 0), ms = M.stepMs();
     if (busyStep * 200 > ms) cv.text('Busy steps (' + busyStep + ' lights) play a little slow', rx + 26, bot - 8, 13, ORANGE);
 }
 

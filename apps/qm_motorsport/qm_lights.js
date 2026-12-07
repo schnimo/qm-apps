@@ -185,7 +185,7 @@ function drawLights(cv, t, G, L, lay) {
     lines.forEach((l, i) => cv.text(l, lx + 26, top + 116 + i * 24, 17, '#cfcbc2'));
     const why = L.gate(), run = L.running, rest = L.resting(), testNow = L.testingNow();
     let state, sc;
-    if (!L.enabled()) { state = 'Switch on in Settings: Exhaust & Tune, Light show'; sc = DIM; }
+    if (!L.enabled()) { state = 'Switch on in Settings: Light show'; sc = DIM; }
     else if (L.finding) { state = 'Finding the lamp control...'; sc = GOLD; }
     else if (L.err) { state = 'Lamp control not reached: ' + L.err; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered on this car'; sc = ORANGE; }
