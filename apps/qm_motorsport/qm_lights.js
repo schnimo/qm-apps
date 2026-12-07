@@ -153,10 +153,10 @@ class Lights {
         }
         this.lamps.play(seq, { beatMs: 180, loops: 5 }).catch((e) => this.log.warn('lights: ' + e));
     }
-    /** Slow hazard: both indicators together, one blink every 2 s (each blink the car's own 150 ms most, for safety). */
+    /** Slow hazard: the hazards blink once (400 ms), off 3 s, blink again, for the 30 s of a press. */
     slowHazard() {
         if (!this.lamps || this.lamps.running) return;
-        this.lamps.play([this.hazardStep(), [], this.hazardStep(), []], { beatMs: 1000, loops: 10 }).catch((e) => this.log.warn('lights: ' + e));
+        this.lamps.play([this.hazardStep(), [], [], []], { beatMs: 850, loops: 10, flashMs: 400 }).catch((e) => this.log.warn('lights: ' + e));
     }
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }

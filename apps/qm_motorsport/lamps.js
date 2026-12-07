@@ -60,7 +60,10 @@ class Lamps extends Strobe {
         if (this.running) return;
         const why = playWhy(this) || this._resting() || this.allowed('sequence');
         if (why) { this._say('Sequence not started: ' + why, 'warn'); return; }
-        const beatMs = Math.max(150, Math.min(1000, +o.beatMs || 250)), ticks1 = flashTicks(Math.min(150, beatMs));
+        const beatMs = Math.max(150, Math.min(1000, +o.beatMs || 250));
+        // (QM: o.flashMs: a longer flash for a step of one light, up to 450 ms (the slow hazard's blink); the body
+        // controller still switches it off by itself)
+        const ticks1 = o.flashMs ? Math.max(3, Math.min(45, Math.round(Math.min(+o.flashMs, beatMs - 50) / 10))) : flashTicks(Math.min(150, beatMs));
         const loops = Math.max(1, Math.min(10, +o.loops || 1));
         this.running = 'sequence'; this._stop = false; this._say('Sequence starting...');
         this.refused = {};
