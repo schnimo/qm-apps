@@ -37,7 +37,7 @@ const SWATCH = ['#ff8a1e', '#ffd21e', '#8ee03c', '#28d7a0', '#2ec9ff', '#2f6bff'
  * each group that has some hidden says how many and flips it). Each setting keeps its app.json group (oldGroupOf):
  * the special cards (colour swatches, the cabin light's zones, the logger's channels, status lines) still go by that.
  */
-const SHOWN = ['Quick settings', 'Screen & units', 'Gauges', 'Engine page tiles', 'Exhaust & tune', 'Cluster', 'HUD', 'Boost light', 'Cabin light', 'Recording', 'Fuel mix', 'Car & safety', 'System'];
+const SHOWN = ['Quick settings', 'Screen & units', 'Gauges', 'Engine page tiles', 'Exhaust & tune', 'Cluster', 'HUD', 'Boost light', 'Cabin light', 'Light show', 'Recording', 'Fuel mix', 'Car & safety', 'System'];
 const NEW_OF = {
     'Display': 'Screen & units', 'Screen': 'Screen & units', 'Units': 'Screen & units',
     'Engine & gauges': 'Gauges', 'Tiles': 'Engine page tiles',
@@ -49,7 +49,7 @@ const NEW_OF = {
 const NEW_OF_KEY = {
     hud: 'HUD', hudShift: 'HUD', hudBoost: 'HUD', hudTemps: 'HUD', hudLogo: 'HUD', hudGrow: 'HUD',
     obdShare: 'Car & safety', obdStopOthers: 'Car & safety', statsShare: 'Car & safety',
-    lightsEnable: 'Exhaust & tune', lightsRest: 'Exhaust & tune', lightsBudget: 'Exhaust & tune',
+    lightsEnable: 'Light show', lightsRest: 'Light show', lightsBudget: 'Light show',
 };
 /** the everyday switches, in this order */
 const QUICK = ['clusterWidget', 'hud', 'arm', 'tuner', 'wheelHold', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'theme', 'speedUnit', 'demo'];
