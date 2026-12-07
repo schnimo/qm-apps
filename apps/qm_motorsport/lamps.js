@@ -63,6 +63,7 @@ class Lamps extends Strobe {
         const beatMs = Math.max(150, Math.min(1000, +o.beatMs || 250)), ticks1 = flashTicks(Math.min(150, beatMs));
         const loops = Math.max(1, Math.min(10, +o.loops || 1));
         this.running = 'sequence'; this._stop = false; this._say('Sequence starting...');
+        this.refused = {};
         const t0 = this.now(), used = {};
         let end = null, beats = 0, lost = 0;
         try {
@@ -88,6 +89,7 @@ class Lamps extends Strobe {
                     used[name] = true;
                     if (res === 'no answer') { lost = (lost || 0) + 1; if (lost >= 4) { end = ['Sequence stopped: the body controller stopped answering', 'warn']; break; } continue; }
                     lost = 0;
+                    if (res !== true && o.skip) { this.refused[name] = res; continue; }      // (QM: the hazard probe)
                     if (res !== true) { end = ['Sequence stopped: refused (' + res + ')', 'warn']; break; }
                 }
                 if (end) break;

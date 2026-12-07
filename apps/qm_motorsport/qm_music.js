@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const P = require('./presets');
+const { F } = require('./strobe');
 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', ORANGE = '#ff7a1a', GREEN = '#3ddc84';
 const SHORT = { high: 'HIGH BEAM', cornL: 'CORNER L', cornR: 'CORNER R', fog: 'FOG', indL: 'INDICATOR L', indR: 'INDICATOR R', hazard: 'HAZARDS',
@@ -67,7 +68,7 @@ class Music {
         if (!L.lamps || L.running) return;
         const ms = this.stepMs(), beatMs = Math.max(150, Math.min(1000, ms));
         const loops = Math.max(1, Math.min(10, Math.ceil(30000 / (P.BEATS * beatMs))));
-        L.lamps.play(P.expand(this.slot.beats), { beatMs, loops }).catch((e) => this.log.warn('music: ' + e));
+        L.lamps.play(P.expand(this.slot.beats, !!F.hazard), { beatMs, loops }).catch((e) => this.log.warn('music: ' + e));
     }
 }
 
@@ -157,8 +158,9 @@ function drawMusic(cv, t, G, M, lay) {
             target(cv, x + 1, y + 1, cw - 2, rh - 2, playing ? null : () => M.toggle(c, r[0]), 'mu.g' + ri + '.' + c, 4);
         }
     });
-    const busyStep = lit.reduce((a, b) => Math.max(a, P.cost(b)), 0), ms = M.stepMs();
+    const busyStep = lit.reduce((a, b) => Math.max(a, P.cost(b, !!F.hazard)), 0), ms = M.stepMs();
     if (busyStep * 200 > ms) cv.text('Busy steps (' + busyStep + ' lights) play a little slow', rx + 26, bot - 8, 13, ORANGE);
+    if (!F.hazard && lit.some((b) => b.indexOf('hazard') >= 0)) cv.text('Hazards play left then right until the car\'s own is found: LIGHTS tab, FIND HAZARDS', rx + rw - 26, bot - 8, 13, ORANGE, { align: 'right' });
 }
 
 module.exports = { Music, drawMusic };

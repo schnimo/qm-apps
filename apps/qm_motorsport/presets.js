@@ -19,10 +19,12 @@ const LIGHTS = [
     ['brake', 'Brake'], ['reverse', 'Reverse'], ['rearFog', 'Rear fog'],
 ];
 const KNOWN = LIGHTS.map((l) => l[0]);
-// (QM: 'hazard' is not a light of its own: both indicators in the same step, played as indL + indR)
+// (QM: 'hazard' is the car's own hazard function once FIND HAZARDS found it, else both indicators, which the body
+// controller plays as left then right)
 const REAL = KNOWN.filter((f) => f !== 'hazard');
-const expand = (beats) => beats.map((b) => Array.from(new Set([].concat.apply([], (b || []).map((f) => (f === 'hazard' ? ['indL', 'indR'] : [f]))))));
-const cost = (b) => expand([b])[0].length;      // requests a step needs (hazards are two)
+// (hz: the car's own hazard function is known (FIND HAZARDS, qm_lights.js): 'hazard' stays one request)
+const expand = (beats, hz) => beats.map((b) => Array.from(new Set([].concat.apply([], (b || []).map((f) => (f === 'hazard' && !hz ? ['indL', 'indR'] : [f]))))));
+const cost = (b, hz) => expand([b], hz)[0].length;      // requests a step needs (hazards two until found)
 const mk = (f) => Array.from({ length: BEATS }, (_, i) => f(i));
 const DEFAULTS = [
     { name: 'Welcome', beatMs: 250, beats: mk((i) => [['parkL', 'parkR'], ['cornL', 'cornR'], ['fog'], ['high'], ['brake'], ['reverse']][Math.floor(i / 3) % 6].concat(i >= 12 ? ['high', 'brake'] : [])) },

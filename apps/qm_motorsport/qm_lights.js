@@ -16,6 +16,9 @@
  * (LIGHT_WRITES below), opened when the page is first used with the setting on.
  */
 const { Lamps, FNS } = require('./lamps');
+const { F, PROBE } = require('./strobe');
+const PROBE_NAMES = PROBE.map((n) => 'fn' + ('0' + n.toString(16).toUpperCase()).slice(-2));
+const hx2 = (n) => ('0' + n.toString(16).toUpperCase()).slice(-2);
 const FN_NAME = { high: 'HIGH BEAM', cornL: 'CORNER LIGHT L', cornR: 'CORNER LIGHT R', fog: 'FRONT FOG', indL: 'INDICATOR L', indR: 'INDICATOR R',
     parkL: 'PARK LIGHT L', parkR: 'PARK LIGHT R', brake: 'BRAKE LIGHTS', reverse: 'REVERSE', rearFog: 'REAR FOG' };
 const { Diag } = require('./kit/diag');
@@ -45,6 +48,39 @@ class Lights {
     constructor(o) {
         this.signals = o.signals; this.log = o.log; this.settings = o.settings; this.parked = o.parked; this.stopped = o.stopped || (() => false);
         this.lamps = null; this.finding = false; this.found = false; this.err = '';
+        this.probing = false; this.lastProbe = null;
+        const hz = +this.settings.get('hazardFn');
+        if (PROBE.indexOf(hz) >= 0) F.hazard = hz;           // the car's own hazard function, found with FIND HAZARDS
+    }
+    /** The car's own hazard function number, once found (null: two indicator functions, which go left then right). */
+    get hazardFn() { return F.hazard || null; }
+    /** One step of hazards: the car's own function once found, else both indicators. */
+    hazardStep() { return F.hazard ? ['hazard'] : ['indL', 'indR']; }
+    /**
+     * FIND HAZARDS: the light function numbers the known table leaves out, one at a time (3 flashes each, a gap),
+     * the number on screen; the ones the car refuses are skipped. The driver taps HAZARDS = <number> when both
+     * indicators flash together, and the light show uses it from then on.
+     */
+    findHazards() {
+        if (!this.lamps || this.lamps.running) return;
+        const seq = [];
+        PROBE_NAMES.forEach((f) => { seq.push([f], [f], [f], []); });
+        this.probing = true; this.lastProbe = null;
+        this.lamps.play(seq, { beatMs: 500, loops: 1, skip: true }).catch((e) => this.log.warn('lights: ' + e)).then(() => { this.probing = false; });
+    }
+    /** The number FIND HAZARDS is on now: { n, i, refused }, or null; remembered 3 s for a late tap. */
+    probingNow() {
+        if (this.probing && this.lamps && this.lamps.running === 'sequence' && this.lamps.beat != null) {
+            const i = Math.floor(this.lamps.beat / 4), name = PROBE_NAMES[i];
+            if (name) this.lastProbe = { n: PROBE[i], i, refused: !!(this.lamps.refused && this.lamps.refused[name]), at: Date.now() };
+        }
+        return this.lastProbe && Date.now() - this.lastProbe.at < 3000 ? this.lastProbe : null;
+    }
+    pickHazard(n) {
+        if (PROBE.indexOf(n) < 0) return;
+        F.hazard = n; this.settings.set('hazardFn', n);
+        this.log.info('lights: hazards are light function 0x' + hx2(n));
+        this.stop();
     }
     enabled() { return this.settings.get('lightsEnable') === true; }
     /** null: may run; else why not (strobe.js asks before and during each run) */
@@ -117,7 +153,7 @@ class Lights {
     /** Slow hazard: both indicators together, one blink every 2 s (each blink the car's own 150 ms most, for safety). */
     slowHazard() {
         if (!this.lamps || this.lamps.running) return;
-        this.lamps.play([['indL', 'indR'], [], ['indL', 'indR'], []], { beatMs: 1000, loops: 10 }).catch((e) => this.log.warn('lights: ' + e));
+        this.lamps.play([this.hazardStep(), [], this.hazardStep(), []], { beatMs: 1000, loops: 10 }).catch((e) => this.log.warn('lights: ' + e));
     }
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
@@ -183,13 +219,14 @@ function drawLights(cv, t, G, L, lay) {
     const lines = ['Flashing lights on a public road is illegal.', 'Parked only, someone in the car, at most', '30 s a press with a rest after.',
         'Every flash is the car\'s own light, switched', 'off by the car itself: nothing stays on.'];
     lines.forEach((l, i) => cv.text(l, lx + 26, top + 116 + i * 24, 17, '#cfcbc2'));
-    const why = L.gate(), run = L.running, rest = L.resting(), testNow = L.testingNow();
+    const why = L.gate(), run = L.running, rest = L.resting(), testNow = L.testingNow(), probe = L.probingNow();
     let state, sc;
     if (!L.enabled()) { state = 'Switch on in Settings: Light show'; sc = DIM; }
     else if (L.finding) { state = 'Finding the lamp control...'; sc = GOLD; }
     else if (L.err) { state = 'Lamp control not reached: ' + L.err; sc = ORANGE; }
     else if (L.found && !(L.lamps && L.lamps.kind)) { state = 'No lamp control answered on this car'; sc = ORANGE; }
     else if (testNow) { state = 'Testing: ' + testNow; sc = GOLD; }
+    else if (L.probing && probe) { state = 'Function ' + hx2(probe.n) + (probe.refused ? ' · not on this car' : '') + '  (' + (probe.i + 1) + ' of ' + PROBE.length + ')'; sc = GOLD; }
     else if (run) { state = (run === 'show' ? 'Light show' : run === 'stealth' ? 'Stealth' : run === 'sequence' ? 'Sequence' : 'Strobe') + ' running'; sc = GREEN; }
     else if (why) { state = 'Ready when ' + why.replace('only while parked', 'parked'); sc = ORANGE; }
     else if (rest) { state = 'Lights ' + rest; sc = ORANGE; }
@@ -201,7 +238,13 @@ function drawLights(cv, t, G, L, lay) {
     if (L.note) cv.text(String(L.note).slice(0, 60), lx + 26, bot - 24, 15, /refused|not started|stopped:/i.test(String(L.note)) ? ORANGE : DIM);
     // test each light (the body controller's light functions): which ones this car really flashes
     const fnOk1 = L.lamps && L.lamps.kind === 'fn', canT = L.enabled() && fnOk1 && !why && !rest && !run;
-    button(cv, lx + 26, bot - 168, lw - 52 - 18, 54, testNow ? 'TESTING...' : 'TEST EACH LIGHT', canT ? '#1e2126' : '#17191c', canT || testNow ? CREAM : '#4a4e55', canT ? () => L.testLights() : null, 'lt.test', 19);
+    const hw = (lw - 52 - 18 - 14) / 2 - 7;
+    button(cv, lx + 26, bot - 168, hw, 54, testNow ? 'TESTING...' : 'TEST LIGHTS', canT ? '#1e2126' : '#17191c', canT || testNow ? CREAM : '#4a4e55', canT ? () => L.testLights() : null, 'lt.test', 17);
+    // FIND HAZARDS: while it runs (and 3 s after a number), the button saves the number on screen as the hazards
+    const pick = probe && !probe.refused ? probe.n : null;
+    if (pick != null) button(cv, lx + 26 + hw + 28, bot - 168, hw, 54, 'HAZARDS = ' + hx2(pick), GOLD, '#111111', () => L.pickHazard(pick), 'lt.hz', 17);
+    else button(cv, lx + 26 + hw + 28, bot - 168, hw, 54, L.probing ? 'FINDING...' : 'FIND HAZARDS', canT ? '#1e2126' : '#17191c', canT || L.probing ? CREAM : '#4a4e55', canT ? () => L.findHazards() : null, 'lt.find', 17);
+    cv.text(L.probing ? 'Tap HAZARDS = when both indicators flash together' : L.hazardFn ? 'Hazards: the car\'s own (function ' + hx2(L.hazardFn) + ')' : 'Hazards: not found yet (left, right)', lx + 26, bot - 180, 13, L.probing || !L.hazardFn ? DIM : GREEN);
 
     panel(cv, rx, top, rw, bot - top);
     const can = L.enabled() && L.lamps && L.lamps.kind && !why && !rest;

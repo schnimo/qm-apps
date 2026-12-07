@@ -71,6 +71,10 @@ const CHANNELS = [0x30, 0x00];
 const FN = [0xD5, 0x42];
 const F = { high: 0x05, indL: 0x06, indR: 0x07, fog: 0x08, cornL: 0x09, cornR: 0x0A, brake: 0x0C, ess: 0x0D, rearFog: 0x0E,
     reverse: 0x0F, parkL: 0x10, parkR: 0x11 };
+// (QM) the numbers the table above leaves out, tried one at a time by the Lights page's FIND HAZARDS (the car's own
+// hazard function is one of them on some cars: two indicator functions cancel each other, left then right)
+const PROBE = [0x01, 0x02, 0x03, 0x04, 0x0B, 0x12, 0x13, 0x14, 0x15, 0x16];
+PROBE.forEach((n) => { F['fn' + ('0' + n.toString(16).toUpperCase()).slice(-2)] = n; });
 // a flash's length (10 ms) and the least time from one flash to the next, by rate; never more than 150 ms lit, so
 // nothing stays on if the app goes
 const FLASH = { fast: { on: 8, gap: 0 }, normal: { on: 12, gap: 120 }, slow: { on: 15, gap: 350 } };
@@ -817,4 +821,4 @@ function gateChecks(o) {
 }
 const gateWhy = (checks, what) => { const c = checks.find((x) => !x[1] && (!x[3] || x[3] === what)); return c ? c[0].toLowerCase() + ': no' : null; };
 
-module.exports = { gateChecks, gateWhy, Strobe, KINDS, HEAD, F, FN_PATTERNS, FLASH, POLICE_ORDERS, flashTicks, SIDES, FL_L, FL_R, HALF_MS, MAX_MS, SHOW_MS, statusIndex };
+module.exports = { PROBE, gateChecks, gateWhy, Strobe, KINDS, HEAD, F, FN_PATTERNS, FLASH, POLICE_ORDERS, flashTicks, SIDES, FL_L, FL_R, HALF_MS, MAX_MS, SHOW_MS, statusIndex };
