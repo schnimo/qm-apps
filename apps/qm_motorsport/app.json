@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "0.34.1",
+  "version": "0.35.0",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1090,6 +1090,123 @@
         ]
       ],
       "group": "Exhaust & Tune"
+    },
+    {
+      "key": "wheelHold",
+      "label": "Hold the cruise Cancel key to switch the exhaust or the MHD map",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "on",
+          "On"
+        ],
+        [
+          "learn",
+          "Learn the key (if On doesn't react)"
+        ]
+      ],
+      "group": "Steering wheel"
+    },
+    {
+      "key": "wheelAction",
+      "label": "What holding Cancel does",
+      "type": "choice",
+      "default": "flap",
+      "options": [
+        [
+          "flap",
+          "Exhaust open / back to the car"
+        ],
+        [
+          "flapClose",
+          "Exhaust closed / back to the car"
+        ],
+        [
+          "flapCycle",
+          "Exhaust car → open → closed"
+        ],
+        [
+          "map",
+          "MHD map A / map B"
+        ]
+      ],
+      "group": "Steering wheel"
+    },
+    {
+      "key": "wheelHoldMs",
+      "label": "How long to hold",
+      "type": "choice",
+      "default": "2000",
+      "options": [
+        [
+          "2000",
+          "2 s"
+        ],
+        [
+          "3000",
+          "3 s"
+        ],
+        [
+          "4000",
+          "4 s"
+        ]
+      ],
+      "group": "Steering wheel"
+    },
+    {
+      "key": "wheelMapA",
+      "label": "MHD map A",
+      "type": "choice",
+      "default": "1",
+      "options": [
+        [
+          "1",
+          "Map 1"
+        ],
+        [
+          "2",
+          "Map 2"
+        ],
+        [
+          "3",
+          "Map 3"
+        ],
+        [
+          "4",
+          "Map 4"
+        ]
+      ],
+      "group": "Steering wheel"
+    },
+    {
+      "key": "wheelMapB",
+      "label": "MHD map B",
+      "type": "choice",
+      "default": "2",
+      "options": [
+        [
+          "1",
+          "Map 1"
+        ],
+        [
+          "2",
+          "Map 2"
+        ],
+        [
+          "3",
+          "Map 3"
+        ],
+        [
+          "4",
+          "Map 4"
+        ]
+      ],
+      "group": "Steering wheel"
     },
     {
       "key": "lightsEnable",

@@ -15,7 +15,7 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', CARD = '#1a1d21';
 
 /** Which group each setting is in (app.json's own "group", else this), in the order shown. */
-const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Running on the car', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Cabin light', 'Tiles', 'Fuel mix', 'System'];
+const ORDER = ['Display', 'Units', 'Engine & gauges', 'Exhaust & Tune', 'Steering wheel', 'Running on the car', 'Datalogger', 'Pull Report', 'Cluster & HUD', 'Ambient light', 'Cabin light', 'Tiles', 'Fuel mix', 'System'];
 const GROUP_OF = {
     page: 'Display', theme: 'Display', Screen: 'Display',
     tempUnit: 'Units', pressUnit: 'Units', speedUnit: 'Units', powerUnit: 'Units', torqueUnit: 'Units',
@@ -79,6 +79,7 @@ function cards(ui, group) {
     if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
     if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
     if (group === 'Cluster & HUD' && ui.cluster) out.unshift({ kind: 'cluster' });
+    if (group === 'Steering wheel' && ui.wheel) out.unshift({ kind: 'wheel' });
     // Running on the car (qm_running.js): Stop all's state first, then every app and tool, running ones first
     if (group === 'Running on the car' && ui.running) {
         out.unshift({ kind: 'runhead' });
@@ -126,7 +127,7 @@ function drawSettings(cv, t, G, ui, lay) {
     const pages = [[]];
     let row = 0, col = 0;
     list.forEach((c) => {
-        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'cluster' || c.kind === 'cabin' || c.kind === 'runhead' || c.kind === 'run', need = c.kind === 'colour' ? 2 : 1;
+        const big = c.kind === 'colour' || c.kind === 'status' || c.kind === 'cluster' || c.kind === 'cabin' || c.kind === 'runhead' || c.kind === 'run' || c.kind === 'wheel', need = c.kind === 'colour' ? 2 : 1;
         if (big && col) { row++; col = 0; }
         if (row + need > rowsFit) { pages.push([]); row = 0; col = 0; }
         pages[pages.length - 1].push({ c, row, col, big });
@@ -160,6 +161,13 @@ function drawSettings(cv, t, G, ui, lay) {
                 cv.text('LOOK AGAIN', bx + bw / 2 + 4, by + 24, 14, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
                 target(cv, bx, by, bw + 9, bh, () => ui.cabin.lookAgain(), 'set.cabin.again', 6, 9);
             }
+            return;
+        }
+        if (c.kind === 'wheel') {       // the steering-wheel shortcut: what it does now
+            const v = ui.wheel() || { text: 'Starting...' };
+            cv.fillRect(x, y, 3, h, v.ok ? '#3ddc84' : v.warn ? '#ff7a1a' : DIM);
+            cv.text('STEERING-WHEEL SHORTCUT', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text(fit(cv, v.text || '', 16, w - 36, {}), x + 18, y + 47, 16, v.warn ? '#ffb27a' : CREAM);
             return;
         }
         if (c.kind === 'runhead') {     // Stop all, the OBD tool, the cluster: one line each side

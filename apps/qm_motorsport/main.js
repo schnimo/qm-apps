@@ -47,6 +47,7 @@ function xmasStrip(i, p) {
 }
 let tuneBusy = () => false;
 let stopAllOn = false;
+let wheelView = null;             // (the steering-wheel shortcut's state for Settings: qm_wheel.js)
 let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
@@ -978,6 +979,32 @@ mgu.run({
             oem: flapPress('OEM'), open: flapPress('OPEN'), close: flapPress('CLOSED'), drive: flapPress('DRIVE'),
             map: (n) => tuneAct(() => tune.setMap(n)), cooling: (on) => tuneAct(() => tune.setCooling(on)),
         };
+        /*
+         * Steering-wheel shortcut (qm_wheel.js, Off unless turned on in Settings): hold the cruise Cancel key and QM
+         * switches the exhaust flap or the MHD map. Only while the car's live data is there (ignition on), never
+         * while Stop all is on; the flap and the map go through the same presses as the screen's buttons.
+         */
+        const FLAP_NEXT = { flap: { OPEN: 'OEM' }, flapClose: { CLOSED: 'OEM' }, flapCycle: { OEM: 'OPEN', OPEN: 'CLOSED', CLOSED: 'OEM' } };
+        const wheel = new (require('./qm_wheel').Wheel)(ctx, {
+            stopped: () => stopAllOn,
+            window: () => { if (usingDemo()) return false; const d = data(); return typeof d.speed === 'number' || typeof d.rpm === 'number'; },
+            fire: async (action) => {
+                if (stopAllOn) return null;
+                if (action === 'map') {
+                    if (!tune.armed) return 'MHD is off in Settings';
+                    const a = +settings.get('wheelMapA') || 1, b = +settings.get('wheelMapB') || 2, n = tune.map === a ? b : a;
+                    await tune.setMap(n);
+                    return 'map ' + n;
+                }
+                const T = FLAP_NEXT[action] || FLAP_NEXT.flap, cur = autoFlap.desired || 'OEM';
+                const next = T[cur] || (action === 'flapCycle' ? 'OPEN' : action === 'flapClose' ? 'CLOSED' : 'OPEN');
+                await autoFlap.press(next);
+                return 'exhaust ' + (next === 'OEM' ? 'to the car' : next.toLowerCase());
+            },
+        });
+        wheel.start();
+        wheelView = () => wheel.view();
+
         /* ---- Datalogger (qm_logger.js): records in the background, the screen open or not ---- */
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
         // Pull Report + Ghost (qm_pull.js): full-throttle pulls graded, the best per gear run as a ghost
@@ -992,7 +1019,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: QM reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: QM reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             cv.xf(side.s, side.w * side.s, side.oy);
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
