@@ -31,8 +31,37 @@ const GROUP_OF = {
  */
 const SWATCH = ['#ff8a1e', '#ffd21e', '#8ee03c', '#28d7a0', '#2ec9ff', '#2f6bff', '#8a52ff', '#d24bff', '#ff4fa3', '#ff2a2a', '#c8874a', '#f4f4f4'];
 
+/*
+ * What the owner sees (0.37): fewer groups with plain names, the everyday switches together in "Quick settings",
+ * and the rarely touched ones (EXPERT) only after "Show all settings" (the setting "advanced"; a card at the end of
+ * each group that has some hidden says how many and flips it). Each setting keeps its app.json group (oldGroupOf):
+ * the special cards (colour swatches, the cabin light's zones, the logger's channels, status lines) still go by that.
+ */
+const SHOWN = ['Quick settings', 'Screen & units', 'Gauges', 'Engine page tiles', 'Exhaust & tune', 'Cluster', 'HUD', 'Boost light', 'Cabin light', 'Recording', 'Fuel mix', 'Car & safety', 'System'];
+const NEW_OF = {
+    'Display': 'Screen & units', 'Screen': 'Screen & units', 'Units': 'Screen & units',
+    'Engine & gauges': 'Gauges', 'Tiles': 'Engine page tiles',
+    'Exhaust & Tune': 'Exhaust & tune', 'Steering wheel': 'Exhaust & tune',
+    'Datalogger': 'Recording', 'Pull Report': 'Recording',
+    'Ambient light': 'Boost light', 'Cabin light': 'Cabin light', 'Fuel mix': 'Fuel mix',
+    'Running on the car': 'Car & safety', 'System': 'System',
+};
+const NEW_OF_KEY = {
+    hud: 'HUD', hudShift: 'HUD', hudBoost: 'HUD', hudTemps: 'HUD', hudLogo: 'HUD', hudGrow: 'HUD',
+    obdShare: 'Car & safety', obdStopOthers: 'Car & safety', statsShare: 'Car & safety',
+    lightsEnable: 'Exhaust & tune', lightsRest: 'Exhaust & tune', lightsBudget: 'Exhaust & tune',
+};
+/** the everyday switches, in this order */
+const QUICK = ['clusterWidget', 'hud', 'arm', 'tuner', 'wheelHold', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'theme', 'speedUnit', 'demo'];
+/** shown only with "Show all settings" on */
+const EXPERT = ['renderer', 'speedRate', 'layout', 'logoSweep', 'programSteady', 'flipLong', 'peakHold', 'boostSource', 'powerSource', 'maxTorqueKgm', 'rpmScale',
+    'platform', 'closeLimit', 'flapHandback', 'lightsRest', 'lightsBudget', 'wheelHoldMs', 'clusterMode', 'clusterLayout', 'clusterBg', 'hudGrow', 'cabinOrder', 'cabinSpeed',
+    'logAutoRpm', 'obdStopOthers', 'ambientFrom'];
+
 let OFFX = 0;
-const groupOf = (s) => GROUP_OF[s.key] || GROUP_OF[s.group] || s.group || 'System';
+const oldGroupOf = (s) => GROUP_OF[s.key] || GROUP_OF[s.group] || s.group || 'System';
+const groupOf = (s) => (s.key === 'clusterWidget' || /^cluster|^popup|^boostFx$/.test(s.key) ? (NEW_OF_KEY[s.key] || 'Cluster') : NEW_OF_KEY[s.key] || NEW_OF[oldGroupOf(s)] || 'System');
+const expertHidden = (ui, s) => EXPERT.indexOf(s.key) >= 0 && ui.settings.get('advanced') !== true;
 function fit(cv, s, size, w, opt) {
     if (cv.textWidth(s, size, opt) <= w) return s;
     while (s.length > 3 && cv.textWidth(s + '...', size, opt) > w) s = s.slice(0, -1);
@@ -60,11 +89,15 @@ function prev(settings, s) {
 }
 
 /** The cards of a group: settings, plus the logger's channels (Datalogger) and the kit's own list (System). */
-function cards(ui, group) {
-    const st = ui.settings, out = [];
-    (st.schema || []).forEach((s) => {
-        if (s.hidden || groupOf(s) !== group) return;
+function cards(ui, groupShown) {
+    const st = ui.settings, out = [], quick = groupShown === 'Quick settings';
+    let hidden = 0;
+    const schema = quick ? QUICK.map((k) => (st.schema || []).filter((x) => x.key === k)[0]).filter(Boolean) : (st.schema || []);
+    schema.forEach((s) => {
+        if (s.hidden || (!quick && groupOf(s) !== groupShown)) return;
         if (typeof st.shown === 'function' && !st.shown(s)) return;
+        if (!quick && expertHidden(ui, s)) { hidden++; return; }
+        const group = quick ? '' : oldGroupOf(s);
         if (/Colour$/.test(s.key) && group === 'Ambient light') out.push({ kind: 'colour', s });
         else if (group === 'Cabin light' && /^cabin(Colour|Colour2|Dash|Doors|Floor|Console)$/.test(s.key)) {
             // only the colours the mode uses (colour 1, colour 2 for the fade, the four zones for zones)
@@ -76,21 +109,29 @@ function cards(ui, group) {
         else if (group === 'Cabin light' && s.key === 'cabinSpeed' && /^(off|solid|zones|boost)$/.test(ui.settings.get('cabinMode') || 'off')) { /* moving modes only */ }
         else out.push({ kind: 'set', s });
     });
-    if (group === 'Ambient light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
+    const group = groupShown;
+    if (group === 'Boost light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
     if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
-    if (group === 'Cluster & HUD' && ui.cluster) out.unshift({ kind: 'cluster' });
-    if (group === 'Steering wheel' && ui.wheel) out.unshift({ kind: 'wheel' });
+    if ((group === 'Cluster' || group === 'HUD') && ui.cluster) out.unshift({ kind: 'cluster' });
+    // the steering-wheel shortcut's line just before its settings, once it is on
+    if (group === 'Exhaust & tune' && ui.wheel && ui.settings.get('wheelHold') && ui.settings.get('wheelHold') !== 'off') {
+        const i = out.findIndex((c) => c.s && c.s.key === 'wheelHold');
+        out.splice(i < 0 ? out.length : i + 1, 0, { kind: 'wheel' });
+    }
     // Running on the car (qm_running.js): Stop all's state first, then every app and tool, running ones first
-    if (group === 'Running on the car' && ui.running) {
+    if (group === 'Car & safety' && ui.running) {
         out.unshift({ kind: 'runhead' });
         const r = ui.running();
         r.apps.forEach((it) => out.push({ kind: 'run', it, tool: false }));
         r.tools.forEach((it) => out.push({ kind: 'run', it, tool: true }));
     }
-    if (group === 'Datalogger' && ui.logger) {
+    if (group === 'Recording' && ui.logger) {
         ui.logger.allChannels().forEach((c) => out.push({ kind: 'chan', key: c[0], label: 'Record ' + c[1] }));
     }
     if (group === 'System' && ui.openKit) out.push({ kind: 'kit' });
+    // the rarely touched ones: how many are hidden here, and the switch to show them
+    if (hidden) out.push({ kind: 'more', n: hidden });
+    else if (!quick && ui.settings.get('advanced') === true && schema.some((x) => groupOf(x) === group && EXPERT.indexOf(x.key) >= 0)) out.push({ kind: 'more', n: 0 });
     return out;
 }
 
@@ -103,8 +144,8 @@ function drawSettings(cv, t, G, ui, lay) {
     lay = lay || {};
     OFFX = lay.offX || 0;
     const st = ui.settings, S = ui.state, W = lay.W || 1600, top = G.TOP + 18, bot = (lay.bottom || G.BOTTOM) - 8;
-    if (ORDER.indexOf(S.group) < 0) S.group = ORDER[0];
-    const groups = ORDER.filter((g) => cards(ui, g).length > 0);
+    if (SHOWN.indexOf(S.group) < 0) S.group = SHOWN[0];
+    const groups = SHOWN.filter((g) => cards(ui, g).length > 0);
 
     /* ---- groups ---- */
     const gx = 24, gw = 250, gh = Math.min(50, (bot - top - 16) / groups.length);
@@ -195,8 +236,17 @@ function drawSettings(cv, t, G, ui, lay) {
         if (c.kind === 'cluster') {     // where the cluster widget and the HUD stand, and who has them if not QM
             const hs = ui.cluster() || { ok: false, text: 'Cluster widget and HUD are off' };
             cv.fillRect(x, y, 3, h, hs.ok ? '#3ddc84' : hs.warn ? '#ff7a1a' : DIM);
-            cv.text('CLUSTER & HUD', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
+            cv.text('CLUSTER & HUD NOW', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
             cv.text(fit(cv, hs.text || '', 16, w - 36, {}), x + 18, y + 47, 16, hs.warn ? '#ffb27a' : CREAM);
+            return;
+        }
+        if (c.kind === 'more') {        // the rarely touched settings of this group: shown or not
+            const on = st.get('advanced') === true;
+            cv.fillRect(x, y, 3, h, '#4a4e55');
+            cv.text(on ? 'Fewer settings' : 'Show ' + c.n + ' more setting' + (c.n === 1 ? '' : 's'), x + 18, y + 27, 17, GOLD, { font: 'bold' });
+            cv.text(on ? 'Hide the rarely used ones again' : 'Rarely needed: fine-tuning and tests', x + 18, y + 49, 14, DIM);
+            cv.polyline([[x + w - 30, y + h / 2 - 9], [x + w - 20, y + h / 2], [x + w - 30, y + h / 2 + 9]], 3, GOLD);
+            target(cv, x, y, w, h, () => st.set('advanced', !on, 'user'), 'set.more');
             return;
         }
         if (c.kind === 'kit') {

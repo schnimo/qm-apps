@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -898,7 +898,7 @@
     },
     {
       "key": "advanced",
-      "label": "Advanced settings",
+      "label": "Show all settings (also the rarely used ones)",
       "type": "bool",
       "default": false
     },
@@ -993,7 +993,13 @@
           "Off"
         ]
       ],
-      "group": "Exhaust & Tune"
+      "group": "Exhaust & Tune",
+      "when": {
+        "obdShare": [
+          "auto",
+          "on"
+        ]
+      }
     },
     {
       "key": "stopAll",
@@ -1019,7 +1025,12 @@
           "Off · the car takes over after ~20 s"
         ]
       ],
-      "group": "Exhaust & Tune"
+      "group": "Exhaust & Tune",
+      "when": {
+        "arm": [
+          "on"
+        ]
+      }
     },
     {
       "key": "flapHandback",
@@ -1036,7 +1047,12 @@
           "Off · OPEN / CLOSE stay until OEM"
         ]
       ],
-      "group": "Exhaust & Tune"
+      "group": "Exhaust & Tune",
+      "when": {
+        "arm": [
+          "on"
+        ]
+      }
     },
     {
       "key": "closeLimit",
@@ -1077,7 +1093,12 @@
           "Never (not recommended)"
         ]
       ],
-      "group": "Exhaust & Tune"
+      "group": "Exhaust & Tune",
+      "when": {
+        "arm": [
+          "on"
+        ]
+      }
     },
     {
       "key": "tuner",
@@ -1140,7 +1161,13 @@
           "MHD map A / map B"
         ]
       ],
-      "group": "Steering wheel"
+      "group": "Steering wheel",
+      "when": {
+        "wheelHold": [
+          "on",
+          "learn"
+        ]
+      }
     },
     {
       "key": "wheelHoldMs",
@@ -1161,7 +1188,13 @@
           "4 s"
         ]
       ],
-      "group": "Steering wheel"
+      "group": "Steering wheel",
+      "when": {
+        "wheelHold": [
+          "on",
+          "learn"
+        ]
+      }
     },
     {
       "key": "wheelMapA",
@@ -1186,7 +1219,12 @@
           "Map 4"
         ]
       ],
-      "group": "Steering wheel"
+      "group": "Steering wheel",
+      "when": {
+        "wheelAction": [
+          "map"
+        ]
+      }
     },
     {
       "key": "wheelMapB",
@@ -1211,7 +1249,12 @@
           "Map 4"
         ]
       ],
-      "group": "Steering wheel"
+      "group": "Steering wheel",
+      "when": {
+        "wheelAction": [
+          "map"
+        ]
+      }
     },
     {
       "key": "lightsEnable",
@@ -1239,7 +1282,12 @@
           "10 s"
         ]
       ],
-      "group": "Exhaust & Tune"
+      "group": "Exhaust & Tune",
+      "when": {
+        "lightsEnable": [
+          true
+        ]
+      }
     },
     {
       "key": "lightsBudget",
@@ -1264,7 +1312,12 @@
           "5 min"
         ]
       ],
-      "group": "Exhaust & Tune"
+      "group": "Exhaust & Tune",
+      "when": {
+        "lightsEnable": [
+          true
+        ]
+      }
     },
     {
       "key": "logAuto",
@@ -1300,7 +1353,12 @@
           "5,000 rpm"
         ]
       ],
-      "group": "Datalogger"
+      "group": "Datalogger",
+      "when": {
+        "logAuto": [
+          true
+        ]
+      }
     },
     {
       "key": "pullCoach",
@@ -1314,14 +1372,24 @@
       "label": "Show the report on the cluster after a pull",
       "type": "bool",
       "default": true,
-      "group": "Pull Report"
+      "group": "Pull Report",
+      "when": {
+        "pullCoach": [
+          true
+        ]
+      }
     },
     {
       "key": "pullGhost",
       "label": "Ghost: race your best pull in each gear",
       "type": "bool",
       "default": true,
-      "group": "Pull Report"
+      "group": "Pull Report",
+      "when": {
+        "pullCoach": [
+          true
+        ]
+      }
     },
     {
       "key": "pullReset",
@@ -1362,7 +1430,12 @@
           "When picked in the cluster's widget menu"
         ]
       ],
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "clusterWidget": [
+          "on"
+        ]
+      }
     },
     {
       "key": "clusterSize",
@@ -1383,7 +1456,12 @@
           "Big · all the space between the gauges"
         ]
       ],
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "clusterWidget": [
+          "on"
+        ]
+      }
     },
     {
       "key": "clusterLayout",
@@ -1404,7 +1482,12 @@
           "Always the sport / M layout"
         ]
       ],
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "clusterSize": [
+          "big"
+        ]
+      }
     },
     {
       "key": "clusterBg",
@@ -1437,7 +1520,12 @@
           "Black 6"
         ]
       ],
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "clusterWidget": [
+          "on"
+        ]
+      }
     },
     {
       "key": "clusterTheme7",
@@ -1487,7 +1575,12 @@
           "Race · big gear, shift lights"
         ]
       ],
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "clusterWidget": [
+          "on"
+        ]
+      }
     },
     {
       "key": "clusterGuide",
@@ -1536,42 +1629,72 @@
       "label": "HUD: RPM bar (shift light)",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "hud": [
+          "on"
+        ]
+      }
     },
     {
       "key": "hudBoost",
       "label": "HUD: boost (bar and number)",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "hud": [
+          "on"
+        ]
+      }
     },
     {
       "key": "hudTemps",
       "label": "HUD: oil / coolant / gearbox",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "hud": [
+          "on"
+        ]
+      }
     },
     {
       "key": "hudLogo",
       "label": "HUD: Queensland Motorsport logo",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "hud": [
+          "on"
+        ]
+      }
     },
     {
       "key": "hudGrow",
       "label": "HUD: logo text grows with boost",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "hud": [
+          "on"
+        ]
+      }
     },
     {
       "key": "boostFx",
       "label": "Boost effects (glow, shake, blow-off)",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "clusterWidget": [
+          "on"
+        ]
+      }
     },
     {
       "key": "popupStart",
@@ -1592,21 +1715,36 @@
       "label": "Warning: overboost",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "popups": [
+          true
+        ]
+      }
     },
     {
       "key": "popupHot",
       "label": "Warning: oil / coolant hot",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "popups": [
+          true
+        ]
+      }
     },
     {
       "key": "popupWarmup",
       "label": "Warning: revving with cold oil",
       "type": "bool",
       "default": true,
-      "group": "Cluster & HUD"
+      "group": "Cluster & HUD",
+      "when": {
+        "popups": [
+          true
+        ]
+      }
     },
     {
       "key": "ambientBoost",
@@ -1620,7 +1758,12 @@
       "label": "Boost light: peak colour at the shift point",
       "type": "bool",
       "default": true,
-      "group": "Ambient light"
+      "group": "Ambient light",
+      "when": {
+        "ambientBoost": [
+          true
+        ]
+      }
     },
     {
       "key": "ambientFrom",
@@ -1649,7 +1792,12 @@
           "65 % (about 24 psi)"
         ]
       ],
-      "group": "Ambient light"
+      "group": "Ambient light",
+      "when": {
+        "ambientBoost": [
+          true
+        ]
+      }
     },
     {
       "key": "ambientBoostColour",
@@ -1706,7 +1854,12 @@
           "Colour 12"
         ]
       ],
-      "group": "Ambient light"
+      "group": "Ambient light",
+      "when": {
+        "ambientBoost": [
+          true
+        ]
+      }
     },
     {
       "key": "ambientPeakColour",
@@ -1763,7 +1916,12 @@
           "Colour 12"
         ]
       ],
-      "group": "Ambient light"
+      "group": "Ambient light",
+      "when": {
+        "ambientBoost": [
+          true
+        ]
+      }
     },
     {
       "key": "theme",
@@ -2337,6 +2495,23 @@
         ]
       ],
       "group": "Cabin light"
+    },
+    {
+      "key": "statsShare",
+      "label": "Share an anonymous install count with QM (only the version and iDrive 7 / 8, once a day)",
+      "type": "choice",
+      "default": "on",
+      "options": [
+        [
+          "on",
+          "On"
+        ],
+        [
+          "off",
+          "Off · nothing is sent"
+        ]
+      ],
+      "group": "Running on the car"
     }
   ],
   "config": {
@@ -2854,5 +3029,6 @@
       ]
     }
   },
-  "author": "Queensland Motorsport"
+  "author": "Queensland Motorsport",
+  "internet": true
 }

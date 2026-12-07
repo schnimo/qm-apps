@@ -544,7 +544,7 @@ mgu.run({
         let chassisSeen = 0, lmvAt = 0;
         let logger = null, loggerSeen = 0, ambient = null, pulls = null, faults = null, lights = null;
         let showSet = false;     // the QM settings page open (page menu: SETTINGS)
-        const setState = { group: 'Display', page: 0 };     // the Datalogger (set up with the pages below)
+        const setState = { group: 'Quick settings', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
         let fuelSeen = 0, qmSeen = 0, engineSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
         let baro = 101.3, baroT = 0;                                       // outside air pressure, kPa
@@ -1004,6 +1004,8 @@ mgu.run({
         });
         wheel.start();
         wheelView = () => wheel.view();
+        // the anonymous install count (qm_checkin.js; Settings, System; nothing is sent until the counter is set up)
+        require('./qm_checkin').start({ dataDir: ctx.dataDir, settings, log, version: ctx.spec.version, hmi: () => (ctx.ui && ctx.ui.id8 ? 'ID8' : 'ID7') });
 
         /* ---- Datalogger (qm_logger.js): records in the background, the screen open or not ---- */
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
