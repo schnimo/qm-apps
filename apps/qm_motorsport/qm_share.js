@@ -76,8 +76,9 @@ function install(Diag, settings, log) {
     P.physical = async function (target, sid, data, timeoutMs, accept, opts) {
         const read = READS.has(sid & 0xFF), t0 = Date.now();
         if (read && shared()) timeoutMs = Math.min(timeoutMs || 4000, 1000);
+        const held = typeof this.parked === 'function' && this.parked();       // (the kit's sleep guard holds it: not another tool)
         const r = await physical.call(this, target, sid, data, timeoutMs, accept, opts);
-        if (ENGINE.has(target & 0xFF)) {
+        if (ENGINE.has(target & 0xFF) && !held) {
             if (!r || !r.length) event('no answer');
             else if (r[0] === 0x7F && r[2] === 0x21) event('busy');
             else if (Date.now() - t0 > SLOW) event('slow answer');
