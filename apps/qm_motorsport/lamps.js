@@ -75,7 +75,8 @@ class Lamps extends Strobe {
                 if (stopWhy) { end = ['Sequence stopped: ' + stopWhy, 'warn']; break; }
                 if (this.now() - t0 > PLAY_MS) { end = ['Sequence done (' + PLAY_MS / 1000 + ' s at most)', 'dim']; break; }
                 const at = this.now();
-                const step = (seq[k % seq.length] || []).filter((nm) => F[nm] !== undefined);
+                const step = [].concat.apply([], (seq[k % seq.length] || []).map((nm) => (nm === 'hazard' && F.hazard === undefined ? ['indL', 'indR'] : [nm])))
+                    .filter((nm, i, a) => F[nm] !== undefined && a.indexOf(nm) === i);
                 for (let si = 0; si < step.length; si++) {
                     const name = step[si];
                     // (QM: lights in one step come on one request after another (~200 ms each): the earlier ones are lit
@@ -85,6 +86,12 @@ class Lamps extends Strobe {
                     // (QM: a request lost on a busy link is asked once more, and a step with no answer is skipped;
                     // only a real refusal, or no answer 4 steps running, ends the sequence)
                     let res = await this._fn(name, ticks);
+                    // (QM: the car's own hazard function refused: this car doesn't have it there; both indicators from
+                    // now on, as two steps' worth (left then right on most cars))
+                    if (name === 'hazard' && res !== true && res !== 'no answer') {
+                        this.log.warn('lamps: hazard function refused (' + res + '), using the indicators');
+                        delete F.hazard; step.splice(si + 1, 0, 'indL', 'indR'); continue;
+                    }
                     if (res === 'no answer') res = await this._fn(name, ticks);
                     used[name] = true;
                     if (res === 'no answer') { lost = (lost || 0) + 1; if (lost >= 4) { end = ['Sequence stopped: the body controller stopped answering', 'warn']; break; } continue; }

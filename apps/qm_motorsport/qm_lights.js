@@ -18,6 +18,7 @@
 const { Lamps, FNS } = require('./lamps');
 const { F, PROBE } = require('./strobe');
 const PROBE_NAMES = PROBE.map((n) => 'fn' + ('0' + n.toString(16).toUpperCase()).slice(-2));
+const HAZARD_DEFAULT = 0x12;
 const hx2 = (n) => ('0' + n.toString(16).toUpperCase()).slice(-2);
 const FN_NAME = { high: 'HIGH BEAM', cornL: 'CORNER LIGHT L', cornR: 'CORNER LIGHT R', fog: 'FRONT FOG', indL: 'INDICATOR L', indR: 'INDICATOR R',
     parkL: 'PARK LIGHT L', parkR: 'PARK LIGHT R', brake: 'BRAKE LIGHTS', reverse: 'REVERSE', rearFog: 'REAR FOG' };
@@ -49,8 +50,10 @@ class Lights {
         this.signals = o.signals; this.log = o.log; this.settings = o.settings; this.parked = o.parked; this.stopped = o.stopped || (() => false);
         this.lamps = null; this.finding = false; this.found = false; this.err = '';
         this.probing = false; this.lastProbe = null;
+        // the car's own hazard function: 0x12 (found on a G8x BDC, Dec 2026), or the one picked with FIND HAZARDS;
+        // a car that refuses it falls back to both indicators (lamps.js)
         const hz = +this.settings.get('hazardFn');
-        if (PROBE.indexOf(hz) >= 0) F.hazard = hz;           // the car's own hazard function, found with FIND HAZARDS
+        F.hazard = PROBE.indexOf(hz) >= 0 ? hz : HAZARD_DEFAULT;
     }
     /** The car's own hazard function number, once found (null: two indicator functions, which go left then right). */
     get hazardFn() { return F.hazard || null; }
