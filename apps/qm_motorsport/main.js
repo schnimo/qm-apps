@@ -1078,7 +1078,7 @@ mgu.run({
         }
         function drawExhaustPage(cv, t) {
             if (exTab.tab !== 'exhaust') {
-                if (lights.enabled() && !lights.lamps && !lights.finding) lights.ensure();
+                if (lights.enabled() && !(lights.lamps && lights.lamps.kind) && !lights.finding) lights.ensure();
                 const W = side ? Math.max(1600, side.W - side.w) : 1600, lay = side ? { W, bottom: side.bottom, offX: side.w - side.mL } : null;
                 if (side) cv.xf(side.s, side.w * side.s, side.oy);
                 if (exTab.tab === 'music') QMMusic.drawMusic(cv, t, G, music, lay); else QMLights.drawLights(cv, t, G, lights, lay);

@@ -114,12 +114,23 @@ class Lights {
     get running() { return this.lamps ? this.lamps.running : null; }
     get note() { return this.lamps ? this.lamps.note : null; }
     async ensure() {
-        if (this.lamps || this.finding || !this.enabled()) return;
+        if (this.finding || !this.enabled()) return;
+        // (1.0.5) found nothing (or the link failed): asked again on the next visit after 15 s, not never; a car
+        // asked while the transport was busy at the head unit's start, or held by the sleep guard, stayed on
+        // "No lamp control answered" until the app restarted
+        if (this.lamps && this.lamps.kind) return;
+        if ((this.lamps || this.err) && Date.now() - (this.lastFind || 0) < 15000) return;
+        this.lamps = null; this.err = ''; this.found = false; this.lastFind = Date.now();
         this.finding = true;
         try {
-            const d = new Diag(this.signals, this.log);
-            QMGuard.guard(d, this.log, LIGHT_WRITES);
-            await d.init();
+            // one link for every attempt (a retry asks again over it, no second subscription)
+            if (!this.diag) {
+                const nd = new Diag(this.signals, this.log);
+                QMGuard.guard(nd, this.log, LIGHT_WRITES);
+                await nd.init();
+                this.diag = nd;
+            }
+            const d = this.diag;
             this.lamps = new Lamps({ diag: d, log: this.log, allowed: () => this.gate() });
             await this.lamps.find();
             try { await this.lamps.findHeads(); } catch (e) { this.log.warn('lights: heads: ' + e); }
