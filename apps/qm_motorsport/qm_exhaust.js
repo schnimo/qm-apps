@@ -49,7 +49,9 @@ function drawExhaust(cv, t, v, acts, G, L) {
     // the exhaust tips: two chrome tips in the bumper, the butterfly in each turning (0 = shut, 1 = open)
     const a = Math.max(0, Math.min(1, f.angle == null ? 0.18 : f.angle));
     // the drawing of the tips (qm_flap_art.js) where this canvas draws pictures, else the tips drawn in shapes
-    const artR = drawTipsArt(cv, lx + 24, top + 50, 400, 212, a);
+    // the mode buttons low in the panel, above the note; the picture fills the room above them
+    const by = Math.max(top + 282, bot - 128);
+    const artR = drawTipsArt(cv, lx + 20, top + 44, 400, Math.min(293, by - 10 - (top + 44)), a);
     if (!artR) drawTips(cv, lx + 24, top + 54, 392, 204, a, t);
     const wx = artR ? artR + 22 : lx + 434;
     WX = wx;
@@ -60,7 +62,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const sub = f.busy ? 'Sending...' : f.error ? String(f.error).slice(0, 48) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
     cv.text(sub, WX + 4, top + 214, 20, f.error ? ORANGE : '#cfcbc2');
     // modes: AUTO (hand back to the car), OPEN, CLOSED, DRIVE MODE (follows the driving mode)
-    const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4, by = top + 270;
+    const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4;
     [['AUTO', 'OEM', acts.oem], ['OPEN', 'OPEN', acts.open], ['CLOSED', 'CLOSED', acts.close], ['DRIVE MODE', 'DRIVE', acts.drive]].forEach(([txt, m, run], i) => {
         button(cv, lx + 24 + i * (bw + 14), by, bw, 60, txt, sel === m, run, 'flap.' + m);
     });
