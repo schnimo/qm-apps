@@ -119,17 +119,21 @@ function tabs(cv, st, x, y) {
         if (typeof cv.target === 'function') cv.target(xx + OFFX, y, bw + 8, h, () => { st.tab = it[1]; }, 'live.tab.' + it[1], 6, 8);
     });
 }
-/** A leader: a small tag at (tx, ty) with a line to the point (ax, ay) on the picture. */
-function leader(cv, tx, ty, ax, ay, lab, val, c, right) {
-    const w = Math.max(cv.textWidth(lab, 13, { font: 'bold', spacing: 0.2 }), cv.textWidth(val, 24, { font: 'num' })) + 22, h = 54;
-    const x = right ? tx - w : tx;
-    const ex = right ? x : x + w, ey = ty + h / 2;
-    cv.line(ex, ey, ax, ay, 1.6, [c[0], c[1], c[2], 170]);
-    cv.circle(ax, ay, 4, c);
-    cv.fillRect(x, ty, w, h, [10, 11, 13, 230]);
-    cv.fillRect(x, ty, w, 2, c);
-    cv.text(lab, x + 11, ty + 20, 13, DIM, { font: 'bold', spacing: 0.2 });
-    cv.text(val, x + 11, ty + 46, 24, CREAM, { font: 'num' });
+/** A leader: a small QM tag (the cards' cut corner and coloured strip) placed near its point on the picture,
+ * (dx, dy) from it, kept inside the box, with a line from the tag's nearest side to the point. */
+function leader(cv, ax, ay, dx, dy, lab, val, c, box) {
+    const w = Math.max(cv.textWidth(lab, 12, { font: 'bold', spacing: 0.2 }), cv.textWidth(val, 22, { font: 'num' })) + 26, h = 50, k = 10;
+    const x = clamp(ax + dx, box.x + 2, box.x + box.w - w - 2), y = clamp(ay + dy, box.y + 2, box.y + box.h - h - 2);
+    // the line leaves from the side facing the point
+    const ex = ax < x ? x : ax > x + w ? x + w : clamp(ax, x + 12, x + w - 12);
+    const ey = ay < y ? y : ay > y + h ? y + h : clamp(ay, y + 10, y + h - 10);
+    cv.line(ex, ey, ax, ay, 1.6, [c[0], c[1], c[2], 190]);
+    cv.circle(ax, ay, 5.5, [10, 11, 13, 220]);
+    cv.circle(ax, ay, 3.6, c);
+    cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], [27, 30, 35, 235]);
+    cv.fillRect(x, y, Math.min(44, w - k), 3, c);
+    cv.text(lab, x + 12, y + 20, 12, DIM, { font: 'bold', spacing: 0.2 });
+    cv.text(val, x + 12, y + 43, 22, CREAM, { font: 'num' });
 }
 
 /* ---------------- TURBO ---------------- */
@@ -163,7 +167,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     let F = null;
     if (art) {
         const T = art.turbo, base = T.base;
-        F = fit(base.w, base.h, box.x + 150, box.y, box.w - 300, box.h);
+        F = fit(base.w, base.h, box.x + 110, box.y, box.w - 220, box.h);
         const k = F.k;
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
             const W = T.wheel, fast = rate > 1.3, n = fast ? W.blur.length : W.frames.length, i = Math.floor(st.wheel * n) % n;
@@ -177,13 +181,15 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     // outlet (the lambda sensor is downstream of it), the shaft along the wheel's axis in the centre housing
     if (F) {
         const P = (k) => [F.x + art.turbo.at[k][0] * F.k, F.y + art.turbo.at[k][1] * F.k];
-        const lh = 54, mid = box.y + (box.h - lh) / 2, low = box.y + box.h - lh - 2;
-        leader(cv, box.x + 2, box.y + 2, ...P('boost'), 'BOOST', fmt(o.P(d.boost), o.pDec) + ' ' + o.pU, [245, 184, 20]);
-        leader(cv, box.x + 2, mid, ...P('mouth'), 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
-        leader(cv, box.x + 2, low, ...P('inlet'), 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
-        leader(cv, box.x + box.w - 2, box.y + 2, ...P('wg'), 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26], true);
-        leader(cv, box.x + box.w - 2, mid, ...P('exhaust'), 'EXHAUST · LAMBDA', fmt(d.lambda, 2), [229, 23, 47], true);
-        leader(cv, box.x + box.w - 2, low, ...P('shaft'), 'SHAFT · CALC', isNum(N) ? Math.round(N / 1000) + 'k rpm' : '--', [238, 232, 220], true);
+        // each tag in the free room next to its point (picture units: the base drawing is 860 x 604), not all at the edge
+        const u = F.k / 0.6;
+        const L = (key, dx, dy, lab, val, c) => { const p = P(key); leader(cv, p[0], p[1], dx * u, dy * u, lab, val, c, box); };
+        L('boost', -150, -78, 'BOOST', fmt(o.P(d.boost), o.pDec) + ' ' + o.pU, [245, 184, 20]);
+        L('mouth', -160, 46, 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
+        L('inlet', -230, 62, 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
+        L('wg', 34, -40, 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26]);
+        L('exhaust', 285, 52, 'EXHAUST · LAMBDA', fmt(d.lambda, 2), [229, 23, 47]);
+        L('shaft', 190, 96, 'SHAFT · CALC', isNum(N) ? Math.round(N / 1000) + 'k rpm' : '--', [238, 232, 220]);
     }
     // left: what goes in (boost and its target, pressure ratio, intake air, oil to the turbo)
     const [c1, c2] = cols, gap = 10, ch = (c1.h - 3 * gap) / 4, Y = (i) => c1.y + i * (ch + gap);
