@@ -51,6 +51,7 @@ let wheelView = null;             // (the steering-wheel shortcut's state for Se
 let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
+const QMLive = require('./qm_live');
 const QMSide = require('./qm_side');
 const QMLog = require('./qm_logger');
 const QMSet = require('./qm_settings');
@@ -84,7 +85,7 @@ const W = 1600, H = 520;
  * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
  */
 const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
-const PAGES = ['qm', 'exhaust', 'engine', 'thermal', 'fuel', 'logger', 'tune', 'faults'];
+const PAGES = ['qm', 'exhaust', 'live', 'thermal', 'fuel', 'logger', 'tune', 'faults'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
@@ -547,7 +548,7 @@ mgu.run({
         let showSet = false;     // the QM settings page open (page menu: SETTINGS)
         const setState = { group: 'Quick settings', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
-        let fuelSeen = 0, qmSeen = 0, engineSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
+        let fuelSeen = 0, qmSeen = 0, engineSeen = 0, liveSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
         let baro = 101.3, baroT = 0;                                       // outside air pressure, kPa
         /*
          * Misfires per cylinder (OBD service 06 monitor results, MIDs A2.. = cylinder 1..; test
@@ -754,18 +755,20 @@ mgu.run({
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
             // the Dash page: boost (when from the engine unit), intake air, lambda and throttle
             const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
+            // the Live view page: boost (when from the engine unit), boost target, intake air, lambda, throttle, fuel pressures
+            const liveKeys = now - liveSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle', 'boostCtl', 'lpfp', 'hpfp'].filter((k) => want(k) && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             const pulling = pulls && pulls.active();
             const logging = logger && (logger.rec || now - loggerSeen < 1500 || pulling);
             const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'egs'].filter((k) => (logger.channels().indexOf(k === 'egs' ? 'gearbox' : k) >= 0 || (pulling && ['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp'].indexOf(k) >= 0))
                 && (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             if (logKeys && pulling && (dme.boostTarget || []).length && logKeys.indexOf('boostCtl') < 0) logKeys.push('boostCtl');
             if (logKeys && pulling && (dme.loadTarget || []).length && logKeys.indexOf('load') < 0) logKeys.push('load');
-            let fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            let fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : liveKeys && liveKeys.length ? liveKeys : qmKeys && qmKeys.length ? qmKeys : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
             // another tool on the OBD port (an MHD adapter logging): only what the car's own signals can't give
             // (boost when the sport display has none, a recording's channels), and a slower round (qm_share.js)
             const sharing = QMShare.state().shared;
             if (sharing) {
-                fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : engineKeys.length && (now - engineSeen < 1500 || now - qmSeen < 1500) ? engineKeys : null;
+                fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : liveKeys && liveKeys.length ? liveKeys : engineKeys.length && (now - engineSeen < 1500 || now - qmSeen < 1500) ? engineKeys : null;
                 if (!fast && (pollFuel.n || 0) % 6 !== 0) { pollFuel.n = (pollFuel.n || 0) + 1; fuelBusy = false; fuelTimer = setTimeout(pollFuel, 5000); return; }
             }
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
@@ -839,15 +842,16 @@ mgu.run({
         // the app's look is QM Gold, always (the theme setting is hidden; a theme picked before is set back)
         if (settings.get('theme') !== 'qm_gold') settings.set('theme', 'qm_gold');
         settings.onChange((k) => { if (k === 'theme' && settings.get('theme') !== 'qm_gold') settings.set('theme', 'qm_gold'); });
-        let page = PAGES.indexOf(settings.get('page'));
-        if (page < 0) page = 0;
+        // (the Engine page made way for Live view: a page saved as engine opens Live view)
+        const pageIdx = (v) => Math.max(0, PAGES.indexOf(v === 'engine' ? 'live' : v));
+        let page = pageIdx(settings.get('page'));
         const trail = [];
 
         const GO = '#2fd27a';
 
         /** G20-style frame: tab bar with the page names along the top. */
-        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Engine', 'Thermals', 'Fuel & ignition', 'Datalogger', 'Tune Analyser', 'Fault codes'].concat(mixOn() ? ['Fuel mix'] : []);
-        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['ENGINE', 'engine'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['LOGGER', 'logger'], ['TUNE', 'tune'], ['FAULTS', 'faults']]
+        const TAB_NAMES = () => ['Dash', 'Exhaust & Tune', 'Live view', 'Thermals', 'Fuel & ignition', 'Datalogger', 'Tune Analyser', 'Fault codes'].concat(mixOn() ? ['Fuel mix'] : []);
+        const SIDE_ITEMS = () => [['DASH', 'dash'], ['EXHAUST', 'exhaust'], ['LIVE', 'turbo'], ['THERMALS', 'thermal'], ['FUEL', 'fuel'], ['LOGGER', 'logger'], ['TUNE', 'tune'], ['FAULTS', 'faults']]
             .concat(mixOn() ? [['MIX', 'mix']] : []).concat([['SETTINGS', 'settings']]).map((a) => ({ name: a[0], icon: a[1] }));
         /*
          * The design's page rail on the left (qm_side.js), in the room iDrive 8 leaves left of the centred page;
@@ -1123,6 +1127,25 @@ mgu.run({
         }
         function drawRailsPage(cv, t, d) {
             try { QM.drawRails(cv, t, d, qmOpts()); } catch (e) { log.warn('rails: ' + (e && e.message || e)); }
+        }
+
+        /* Live view (qm_live.js): QM's turbo and port-injection drawings moving with the car, in place of the Engine page */
+        const liveSt = { tab: 'turbo' };
+        function drawLivePage(cv, t, d) {
+            liveSeen = engineSeen = Date.now();
+            kickFuel();
+            const fresh = (k) => {
+                const fk = GROUP[k] && PAIR[GROUP[k]] ? GROUP[k] : k;
+                return usingDemo() || (fuelT[fk] && Date.now() - fuelT[fk] < 15000) ? d[k] : null;
+            };
+            const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat') });
+            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), demo: usingDemo(), port: null };
+            const now = Date.now() / 1000;
+            if (side) {     // full screen, right of the rail
+                cv.xf(side.s, side.w * side.s, side.oy);
+                QMLive.drawLive(cv, now, v, liveSt, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL }, o);
+                cv.xf();
+            } else QMLive.drawLive(cv, now, v, liveSt, G, null, o);
         }
 
         function drawEngine(cv, t, d) {
@@ -1487,8 +1510,8 @@ mgu.run({
             if (showSet && !side) showSet = false;     // (no page menu: the kit's Settings tab)
             if (showSet) drawSettingsPage(cv, t);
             else {
-                [drawQmPage, drawExhaustPage, drawEngine, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawFaultsPage, drawMix][page](cv, t, d);
-                if (page > 1 && page < 5) drawRailsPage(cv, t, d);
+                [drawQmPage, drawExhaustPage, drawLivePage, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawFaultsPage, drawMix][page](cv, t, d);
+                if (page > 2 && page < 5) drawRailsPage(cv, t, d);
             }     // QM side panels in the room beside the M Vitals pages
             drawSidePage(cv);
             header(cv, t);
@@ -1538,7 +1561,7 @@ mgu.run({
         settings.onChange((k) => {
             if (k === 'maxPower' || k === 'powerSource') { delete peak.power; delete demoPeak.power; }
             if (k === 'boostSource') { delete peak.boost; updBoost(); }
-            if (k === 'page') page = Math.max(0, PAGES.indexOf(settings.get('page')));
+            if (k === 'page') page = pageIdx(settings.get('page'));
         });
         // Queensland Motorsport on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
         /* the Christmas easter egg (qm_xmas.js): the QM badge tapped 5 times within 3 s; 7 s on the HUD, the cluster
