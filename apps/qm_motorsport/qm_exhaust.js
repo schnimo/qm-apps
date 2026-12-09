@@ -45,21 +45,15 @@ function drawExhaust(cv, t, v, acts, G, L) {
     panel(cv, lx, top, lw, lh);
     label(cv, 'EXHAUST FLAP', lx + 24, top + 34);
     tag(cv, v.armed ? 'ARMED' : 'SIMULATED · ARM IN SETTINGS', lx + lw - 24, top + 14, v.armed ? GOLD : ORANGE);
-    // the valve: a ring with the butterfly turning (0 = shut, 1 = open)
-    const cx = lx + 120, cy = top + 160, r = 84, a = Math.max(0, Math.min(1, f.angle == null ? 0.18 : f.angle));
-    cv.circle(cx, cy, r + 8, '#0c0d10');
-    cv.arc(cx, cy, r - 6, r + 4, 0, 360, a > 0.6 ? GOLD : '#3a3d44');
-    cv.circle(cx, cy, r - 18, '#060708');
-    // the butterfly: a disc turning on its vertical axis, face-on (wide) when shut, edge-on (thin) when open
-    const hw = 6 + (1 - a) * (r - 28), hh = r - 22, pts = [];
-    for (let i = 0; i < 24; i++) { const q = i / 24 * Math.PI * 2; pts.push([cx + Math.cos(q) * hw, cy + Math.sin(q) * hh]); }
-    cv.fill(pts, a > 0.6 ? GOLD : '#4a4e55');
-    cv.circle(cx, cy, 9, '#111111');
+    // the exhaust tips: two chrome tips in the bumper, the butterfly in each turning (0 = shut, 1 = open)
+    const a = Math.max(0, Math.min(1, f.angle == null ? 0.18 : f.angle));
+    drawTips(cv, lx + 24, top + 54, 392, 204, a, t);
     const state = f.confirmed && f.confirmed !== 'UNKNOWN' ? f.confirmed : f.requested;
     const word = WORD[state] || String(state || '—');
-    cv.text(word, lx + 250, top + 182, 104, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
+    const ww = cv.textWidth(word, 100, { font: 'bold' }) || 1, ws = Math.max(48, Math.min(92, 100 * (lw - 456) / ww));
+    cv.text(word, lx + 434, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
     const sub = f.busy ? 'Sending...' : f.error ? String(f.error).slice(0, 48) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
-    cv.text(sub, lx + 254, top + 218, 20, f.error ? ORANGE : '#cfcbc2');
+    cv.text(sub, lx + 438, top + 214, 20, f.error ? ORANGE : '#cfcbc2');
     // modes: AUTO (hand back to the car), OPEN, CLOSED, DRIVE MODE (follows the driving mode)
     const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4, by = top + 270;
     [['AUTO', 'OEM', acts.oem], ['OPEN', 'OPEN', acts.open], ['CLOSED', 'CLOSED', acts.close], ['DRIVE MODE', 'DRIVE', acts.drive]].forEach(([txt, m, run], i) => {
@@ -95,10 +89,63 @@ function drawExhaust(cv, t, v, acts, G, L) {
     if (tn.note) cv.text(String(tn.note).slice(0, 70), rx + 24, top + mapH - 12, 15, tn.noteType === 'warn' ? ORANGE : DIM);
 }
 
+/* ---- the exhaust tips (drawn, cel style: flat shades and ink edges, no image) ---- */
+const INK = '#0b0b0c';
+function ell(cx, cy, rx, ry, rot, n) {
+    const c = Math.cos(rot), s = Math.sin(rot), p = [];
+    n = n || 32;
+    for (let i = 0; i < n; i++) { const q = i / n * Math.PI * 2, x = Math.cos(q) * rx, y = Math.sin(q) * ry; p.push([cx + x * c - y * s, cy + x * s + y * c]); }
+    return p;
+}
+/** One tip at (cx, cy), scale k, butterfly angle a (0 shut .. 1 open). */
+function drawTip(cv, cx, cy, k, a, t) {
+    const rot = -0.16, c = Math.cos(rot), s = Math.sin(rot), at = (x, y) => [cx + x * c - y * s, cy + x * s + y * c];
+    const rx = 78 * k, ry = 60 * k, irx = 65 * k, iry = 49 * k, frx = 59 * k, fry = 44 * k;
+    cv.fill(ell(cx + 5 * k, cy + 9 * k, rx + 9 * k, ry + 9 * k, rot), [0, 0, 0, 150]);
+    cv.fill(ell(cx, cy, rx + 3.5, ry + 3.5, rot), INK);
+    cv.fill(ell(cx, cy, rx, ry, rot), '#c9ced3');
+    cv.fill(ell(cx + 1 * k, cy + 4 * k, rx - 4 * k, ry - 4 * k, rot), '#7f878f');
+    cv.fill(ell(cx - 2 * k, cy - 3 * k, rx - 8 * k, ry - 8 * k, rot), '#eef1f4');
+    cv.fill(ell(cx, cy + 1 * k, rx - 11 * k, ry - 10 * k, rot), '#aab1b8');
+    cv.fill(ell(cx, cy, irx + 3, iry + 3, rot), INK);
+    cv.fill(ell(cx, cy, irx, iry, rot), '#15171a');
+    cv.fill(ell(cx + 3 * k, cy + 3 * k, irx * 0.8, iry * 0.8, rot), '#060708');
+    if (a > 0.3) {
+        const g = (a - 0.3) / 0.7;     // a glow deep in the pipe, brighter at its middle
+        [[0.8, [255, 110, 30], 45], [0.6, [255, 130, 45], 55], [0.4, [255, 165, 80], 70], [0.22, [255, 205, 130], 85]].forEach(([f, col, al]) =>
+            cv.fill(ell(cx + 2 * k, cy + 2 * k, irx * f, iry * f, rot), col.concat([Math.round(al * g)])));
+    }
+    // the shaft, then the butterfly: face-on (wide) when shut, edge-on (thin) when open
+    const p0 = at(0, -iry - 3 * k), p1 = at(0, iry + 3 * k);
+    cv.line(p0[0], p0[1], p1[0], p1[1], 8 * k, INK);
+    cv.line(p0[0], p0[1], p1[0], p1[1], 4 * k, '#9aa2ab');
+    const hw = Math.max(2.5 * k, frx * Math.cos(a * Math.PI / 2 * 0.95));
+    cv.fill(ell(cx, cy, hw + 3, fry + 3, rot), INK);
+    cv.fill(ell(cx, cy, hw, fry, rot), '#9aa2ab');
+    const hp = at(-hw * 0.32, 0);
+    if (hw > 6 * k) cv.fill(ell(hp[0], hp[1], hw * 0.22, fry * 0.78, rot), '#d7dce1');
+    [-1, 1].forEach((d) => { const q = at(0, d * fry); cv.circle(q[0], q[1], 5.5 * k, INK); cv.circle(q[0], q[1], 3.5 * k, '#c9ced3'); });
+    // heat haze over an open tip
+    if (a > 0.5) {
+        const al = Math.round(130 * (a - 0.5) / 0.5), pts = [];
+        for (let i = 0; i <= 10; i++) pts.push([cx + Math.sin(i * 0.9 + t * 4) * 5 * k, cy - ry - 8 * k - i * 6 * k]);
+        cv.polyline(pts, 3.5 * k, [238, 232, 220, al]);
+    }
+}
+/** The bumper and both tips in the box (x, y, w, h). */
+function drawTips(cv, x, y, w, h, a, t) {
+    cv.fill([[x, y + 22], [x + w, y + 4], [x + w, y + h - 14], [x, y + h]], '#0f1114');
+    cv.line(x + 10, y + 32, x + w - 10, y + 16, 2, '#2a2d33');
+    cv.line(x + 16, y + h - 18, x + w - 16, y + h - 30, 5, '#191b1f');
+    const k = Math.min(0.96, w / 410);
+    drawTip(cv, x + w * 0.25, y + h * 0.56, k, a, t);
+    drawTip(cv, x + w * 0.75, y + h * 0.5, k, a, t + 0.6);
+}
+
 /** The valve angle the state asks for (0 shut .. 1 open), as Live Adjustments draws it. */
 function targetAngle(v) {
     const s = v.confirmed !== 'UNKNOWN' ? v.confirmed : v.requested;
     return s === 'OPEN' ? 1 : s === 'CLOSED' ? 0 : s === 'OEM' ? 0.18 : 0.5;
 }
 
-module.exports = { drawExhaust, targetAngle };
+module.exports = { drawExhaust, targetAngle, drawTips };
