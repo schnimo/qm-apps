@@ -87,8 +87,16 @@ function drawExhaust(cv, t, v, acts, G, L) {
     panel(cv, rx, y2, cw, h2);
     label(cv, 'MAX COOLING', rx + 24, y2 + 34);
     const cOn = mhd && tn.cooling === true;
-    cv.text(mhd ? (cOn ? 'ON' : 'OFF') : '—', rx + 24, y2 + 110, 60, cOn ? GOLD : CREAM, { font: 'bold' });
-    cv.text(mhd ? 'On only with the engine running' : 'Needs MHD', rx + 24, y2 + 140, 16, DIM);
+    // a fan (turning while on) beside the state: radiator fan and water pump flat out
+    const fx = rx + 70, fy = y2 + 104, fr = 34, spin = cOn ? Date.now() / 160 : 0.4, fc = cOn ? GOLD : mhd ? CREAM : '#4a4e55';
+    cv.arc(fx, fy, fr, fr + 3, 0, 360, fc);
+    for (let i = 0; i < 5; i++) {
+        const q = spin + i * Math.PI * 2 / 5, c = Math.cos(q), s2 = Math.sin(q), c2 = Math.cos(q + 0.75), s3 = Math.sin(q + 0.75);
+        cv.fill([[fx + c * 7, fy + s2 * 7], [fx + c * (fr - 5), fy + s2 * (fr - 5)], [fx + c2 * (fr - 7), fy + s3 * (fr - 7)]], fc);
+    }
+    cv.circle(fx, fy, 8, '#15171b'); cv.circle(fx, fy, 5, fc);
+    cv.text(mhd ? (cOn ? 'ON' : 'OFF') : 'NEEDS MHD', rx + 130, y2 + (mhd ? 122 : 112), mhd ? 56 : 30, cOn ? GOLD : mhd ? CREAM : '#6b6f76', { font: 'bold' });
+    cv.text(mhd ? 'Radiator fan + water pump flat out · engine running only' : 'Radiator fan + water pump flat out (an MHD map feature) · turn on MHD in Settings', rx + 130, y2 + (mhd ? 146 : 138), 15, DIM);
     const engineOn = typeof tn.rpm === 'number' && tn.rpm > (tn.minCoolingRpm || 500);
     button(cv, rx + 24, y2 + h2 - 76, bw2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
     button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);

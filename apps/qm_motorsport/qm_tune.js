@@ -120,6 +120,23 @@ function analyse(S) {
 }
 
 /* ---------------- the page ---------------- */
+/** An empty panel's grid of tiles (what this page will show), title over it, a line under it. */
+function infoTiles(cv, x, y, w, h, title, items, foot, footColor) {
+    cv.text(title, x + 26, y + 40, 14, '#9ea2a9', { font: 'bold', spacing: 0.3 });
+    const cols = w > 1050 && items.length % 4 === 0 ? 4 : w > 900 && items.length % 3 === 0 ? 3 : 2, gap = 12, tw = (w - 52 - (cols - 1) * gap) / cols, rows = Math.ceil(items.length / cols);
+    const th = Math.max(56, Math.min(84, (h - 64 - 44 - (rows - 1) * gap) / rows));
+    items.forEach((it, i) => {
+        const tx = x + 26 + (i % cols) * (tw + gap), ty = y + 60 + Math.floor(i / cols) * (th + gap);
+        cv.fill([[tx, ty], [tx + tw - 10, ty], [tx + tw, ty + 10], [tx + tw, ty + th], [tx, ty + th]], '#1b1e23');
+        cv.fillRect(tx, ty, 36, 3, it[2] || '#f5b814');
+        cv.text(it[0], tx + 16, ty + th / 2 - 2, 17, '#f4f0e6', { font: 'bold', spacing: 0.15 });
+        let s = it[1];
+        while (s.length > 6 && cv.textWidth(s, 14) > tw - 30) s = s.slice(0, -2);
+        if (s !== it[1]) s = s.replace(/\s*\S?$/, '') + '…';
+        cv.text(s, tx + 16, ty + th / 2 + 20, 14, '#9ea2a9');
+    });
+    if (foot) cv.text(foot, x + w / 2, y + h - 22, 18, footColor || '#5a5e66', { align: 'center', font: 'bold', spacing: 0.3 });
+}
 function panel(cv, x, y, w, h) {
     const k = 22;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
@@ -166,7 +183,12 @@ function drawTune(cv, t, G, ui, lay) {
             });
             cv.text(warm ? 'Ready: do a full-throttle pull' : 'Warming up...', lx + 26, bot - 24, 16, warm ? GREEN : ORANGE, { font: 'bold', spacing: 0.2 });
         }
-        cv.text('WAITING FOR A PULL', rx + rw / 2, top + (bot - top) / 2, 26, '#5a5e66', { align: 'center', font: 'bold', spacing: 0.3 });
+        infoTiles(cv, rx, top, rw, bot - top, 'WHAT A PULL IS CHECKED FOR', [
+            ['FUELLING', 'Lambda under boost: lean or too rich', GREEN], ['BOOST', 'Against target, spikes, fade at the top', GOLD],
+            ['LOAD', 'Torque the engine asked for vs got', GOLD], ['TIMING', 'Pulled timing: signs of knock', ORANGE],
+            ['INTAKE AIR', 'How fast the charge air heats up', BLUE], ['HIGH-PRESSURE FUEL', 'Does the pump hold to the redline', BLUE],
+            ['LOW-PRESSURE FUEL', 'The in-tank pump keeping up', BLUE], ['OIL', 'Warm enough for the pull to count', ORANGE]],
+            'WAITING FOR A PULL');
         return;
     }
     if (cache.id !== pull.report.id) cache = { id: pull.report.id, res: analyse(pull.samples) };

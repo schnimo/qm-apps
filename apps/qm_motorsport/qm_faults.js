@@ -178,6 +178,23 @@ class FaultScanner {
 
 /* ---------------- the page ---------------- */
 let OFFX = 0;
+/** An empty panel's grid of tiles (what this page will show), title over it, a line under it. */
+function infoTiles(cv, x, y, w, h, title, items, foot, footColor) {
+    cv.text(title, x + 26, y + 40, 14, '#9ea2a9', { font: 'bold', spacing: 0.3 });
+    const cols = w > 1050 && items.length % 4 === 0 ? 4 : w > 900 && items.length % 3 === 0 ? 3 : 2, gap = 12, tw = (w - 52 - (cols - 1) * gap) / cols, rows = Math.ceil(items.length / cols);
+    const th = Math.max(56, Math.min(84, (h - 64 - 44 - (rows - 1) * gap) / rows));
+    items.forEach((it, i) => {
+        const tx = x + 26 + (i % cols) * (tw + gap), ty = y + 60 + Math.floor(i / cols) * (th + gap);
+        cv.fill([[tx, ty], [tx + tw - 10, ty], [tx + tw, ty + 10], [tx + tw, ty + th], [tx, ty + th]], '#1b1e23');
+        cv.fillRect(tx, ty, 36, 3, it[2] || '#f5b814');
+        cv.text(it[0], tx + 16, ty + th / 2 - 2, 17, '#f4f0e6', { font: 'bold', spacing: 0.15 });
+        let s = it[1];
+        while (s.length > 6 && cv.textWidth(s, 14) > tw - 30) s = s.slice(0, -2);
+        if (s !== it[1]) s = s.replace(/\s*\S?$/, '') + '…';
+        cv.text(s, tx + 16, ty + th / 2 + 20, 14, '#9ea2a9');
+    });
+    if (foot) cv.text(foot, x + w / 2, y + h - 22, 18, footColor || '#5a5e66', { align: 'center', font: 'bold', spacing: 0.3 });
+}
 function panel(cv, x, y, w, h) {
     const k = 22;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
@@ -254,7 +271,20 @@ function drawFaults(cv, t, G, F, lay, state) {
         }));
     }
     if (!rows.length) {
-        cv.text(S ? 'NO FAULTS STORED' : 'TAP SCAN TO READ EVERY CONTROL UNIT', rx + rw / 2, top + (bot - top) / 2, 24, S ? GREEN : '#5a5e66', { align: 'center', font: 'bold', spacing: 0.2 });
+        if (S) {     // all clear: a big green tick
+            const cx = rx + rw / 2, cy = top + (bot - top) / 2 - 24;
+            cv.circle(cx, cy, 46, [61, 220, 132, 40]);
+            cv.polyline([[cx - 22, cy + 2], [cx - 6, cy + 18], [cx + 24, cy - 16]], 9, GREEN);
+            cv.text('NO FAULTS STORED', cx, cy + 92, 24, GREEN, { align: 'center', font: 'bold', spacing: 0.2 });
+            cv.text(S.ecus.length + ' control units checked · ' + ago(S.at), cx, cy + 122, 16, DIM, { align: 'center' });
+            return;
+        }
+        infoTiles(cv, rx, top, rw, bot - top, 'A SCAN READS EVERY CONTROL UNIT THAT ANSWERS', [
+            ['ENGINE + GEARBOX', 'Engine unit, OBD codes, the gearbox', RED], ['BRAKES + STABILITY', 'ABS / DSC, the parking brake', ORANGE],
+            ['AIRBAGS', 'Crash and restraint systems', ORANGE], ['BODY + LIGHTS', 'The body unit, lamps, doors, windows', GOLD],
+            ['STEERING + CHASSIS', 'Power steering, xDrive, suspension', GOLD], ['CLIMATE', 'Heating, air conditioning', '#5aa9ff'],
+            ['CLUSTER + iDRIVE', 'Instruments, head unit, cameras', '#5aa9ff'], ['DRIVER ASSIST', 'Radar, park assist, lane keeping', '#5aa9ff']],
+            'TAP SCAN  ·  READ ONLY  ·  ABOUT 10 S');
         return;
     }
     const rh = 58, y0 = top + 64, per = Math.max(1, Math.floor((bot - 14 - y0) / (rh + 6))), pages = Math.ceil(rows.length / per);
