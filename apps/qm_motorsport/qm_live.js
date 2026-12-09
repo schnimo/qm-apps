@@ -8,8 +8,9 @@
  *   PORT   the intake manifold with the six port injectors firing in order (1-5-3-6-2-4), the injector check,
  *          low and high pressure fuel
  *
- * What the car gives is shown as it is. Two things are not read from the car and are marked so: the wastegate
- * position (EST: worked out from boost against target and the throttle) and the port injection (duty, ethanol,
+ * What the car gives is shown as it is. Three things are not read from the car and are marked so: the turbo's shaft
+ * speed (CALC: from the pressure ratio), the wastegate position (EST: worked out from boost against target and the
+ * throttle) and the port injection (duty, ethanol,
  * the injector check), which needs the port-injection controller's data (MHD + ReFlex): until it is there, the
  * injectors stand still and the check reads NO DATA. Demo mode shows everything moving.
  *
@@ -17,7 +18,7 @@
  *     d   the car's values (boost, boostTarget, iat, lambda, rpm, throttle, lpfp, hpfp; null = none)
  *     st  this page's state, kept by main.js between frames ({ tab: 'turbo' | 'port' })
  *     L   { W (width), bottom, offX } on the full-screen layout (as qm_exhaust.js)
- *     o   { P, pU, pDec, T, tU, demo, port } units, demo mode, the port injection data if any
+ *     o   { P, pU, pDec, T, tU, baro, demo, port } units, outside air (kPa), demo mode, the port injection data if any
  *         port = { duty (%), ethanol (%), faults: [cylinders with an open / short circuit] }
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84', CYAN = '#22d3ee', ORANGE = '#ff7a1a';
@@ -44,24 +45,39 @@ function chip(cv, text, x, y, c) {
 /** A value card: label, the value big with its unit, a line under it; bar = 0..1 (or null) under the value. */
 function card(cv, x, y, w, h, o) {
     panel(cv, x, y, w, h);
-    label(cv, o.label, x + 20, y + 32);
-    if (o.tag) chip(cv, o.tag, x + w - 16, y + 14, o.tagColor || GOLD);
-    // from the bottom up: the line under it, the bar, the value (as big as the room between label and bar allows)
-    const hasBar = o.bar != null || o.center != null, subY = y + h - 13;
-    const by = subY - (o.sub ? 24 : 4) - 6, vy = hasBar ? by - 12 : subY - (o.sub ? 26 : 6);
-    const vs = Math.max(34, Math.min(62, vy - (y + 40)));
+    const hasBar = o.bar != null || o.center != null;
+    let lw = label(cv, o.label, x + 20, y + (h < 125 ? 28 : 32));
+    if (o.tag) { const tw = cv.textWidth(o.tag, 13, { font: 'bold', spacing: 0.2 }) + 20; chip(cv, o.tag, x + 20 + lw + 10 + tw, y + (h < 125 ? 11 : 15), o.tagColor || GOLD); lw += tw + 10; }
+    let vy, by, vs;
+    if (h < 125) {
+        // compact (four to a column): the line under it goes right of the label
+        by = y + h - 14; vy = hasBar ? by - 9 : y + h - 16; vs = Math.max(30, Math.min(46, vy - y - 40));
+        if (o.sub) {
+            const room = w - 40 - lw - 14;
+            let sub = o.sub;
+            while (sub.length > 4 && cv.textWidth(sub, 14) > room) sub = sub.slice(0, -2);
+            if (sub !== o.sub) sub = sub.replace(/\s*\S?$/, '') + '…';
+            if (room > 40) cv.text(sub, x + w - 20, y + 28, 14, o.subColor || DIM, { align: 'right' });
+        }
+    } else {
+        // from the bottom up: the line under it, the bar, the value (as big as the room between label and bar allows)
+        const subY = y + h - 13;
+        by = subY - (o.sub ? 24 : 4) - 6; vy = hasBar ? by - 12 : subY - (o.sub ? 26 : 6);
+        vs = Math.max(34, Math.min(62, vy - (y + 40)));
+        if (o.sub) cv.text(o.sub, x + 20, subY, 15, o.subColor || DIM);
+    }
     const vw = cv.text(o.value, x + 20, vy, vs, o.color || CREAM, { font: 'num' });
-    if (o.unit) cv.text(o.unit, x + 26 + vw, vy, Math.min(20, vs * 0.4), DIM, { font: 'bold' });
+    if (o.unit) cv.text(o.unit, x + 26 + vw, vy, Math.min(20, vs * 0.42), DIM, { font: 'bold' });
+    if (o.side) cv.text(o.side, x + w - 20, vy, Math.min(26, vs * 0.6), o.sideColor || CREAM, { align: 'right', font: 'num' });
     if (hasBar) {
-        const bx = x + 20, bw = w - 40;
-        cv.fillRect(bx, by, bw, 6, TRACK);
+        const bx = x + 20, bw = w - 40, bh = h < 125 ? 5 : 6;
+        cv.fillRect(bx, by, bw, bh, TRACK);
         if (o.center != null) {     // centred bar: -1..1 from the middle
             const m = bx + bw / 2, e = clamp(o.center, -1, 1) * bw / 2;
-            cv.fillRect(Math.min(m, m + e), by, Math.max(2, Math.abs(e)), 6, o.barColor || GOLD);
-            cv.fillRect(m - 1, by - 4, 2, 14, CREAM);
-        } else if (isNum(o.bar)) cv.fillRect(bx, by, Math.max(2, clamp(o.bar, 0, 1) * bw), 6, o.barColor || GOLD);
+            cv.fillRect(Math.min(m, m + e), by, Math.max(2, Math.abs(e)), bh, o.barColor || GOLD);
+            cv.fillRect(m - 1, by - 4, 2, bh + 8, CREAM);
+        } else if (isNum(o.bar)) cv.fillRect(bx, by, Math.max(2, clamp(o.bar, 0, 1) * bw), bh, o.barColor || GOLD);
     }
-    if (o.sub) cv.text(o.sub, x + 20, subY, 15, o.subColor || DIM);
 }
 
 /* ---- the pictures (GPU: sent once by id; software: drawn) ---- */
@@ -117,19 +133,37 @@ function leader(cv, tx, ty, ax, ay, lab, val, c, right) {
 }
 
 /* ---------------- TURBO ---------------- */
+/** Pressure ratio across the compressor: (boost + outside air) / outside air (boost in bar over it, baro in kPa). */
+function pressureRatio(boost, baro) { return isNum(boost) ? (boost * 100 + (baro || 101.3)) / (baro || 101.3) : null; }
+/** The turbo's shaft speed worked out from the pressure ratio (CALC, not measured): the pressure a compressor makes
+ * goes with its tip speed squared, PR^0.286 - 1 ~ N^2, scaled for a B58-size turbo (about 186 000 rpm at 2.35 : 1),
+ * corrected for the air's temperature going in. */
+function turboSpeed(pr, ambient, rpm) {
+    if (!isNum(pr) || !(rpm > 500)) return null;
+    const t1 = (isNum(ambient) ? ambient : 20) + 273.15;
+    return Math.max(25000, 354000 * Math.sqrt(Math.max(0, Math.pow(pr, 0.2857) - 1)) * Math.sqrt(t1 / 298));
+}
+function phaseOf(d) {
+    const b = d.boost, tg = d.boostTarget, rpm = d.rpm;
+    if (!(rpm > 400)) return ['ENGINE OFF', DIM];
+    if (!isNum(b)) return ['NO BOOST DATA', DIM];
+    if (b < 0.1) return ['OFF BOOST', DIM];
+    if (isNum(tg) && tg - b > 0.15) return ['SPOOLING', ORANGE];
+    return ['ON BOOST', GOLD];
+}
 function drawTurbo(cv, t, d, st, o, box, cols) {
     const art = artOf(), now = t;
     const dt = clamp(now - (st.tT || now), 0, 0.2); st.tT = now;
-    // the wheel: turns with boost and rpm (a picture of it, not its real speed)
-    const b = isNum(d.boost) ? Math.max(0, d.boost) : 0, rpm = isNum(d.rpm) ? d.rpm : 0;
-    const rate = rpm > 400 ? 0.5 + b * 2.6 + rpm / 3500 : 0;      // turns a second
+    const pr = pressureRatio(d.boost, o.baro), N = turboSpeed(pr, d.ambient, d.rpm);
+    // the wheel turns with the worked-out shaft speed (a picture of it: real turbos turn far faster than a screen shows)
+    const rate = isNum(N) ? 0.3 + N / 40000 : 0;      // turns a second, drawn
     st.wheel = ((st.wheel || 0) + rate * dt) % 1;
     const wgT = wgEstimate(d);
     st.wg = isNum(wgT) ? (isNum(st.wg) ? st.wg + (wgT - st.wg) * Math.min(1, dt * 5) : wgT) : null;
     let F = null;
     if (art) {
         const T = art.turbo, base = T.base;
-        F = fit(base.w, base.h, box.x, box.y, box.w, box.h);
+        F = fit(base.w, base.h, box.x + 150, box.y, box.w - 300, box.h);
         const k = F.k;
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
             const W = T.wheel, fast = rate > 1.3, n = fast ? W.blur.length : W.frames.length, i = Math.floor(st.wheel * n) % n;
@@ -138,28 +172,37 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
             pic(cv, 0x30 + ai, 'ta' + ai, A.frames[ai], F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
         } else F = null;
     }
-    const P = (k) => (F ? [F.x + art.turbo.at[k][0] * F.k, F.y + art.turbo.at[k][1] * F.k] : null);
-    // leaders: boost at the compressor's outlet, intake air at its inlet, the wastegate at its arm
+    // leaders, each to where it is on the turbo: boost on the compressor's outlet pipe, charge air at its end (on to
+    // the intercooler), air in at the compressor inlet (the wheel), the wastegate at its shaft, exhaust at the turbine
+    // outlet (the lambda sensor is downstream of it), the shaft along the wheel's axis in the centre housing
     if (F) {
-        const pb = P('boost'), pi = P('iat'), pw = P('wg');
-        leader(cv, box.x + 4, box.y + 4, pb[0], pb[1], 'BOOST', fmt(o.P(d.boost), o.pDec) + ' ' + o.pU, [245, 184, 20]);
-        leader(cv, box.x + 4, box.y + box.h - 58, pi[0], pi[1], 'INTAKE AIR', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
-        leader(cv, box.x + box.w - 4, box.y + 4, pw[0], pw[1], 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26], true);
+        const P = (k) => [F.x + art.turbo.at[k][0] * F.k, F.y + art.turbo.at[k][1] * F.k];
+        const lh = 54, mid = box.y + (box.h - lh) / 2, low = box.y + box.h - lh - 2;
+        leader(cv, box.x + 2, box.y + 2, ...P('boost'), 'BOOST', fmt(o.P(d.boost), o.pDec) + ' ' + o.pU, [245, 184, 20]);
+        leader(cv, box.x + 2, mid, ...P('mouth'), 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
+        leader(cv, box.x + 2, low, ...P('inlet'), 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
+        leader(cv, box.x + box.w - 2, box.y + 2, ...P('wg'), 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26], true);
+        leader(cv, box.x + box.w - 2, mid, ...P('exhaust'), 'EXHAUST · LAMBDA', fmt(d.lambda, 2), [229, 23, 47], true);
+        leader(cv, box.x + box.w - 2, low, ...P('shaft'), 'SHAFT · CALC', isNum(N) ? Math.round(N / 1000) + 'k rpm' : '--', [238, 232, 220], true);
     }
-    // left: boost, boost against target, intake air
-    const [c1, c2] = cols, gap = 12, ch = (c1.h - 2 * gap) / 3;
+    // left: what goes in (boost and its target, pressure ratio, intake air, oil to the turbo)
+    const [c1, c2] = cols, gap = 10, ch = (c1.h - 3 * gap) / 4, Y = (i) => c1.y + i * (ch + gap);
     const tg = d.boostTarget, diff = isNum(d.boost) && isNum(tg) ? d.boost - tg : null;
-    card(cv, c1.x, c1.y, c1.w, ch, { label: 'BOOST', value: fmt(o.P(d.boost), o.pDec), unit: o.pU, color: GOLD, sub: isNum(tg) ? 'target ' + fmt(o.P(tg), o.pDec) + ' ' + o.pU : 'no target from this engine unit' });
-    card(cv, c1.x, c1.y + ch + gap, c1.w, ch, { label: 'BOOST VS TARGET', value: isNum(diff) ? (diff >= 0 ? '+' : '') + fmt(o.P(diff) - o.P(0), o.pDec) : '--', unit: isNum(diff) ? o.pU : '',
-        color: isNum(diff) && Math.abs(diff) > 0.15 && isNum(tg) && tg > 0.3 ? ORANGE : CREAM, center: isNum(diff) ? diff / 0.5 : null, barColor: isNum(diff) && diff < 0 ? ORANGE : GOLD,
-        sub: !isNum(diff) ? '' : Math.abs(diff) <= 0.1 ? 'on target' : diff > 0 ? 'over target' : 'building to target' });
-    const iatC = isNum(d.iat) && d.iat > 55 ? ORANGE : CREAM;
-    card(cv, c1.x, c1.y + 2 * (ch + gap), c1.w, ch, { label: 'INTAKE AIR (IAT)', value: fmt(o.T(d.iat), 0), unit: o.tU, color: iatC, bar: isNum(d.iat) ? (d.iat + 10) / 80 : null, barColor: iatC === ORANGE ? ORANGE : CYAN, sub: isNum(d.iat) && d.iat > 55 ? 'heat soak: the tune may pull timing' : '' });
-    // right: wastegate (estimated), lambda, rpm + throttle
-    card(cv, c2.x, c2.y, c2.w, ch, { label: 'WASTEGATE', tag: 'EST', tagColor: ORANGE, value: isNum(st.wg) ? String(Math.round(st.wg)) : '--', unit: '% open', bar: isNum(st.wg) ? st.wg / 100 : null, barColor: ORANGE, sub: 'from boost vs target: not read from the car' });
-    const lam = d.lambda, lean = isNum(lam) && lam > 0.92 && b > 0.6;
-    card(cv, c2.x, c2.y + ch + gap, c2.w, ch, { label: 'LAMBDA', value: fmt(lam, 2), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? '' : lean ? 'lean under boost' : lam < 0.95 ? 'rich: power fuelling' : 'stoich' });
-    card(cv, c2.x, c2.y + 2 * (ch + gap), c2.w, ch, { label: 'RPM · THROTTLE', value: isNum(d.rpm) ? String(Math.round(d.rpm / 10) * 10) : '--', unit: isNum(d.throttle) ? Math.round(d.throttle) + ' %' : '', bar: isNum(d.throttle) ? d.throttle / 100 : null });
+    card(cv, c1.x, Y(0), c1.w, ch, { label: 'BOOST', value: fmt(o.P(d.boost), o.pDec), unit: o.pU, color: GOLD, sub: isNum(tg) ? 'target ' + fmt(o.P(tg), o.pDec) : '', bar: isNum(d.boost) ? d.boost / 2 : null });
+    card(cv, c1.x, Y(1), c1.w, ch, { label: 'PRESSURE RATIO', value: isNum(pr) ? pr.toFixed(2) : '--', unit: ': 1', sub: 'baro ' + Math.round(o.baro || 101.3) + ' kPa', bar: isNum(pr) ? (pr - 1) / 2.5 : null, barColor: CYAN });
+    const iatHot = isNum(d.iat) && d.iat > 55;
+    card(cv, c1.x, Y(2), c1.w, ch, { label: 'INTAKE AIR (IAT)', value: fmt(o.T(d.iat), 0), unit: o.tU, color: iatHot ? ORANGE : CREAM, sub: iatHot ? 'heat soak' : isNum(d.iat) && isNum(d.ambient) ? '+' + Math.round(d.iat - d.ambient) + '° over outside' : '', bar: isNum(d.iat) ? (d.iat + 10) / 80 : null, barColor: iatHot ? ORANGE : CYAN });
+    const oilCold = isNum(d.oil) && d.oil < 70;
+    card(cv, c1.x, Y(3), c1.w, ch, { label: 'TURBO OIL', value: fmt(o.T(d.oil), 0), unit: o.tU, color: oilCold ? CYAN : isNum(d.oil) && d.oil > 125 ? RED : CREAM, sub: oilCold ? 'cold: go easy' : 'engine oil feed', bar: isNum(d.oil) ? d.oil / 150 : null, barColor: oilCold ? CYAN : GOLD });
+    // right: the turbo and the exhaust side (shaft speed worked out, wastegate estimated, boost against target, lambda)
+    card(cv, c2.x, Y(0), c2.w, ch, { label: 'TURBO SPEED', tag: 'CALC', tagColor: CYAN, value: isNum(N) ? String(Math.round(N / 1000)) : '--', unit: 'k rpm', bar: isNum(N) ? N / 250000 : null, barColor: CYAN, sub: 'from pressure ratio' });
+    card(cv, c2.x, Y(1), c2.w, ch, { label: 'WASTEGATE', tag: 'EST', tagColor: ORANGE, value: isNum(st.wg) ? String(Math.round(st.wg)) : '--', unit: '% open', bar: isNum(st.wg) ? st.wg / 100 : null, barColor: ORANGE, sub: 'from boost vs target' });
+    const onT = isNum(diff) && Math.abs(diff) <= 0.1;
+    card(cv, c2.x, Y(2), c2.w, ch, { label: 'BOOST VS TARGET', value: isNum(diff) ? (diff >= 0 ? '+' : '-') + fmt(Math.abs(o.P(diff)), o.pDec) : '--', unit: isNum(diff) ? o.pU : '',
+        color: isNum(diff) && !onT ? ORANGE : CREAM, center: isNum(diff) ? diff / 0.5 : null, barColor: onT ? GREEN : ORANGE,
+        sub: !isNum(diff) ? (isNum(d.boost) ? 'no target from this engine unit' : '') : onT ? 'on target' : diff > 0 ? 'over target' : 'under target' });
+    const lam = d.lambda, lean = isNum(lam) && lam > 0.92 && isNum(d.boost) && d.boost > 0.6;
+    card(cv, c2.x, Y(3), c2.w, ch, { label: 'LAMBDA', value: fmt(lam, 2), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? '' : lean ? 'lean under boost' : lam < 0.95 ? 'rich: power fuelling' : 'stoich' });
 }
 
 /* ---------------- PORT ---------------- */
@@ -265,11 +308,19 @@ function drawLive(cv, t, d, st, G, L, o) {     // t: seconds (the animations' cl
     if (st.tab !== 'port') st.tab = 'turbo';
     const colW = Math.min(330, Math.round(W * 0.19)), lx = 24, cx = lx + colW + 16, cw = W - 2 * cx, rx = W - 24 - colW;
     panel(cv, cx, top, cw, bot - top);
-    label(cv, st.tab === 'turbo' ? 'TURBO · LIVE VIEW' : 'PORT INJECTION · LIVE VIEW', cx + 24, top + 34);
+    const lw = label(cv, st.tab === 'turbo' ? 'TURBO · LIVE VIEW' : 'PORT INJECTION · LIVE VIEW', cx + 24, top + 34);
+    if (st.tab === 'turbo') {     // rpm and what the turbo is doing, after the title
+        const ph = phaseOf(d);
+        let x = cx + 24 + lw + 28;
+        x += cv.text('RPM', x, top + 34, 15, DIM, { font: 'bold', spacing: 0.3 }) + 8;
+        x += cv.text(isNum(d.rpm) ? String(Math.round(d.rpm / 10) * 10) : '--', x, top + 36, 26, CREAM, { font: 'num' }) + 18;
+        const pw = cv.textWidth(ph[0], 13, { font: 'bold', spacing: 0.2 }) + 20;
+        chip(cv, ph[0], x + pw, top + 16, ph[1] === DIM ? GOLD : ph[1]);
+    }
     tabs(cv, st, cx + cw - 24 - 2 * 112 - 12 - 8, top + 12);
     const box = { x: cx + 14, y: top + 54, w: cw - 28, h: bot - top - 66 };
     const cols = [{ x: lx, y: top, w: colW, h: bot - top }, { x: rx, y: top, w: colW, h: bot - top }];
     if (st.tab === 'port') drawPort(cv, t, d, st, o, box, cols); else drawTurbo(cv, t, d, st, o, box, cols);
 }
 
-module.exports = { drawLive, wgEstimate };
+module.exports = { drawLive, wgEstimate, pressureRatio, turboSpeed };
