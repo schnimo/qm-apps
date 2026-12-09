@@ -18,7 +18,9 @@
  *     d   the car's values (boost, boostTarget, iat, lambda, rpm, throttle, lpfp, hpfp; null = none)
  *     st  this page's state, kept by main.js between frames ({ tab: 'turbo' | 'port' })
  *     L   { W (width), bottom, offX } on the full-screen layout (as qm_exhaust.js)
- *     o   { P, pU, pDec, T, tU, baro, demo, port } units, outside air (kPa), demo mode, the port injection data if any
+ *     o   { P, pU, pDec, T, tU, baro, demo, port, portFitted } units, outside air (kPa), demo mode, the port injection
+ *         data if any, whether the car has a port injection kit (Settings: Port injection; without one the Port tab
+ *         says so and shows the direct injection side)
  *         port = { duty (%), ethanol (%), faults: [cylinders with an open / short circuit] }
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84', CYAN = '#22d3ee', ORANGE = '#ff7a1a';
@@ -221,6 +223,7 @@ function portSim(t, d) {
 function drawPort(cv, t, d, st, o, box, cols) {
     const art = artOf();
     const pd = o.port || (o.demo ? portSim(t, d) : null);
+    const none = !pd && !o.portFitted;      // no port injection on this car (Settings: Port injection)
     const dt = clamp(t - (st.pT || t), 0, 0.2); st.pT = t;
     const rpm = isNum(d.rpm) ? d.rpm : 0, duty = pd && isNum(pd.duty) ? pd.duty : 0, faults = (pd && pd.faults) || [];
     // the firing cycle: one turn of the order per two crank turns (a picture of it, slowed down to be seen)
@@ -274,8 +277,8 @@ function drawPort(cv, t, d, st, o, box, cols) {
             });
         } else F = null;
     }
-    const status = !pd ? 'PORT DATA · NEEDS MHD + REFLEX' : faults.length ? 'INJECTOR ' + faults.join(', ') + ' FAULT' : duty > 0.5 ? 'PORT INJECTION ON' : 'READY · DI ONLY';
-    chip(cv, status + (pd && pd.demo ? ' · DEMO' : ''), box.x + box.w - 6, box.y + 2, !pd ? ORANGE : faults.length ? ORANGE : duty > 0.5 ? CYAN : GOLD);
+    const status = none ? 'NOT FITTED · DIRECT INJECTION ONLY' : !pd ? 'PORT DATA · WAITING FOR MHD + REFLEX' : faults.length ? 'INJECTOR ' + faults.join(', ') + ' FAULT' : duty > 0.5 ? 'PORT INJECTION ON' : 'READY · DI ONLY';
+    chip(cv, status + (pd && pd.demo ? ' · DEMO' : ''), box.x + box.w - 6, box.y + 2, none ? GOLD : !pd ? ORANGE : faults.length ? ORANGE : duty > 0.5 ? CYAN : GOLD);
     // left: low pressure fuel, high pressure (direct injection rail), boost
     const [c1, c2] = cols, gap = 12, ch = (c1.h - 2 * gap) / 3;
     const fd = o.pU === 'bar' ? 1 : 0;
@@ -283,8 +286,19 @@ function drawPort(cv, t, d, st, o, box, cols) {
     card(cv, c1.x, c1.y, c1.w, ch, { label: 'LOW PRESSURE FUEL', value: fmt(o.P(d.lpfp), fd), unit: o.pU, color: lpLow ? ORANGE : CREAM, bar: isNum(d.lpfp) ? d.lpfp / 7 : null, barColor: lpLow ? ORANGE : CYAN, sub: lpLow ? 'low: the in-tank pump is behind' : 'in-tank pump' });
     card(cv, c1.x, c1.y + ch + gap, c1.w, ch, { label: 'HIGH PRESSURE · DI RAIL', value: fmt(o.P(d.hpfp), 0), unit: o.pU, bar: isNum(d.hpfp) ? d.hpfp / 350 : null, barColor: CYAN, sub: 'direct injection' });
     card(cv, c1.x, c1.y + 2 * (ch + gap), c1.w, ch, { label: 'BOOST', value: fmt(o.P(d.boost), o.pDec), unit: o.pU, color: GOLD, bar: isNum(d.boost) ? d.boost / 2 : null });
-    // right: the injector check, port duty, ethanol
-    const hk = ch * 1.35;
+    // right: the injector check, port duty, ethanol; on a car without port injection, what it runs on and how to add it
+    const hk = ch * 1.35, rh = (c2.h - hk - 2 * gap) / 2;
+    if (none) {
+        panel(cv, c2.x, c2.y, c2.w, hk);
+        label(cv, 'PORT INJECTION', c2.x + 20, c2.y + 32);
+        cv.text('NOT FITTED', c2.x + 20, c2.y + 76, 30, '#6b6f76', { font: 'bold', spacing: 0.1 });
+        const lines = ['This car runs on direct injection', 'only: the DI rail is on the left.', 'Got a port injection kit (ReFlex', 'through MHD)? Settings > Live view.'];
+        lines.forEach((l, i) => cv.text(l, c2.x + 20, c2.y + 104 + i * 19, 14, i < 2 ? CREAM : DIM));
+        const lam = d.lambda;
+        card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'LAMBDA', value: fmt(lam, 2), bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: GREEN });
+        card(cv, c2.x, c2.y + hk + rh + 2 * gap, c2.w, rh, { label: 'INTAKE AIR (IAT)', value: fmt(o.T(d.iat), 0), unit: o.tU, bar: isNum(d.iat) ? (d.iat + 10) / 80 : null, barColor: CYAN });
+        return;
+    }
     panel(cv, c2.x, c2.y, c2.w, hk);
     label(cv, 'INJECTOR CHECK', c2.x + 20, c2.y + 32);
     const gw = (c2.w - 40 - 2 * 8) / 3, gh = (hk - 48 - 16 - 22) / 2;
@@ -295,14 +309,13 @@ function drawPort(cv, t, d, st, o, box, cols) {
         cv.fillRect(gx, gy, gw, gh, !pd ? '#1a1c20' : bad ? [229, 23, 47, 50] : on ? [34, 211, 238, 45] : '#1a1c20');
         cv.fillRect(gx, gy, gw, 2, col);
         cv.text(String(cyl), gx + 10, gy + gh / 2 + 9, 24, CREAM, { font: 'num' });
-        cv.text(!pd ? '—' : bad ? 'OPEN' : on ? 'FIRE' : 'OK', gx + gw - 8, gy + gh / 2 + 6, 13, col, { align: 'right', font: 'bold' });
+        cv.text(!pd ? '--' : bad ? 'OPEN' : on ? 'FIRE' : 'OK', gx + gw - 8, gy + gh / 2 + 6, 13, col, { align: 'right', font: 'bold' });
         if (pd && !bad && !on) {     // a tick
             const tx = gx + gw - 46, ty = gy + gh / 2;
             cv.polyline([[tx - 6, ty], [tx - 2, ty + 4], [tx + 6, ty - 5]], 2.4, GREEN);
         }
     }
-    cv.text(!pd ? 'needs the port controller\'s data' : faults.length ? 'Injector ' + faults[0] + ': open circuit · check plug + wiring' : 'All six working', c2.x + 20, c2.y + hk - 12, 14, !pd ? DIM : faults.length ? RED : GREEN);
-    const rh = (c2.h - hk - 2 * gap) / 2;
+    cv.text(!pd ? 'waiting for the kit\'s data (MHD)' : faults.length ? 'Injector ' + faults[0] + ': open circuit · check plug + wiring' : 'All six working', c2.x + 20, c2.y + hk - 12, 14, !pd ? DIM : faults.length ? RED : GREEN);
     card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'PORT DUTY', value: pd ? String(Math.round(duty)) : '--', unit: '%', bar: pd ? duty / 100 : null, barColor: CYAN, color: pd && duty > 85 ? ORANGE : CREAM });
     card(cv, c2.x, c2.y + hk + rh + 2 * gap, c2.w, rh, { label: 'ETHANOL', value: pd && isNum(pd.ethanol) ? String(Math.round(pd.ethanol)) : '--', unit: '% E', bar: pd && isNum(pd.ethanol) ? pd.ethanol / 85 : null, barColor: GREEN });
 }
@@ -314,7 +327,7 @@ function drawLive(cv, t, d, st, G, L, o) {     // t: seconds (the animations' cl
     if (st.tab !== 'port') st.tab = 'turbo';
     const colW = Math.min(330, Math.round(W * 0.19)), lx = 24, cx = lx + colW + 16, cw = W - 2 * cx, rx = W - 24 - colW;
     panel(cv, cx, top, cw, bot - top);
-    const lw = label(cv, st.tab === 'turbo' ? 'TURBO · LIVE VIEW' : 'PORT INJECTION · LIVE VIEW', cx + 24, top + 34);
+    const lw = label(cv, st.tab === 'turbo' ? 'TURBO · LIVE VIEW' : o.portFitted || o.demo || o.port ? 'PORT INJECTION · LIVE VIEW' : 'FUEL SYSTEM · LIVE VIEW', cx + 24, top + 34);
     if (st.tab === 'turbo') {     // rpm and what the turbo is doing, after the title
         const ph = phaseOf(d);
         let x = cx + 24 + lw + 28;
