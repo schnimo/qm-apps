@@ -20,6 +20,7 @@ function panel(cv, x, y, w, h) {
 function label(cv, s, x, y, c) { return cv.text(s, x, y, 18, c || DIM, { font: 'bold', spacing: 0.3 }); }
 /** A slanted button; on = gold. A tap runs run() (cv.target), unless it is greyed. */
 let OFFX = 0;     // local x -> page x for the touch targets (the page rail's transform)
+let WX = 0;       // where the state word starts (right of the tips)
 function button(cv, x, y, w, h, text, on, run, key, grey) {
     const s = h * SK;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], grey ? '#191b1f' : on ? GOLD : '#1e2126');
@@ -47,13 +48,17 @@ function drawExhaust(cv, t, v, acts, G, L) {
     tag(cv, v.armed ? 'ARMED' : 'SIMULATED · ARM IN SETTINGS', lx + lw - 24, top + 14, v.armed ? GOLD : ORANGE);
     // the exhaust tips: two chrome tips in the bumper, the butterfly in each turning (0 = shut, 1 = open)
     const a = Math.max(0, Math.min(1, f.angle == null ? 0.18 : f.angle));
-    drawTips(cv, lx + 24, top + 54, 392, 204, a, t);
+    // the drawing of the tips (qm_flap_art.js) where this canvas draws pictures, else the tips drawn in shapes
+    const artR = drawTipsArt(cv, lx + 24, top + 50, 400, 212, a);
+    if (!artR) drawTips(cv, lx + 24, top + 54, 392, 204, a, t);
+    const wx = artR ? artR + 22 : lx + 434;
+    WX = wx;
     const state = f.confirmed && f.confirmed !== 'UNKNOWN' ? f.confirmed : f.requested;
     const word = WORD[state] || String(state || '—');
-    const ww = cv.textWidth(word, 100, { font: 'bold' }) || 1, ws = Math.max(48, Math.min(92, 100 * (lw - 456) / ww));
-    cv.text(word, lx + 434, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
+    const ww = cv.textWidth(word, 100, { font: 'bold' }) || 1, ws = Math.max(48, Math.min(92, 100 * (lx + lw - 22 - wx) / ww));
+    cv.text(word, wx, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
     const sub = f.busy ? 'Sending...' : f.error ? String(f.error).slice(0, 48) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
-    cv.text(sub, lx + 438, top + 214, 20, f.error ? ORANGE : '#cfcbc2');
+    cv.text(sub, WX + 4, top + 214, 20, f.error ? ORANGE : '#cfcbc2');
     // modes: AUTO (hand back to the car), OPEN, CLOSED, DRIVE MODE (follows the driving mode)
     const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4, by = top + 270;
     [['AUTO', 'OEM', acts.oem], ['OPEN', 'OPEN', acts.open], ['CLOSED', 'CLOSED', acts.close], ['DRIVE MODE', 'DRIVE', acts.drive]].forEach(([txt, m, run], i) => {
@@ -142,10 +147,41 @@ function drawTips(cv, x, y, w, h, a, t) {
     drawTip(cv, x + w * 0.75, y + h * 0.5, k, a, t + 0.6);
 }
 
+/* ---- the tips as pictures: QM's own drawing, the flap turning in 6 steps (qm_flap_art.js) ---- */
+const ART_ID = 0x514d40;      // pixel image ids: base, then tip 1 frames, tip 2 frames
+let artSet = false;
+/** Draws the tips into the box (x, y, w, h), left-aligned; returns the picture's right edge, or 0 when it can't. */
+function drawTipsArt(cv, x, y, w, h, a) {
+    const gpu = typeof cv.image === 'function', soft = !gpu && typeof cv.drawImage === 'function';
+    if (!gpu && !soft) return 0;
+    let art;
+    try { art = require('./qm_flap_art'); } catch (e) { return 0; }
+    const base = art.base();
+    if (!base) return 0;
+    const n = art.angles.length, deg = a * 88;
+    let fi = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(art.angles[i] - deg) < Math.abs(art.angles[fi] - deg)) fi = i;
+    const k = Math.min(w / base.w, h / base.h), ox = x, oy = y + (h - base.h * k) / 2;
+    if (gpu && !artSet) {
+        const rec = require('./kit/record');
+        rec.setImage(ART_ID, base.w, base.h, base.d);
+        for (let tip = 1; tip <= 2; tip++) for (let i = 0; i < n; i++) { const f = art.frame(tip, i); if (f) rec.setImage(ART_ID + tip * 16 + i, f.w, f.h, f.d); }
+        artSet = true;
+    }
+    if (gpu) cv.image(ART_ID, ox, oy, base.w * k, base.h * k); else cv.drawImage(base.d, base.w, base.h, ox, oy, base.w * k, base.h * k);
+    for (let tip = 1; tip <= 2; tip++) {
+        const f = art.frame(tip, fi);
+        if (!f) continue;
+        const fx = ox + f.x * k, fy = oy + f.y * k;
+        if (gpu) cv.image(ART_ID + tip * 16 + fi, fx, fy, f.w * k, f.h * k); else cv.drawImage(f.d, f.w, f.h, fx, fy, f.w * k, f.h * k);
+    }
+    return ox + base.w * k;
+}
+
 /** The valve angle the state asks for (0 shut .. 1 open), as Live Adjustments draws it. */
 function targetAngle(v) {
     const s = v.confirmed !== 'UNKNOWN' ? v.confirmed : v.requested;
     return s === 'OPEN' ? 1 : s === 'CLOSED' ? 0 : s === 'OEM' ? 0.18 : 0.5;
 }
 
-module.exports = { drawExhaust, targetAngle, drawTips };
+module.exports = { drawExhaust, targetAngle, drawTips, drawTipsArt };
