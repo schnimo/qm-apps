@@ -20,7 +20,7 @@
  *     L   { W (width), bottom, offX } on the full-screen layout (as qm_exhaust.js)
  *     o   { P, pU, pDec, T, tU, baro, demo, port, portFitted } units, outside air (kPa), demo mode, the port injection
  *         data if any, whether the car has a port injection kit (Settings: Port injection; without one the Port tab
- *         says so and shows the direct injection side)
+ *         says so and shows the direct injection side); sensorFaults = { codes, at, ago } from the last fault scan
  *         port = { duty (%), ethanol (%), faults: [cylinders with an open / short circuit] }
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84', CYAN = '#22d3ee', ORANGE = '#ff7a1a';
@@ -123,13 +123,18 @@ function tabs(cv, st, x, y) {
 }
 /** A leader: a small QM tag (the cards' cut corner and coloured strip) placed near its point on the picture,
  * (dx, dy) from it, kept inside the box, with a line from the tag's nearest side to the point. */
-function leader(cv, ax, ay, dx, dy, lab, val, c, box) {
+function leader(cv, ax, ay, dx, dy, lab, val, c, box, bend) {
     const w = Math.max(cv.textWidth(lab, 12, { font: 'bold', spacing: 0.2 }), cv.textWidth(val, 22, { font: 'num' })) + 26, h = 50, k = 10;
     const x = clamp(ax + dx, box.x + 2, box.x + box.w - w - 2), y = clamp(ay + dy, box.y + 2, box.y + box.h - h - 2);
     // the line leaves from the side facing the point
     const ex = ax < x ? x : ax > x + w ? x + w : clamp(ax, x + 12, x + w - 12);
-    const ey = ay < y ? y : ay > y + h ? y + h : clamp(ay, y + 10, y + h - 10);
-    cv.line(ex, ey, ax, ay, 1.6, [c[0], c[1], c[2], 190]);
+    let ey = ay < y ? y : ay > y + h ? y + h : clamp(ay, y + 10, y + h - 10);
+    if (bend && (ex === x || ex === x + w)) ey = y + h / 2;     // the elbow leaves from the side's middle
+    // bend: level out of the tag, then a 45° drop onto the point (a callout's elbow); else one straight line
+    const lc = [c[0], c[1], c[2], 190], run = Math.abs(ay - ey), kx = ax - Math.sign(ax - ex) * run;
+    if (bend && (ex === x || ex === x + w) && run > 4 && (kx - ex) * (ax - ex) > 0 && Math.abs(kx - ex) > 12) {
+        cv.polyline([[ex, ey], [kx, ey], [ax, ay]], 1.6, lc);
+    } else cv.line(ex, ey, ax, ay, 1.6, lc);
     cv.circle(ax, ay, 5.5, [10, 11, 13, 220]);
     cv.circle(ax, ay, 3.6, c);
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], [27, 30, 35, 235]);
@@ -214,12 +219,83 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
 }
 
 /* ---------------- PORT ---------------- */
+const SENS_H = 76;        // the sensor strip under the manifold
+/** The engine's timing sensors from the last fault scan: crank and cam codes (OBD and the engine unit's own). */
+const CRANK = /^P03(3[5-9])$/, CAM = /^P03(4\d|6[5-9])$|^P001[0-9]$|^13(0E|0F)|^164[01]/;
+/** Under the manifold: MAP (the manifold's absolute pressure: boost + the outside air), the crank sensor (engine speed
+ * comes from it) and the cam sensors. A running engine means the engine unit has the crank and both cams in sync
+ * (it won't fire without); a fault scan's crank / cam codes show here too. The cams' VANOS angles need this engine
+ * unit's own identifiers, not known yet: the tile says so rather than guessing. */
+function sensors(cv, d, o, box, F) {
+    const y = box.y + box.h - SENS_H + 6, gap = 10, w = (box.w - 2 * gap) / 3, h = SENS_H - 8, run = isNum(d.rpm) && d.rpm > 400;
+    const sf = o.sensorFaults || {}, crankF = (sf.codes || []).filter((c) => CRANK.test(c)), camF = (sf.codes || []).filter((c) => CAM.test(c));
+    const absBar = isNum(d.boost) ? d.boost + (o.baro || 101.3) / 100 : null;
+    const unit = o.pU === 'kPa' ? 'kPa' : o.pU + ' abs';
+    const tile = (i, lab, val, u, st, stC, word) => {
+        const x = box.x + i * (w + gap);
+        cv.fill([[x, y], [x + w - 10, y], [x + w, y + 10], [x + w, y + h], [x, y + h]], '#1b1e23');
+        cv.fillRect(x, y, 36, 3, stC);
+        cv.text(lab, x + 14, y + 22, 12, DIM, { font: 'bold', spacing: 0.2 });
+        const vw = cv.text(val, x + 14, y + h - 12, word ? 24 : 28, CREAM, { font: word ? 'bold' : 'num' });
+        if (u) cv.text(u, x + 20 + vw, y + h - 12, 14, DIM, { font: 'bold' });
+        cv.text(st, x + w - 14, y + 22, 12, stC, { align: 'right', font: 'bold', spacing: 0.15 });
+    };
+    tile(0, 'MAP · MANIFOLD PRESSURE', isNum(absBar) ? fmt(o.P(absBar), o.pU === 'bar' ? 2 : 0) : '--', unit,
+        isNum(d.boost) ? (d.boost >= 0 ? '+' : '-') + fmt(Math.abs(o.P(d.boost)), o.pDec) + ' ' + o.pU + ' BOOST' : 'NO DATA', isNum(d.boost) ? GOLD : DIM);
+    tile(1, 'CRANK SENSOR', isNum(d.rpm) ? String(Math.round(d.rpm / 10) * 10) : '--', 'rpm',
+        crankF.length ? 'FAULT ' + crankF[0] : run ? 'SIGNAL OK' : 'ENGINE OFF', crankF.length ? RED : run ? GREEN : DIM);
+    tile(2, 'CAM SENSORS · INTAKE + EXHAUST', camF.length ? camF[0] : run ? 'IN SYNC' : '--', '',
+        camF.length ? 'FAULT' : run ? 'SYNC OK' : 'ENGINE OFF', camF.length ? RED : run ? GREEN : DIM, true);
+    if (sf.at) cv.text('codes: fault scan ' + sf.ago, box.x + box.w - 4, y - 6, 11, DIM, { align: 'right' });
+    // the MAP sensor on the plenum
+    if (F) {
+        const art = artOf(), at = art && art.manifold.map;
+        // a TMAP sensor: pressure and the charge air's temperature in the manifold (the engine unit's intake air)
+        const val = (isNum(absBar) ? fmt(o.P(absBar), o.pU === 'bar' ? 2 : 0) + ' ' + unit : '--') + '  ·  ' + fmt(o.T(d.iat), 0) + o.tU;
+        if (at) leader(cv, F.x + at[0] * F.k, F.y + at[1] * F.k, -470 * F.k / 0.9, -125 * F.k / 0.9, 'MAP SENSOR · PRESSURE + TEMP', val, [245, 184, 20], box, true);
+    }
+}
+
 function portSim(t, d) {
     // demo: port injection comes in with load (as a ReFlex map does), injector 5 shows an open circuit for a while
     const load = clamp(isNum(d.boost) ? d.boost / 1.7 : 0, 0, 1), c = (t % 24) / 24;
     const duty = Math.min(95, Math.max(0, (load - 0.35) / 0.65) * 58 * 1.18);
     return { duty, ethanol: 42 + Math.sin(t * 0.3) * 0.6, faults: c > 0.15 && c < 0.32 ? [5] : [], demo: true };
 }
+/** One injector's spray: a fine cone of fuel from the nozzle (nx, ny) down the runner, len long, with droplets
+ * streaming down it and a mist where it lands; a flash on the injector (tx, ty) while it is open. a: 1 while it fires,
+ * fading to 0 after (the mist hangs a moment); seed: the cylinder, so each spray's droplets differ. */
+function spray(cv, tx, ty, nx, ny, len, t, seed, a, open) {
+    const dx = -0.14, dy = 1, n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n, px = -uy, py = ux;
+    const at = (f, side) => [nx + ux * len * f + px * side, ny + uy * len * f + py * side];
+    const half = (f) => 2.5 + f * len * 0.36;       // the cone opens about 40° in all
+    if (open) {
+        // the injector's tip lights up, and a bright core leaves the nozzle
+        cv.circle(tx, ty, len * 0.15, [34, 211, 238, 55]);
+        cv.circle(tx, ty, len * 0.065, [200, 250, 255, 200]);
+        cv.circle(nx, ny, len * 0.08, [224, 251, 255, Math.round(200 * a)]);
+        // the cone: soft layers, wide and faint to narrow and bright
+        [[1.0, 1.0, 34], [0.92, 0.75, 52], [0.8, 0.5, 80], [0.62, 0.26, 120]].forEach(([lf, wf, al]) => {
+            const p0 = at(0, -half(0) * wf), p1 = at(0, half(0) * wf), p2 = at(lf, half(lf) * wf), p3 = at(lf, -half(lf) * wf);
+            cv.fill([p0, p1, p2, p3], [150, 235, 252, Math.round(al * a)]);
+        });
+        const c1 = at(0.72, 0);                      // the dense jet down its middle
+        cv.line(nx, ny, c1[0], c1[1], Math.max(1.2, len * 0.045), [235, 253, 255, Math.round(150 * a)]);
+    }
+    // droplets streaming down the cone (each its own lane and speed), smaller and fainter as they spread
+    for (let i = 0; i < 18; i++) {
+        const r1 = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453, lane = (r1 - Math.floor(r1)) * 2 - 1;
+        const r2 = Math.sin(seed * 39.346 + i * 11.135) * 24634.6345, sp = 1.6 + (r2 - Math.floor(r2)) * 1.4;
+        const f = (t * sp + i / 18 + seed * 0.37) % 1;
+        if (!open && f < 0.55) continue;            // after it shuts only the far droplets drift on
+        const q = at(f, lane * half(f) * 0.9);
+        cv.circle(q[0], q[1], Math.max(0.8, len * (0.011 + f * 0.016)), [210, 248, 255, Math.round((225 - f * 150) * a)]);
+    }
+    // the mist where it reaches the port, hanging on a moment after the injector shuts
+    const m = at(1.02, 0);
+    for (let i = 0; i < 7; i++) cv.circle(m[0], m[1] - len * 0.03 * i, len * (0.46 - i * 0.05), [125, 230, 250, Math.round(15 * a)]);
+}
+
 function drawPort(cv, t, d, st, o, box, cols) {
     const art = artOf();
     const pd = o.port || (o.demo ? portSim(t, d) : null);
@@ -236,7 +312,7 @@ function drawPort(cv, t, d, st, o, box, cols) {
     let F = null;
     if (art) {
         const M = art.manifold, base = M.base;
-        F = fit(base.w, base.h, box.x, box.y + 8, box.w, box.h - 8);
+        F = fit(base.w, base.h, box.x, box.y + 8, box.w, box.h - 8 - SENS_H);
         const k = F.k, X = (x) => F.x + x * k, Y = (y) => F.y + y * k;
         if (pic(cv, 1, 'mb', base, F.x, F.y, base.w * k, base.h * k)) {
             // air in at the throttle body (brighter with boost), fuel along the rail (moving with the duty)
@@ -261,13 +337,10 @@ function drawPort(cv, t, d, st, o, box, cols) {
             // the injectors: a spray into the runner while one fires, a red ring on one with a fault
             M.inj.forEach((q, i) => {
                 const cyl = i + 1, tx = X(q[0]), ty = Y(q[1]), sx = X(q[2]), sy = Y(q[3]);
-                if (fired[cyl]) {
-                    cv.circle(tx, ty, 13 * k * 1.4, [34, 211, 238, 90]);
-                    cv.circle(tx, ty, 6 * k * 1.4, [165, 243, 252, 230]);
-                    const s = 1.4 * k;
-                    cv.fill([[sx - 4 * s, sy - 28 * s], [sx + 4 * s, sy - 28 * s], [sx + 20 * s, sy + 28 * s], [sx - 20 * s, sy + 28 * s]], [125, 230, 250, 120]);
-                    cv.fill([[sx - 2 * s, sy - 28 * s], [sx + 2 * s, sy - 28 * s], [sx + 9 * s, sy + 18 * s], [sx - 9 * s, sy + 18 * s]], [224, 251, 255, 170]);
-                }
+                const sc = 1.4 * k, nx = sx, ny = sy - 28 * sc;      // the nozzle, where the spray leaves the injector
+                if (fired[cyl]) { st.lastFire = st.lastFire || {}; st.lastFire[cyl] = t; }
+                const since = st.lastFire && st.lastFire[cyl] != null ? t - st.lastFire[cyl] : 9;
+                if (fired[cyl] || since < 0.35) spray(cv, tx, ty, nx, ny, 60 * sc, t, cyl, fired[cyl] ? 1 : 1 - since / 0.35, fired[cyl]);
                 if (faults.indexOf(cyl) >= 0) {
                     const on = Math.floor(t * 4) % 2 === 0;
                     cv.circle(tx, ty, 20 * k * 1.4, [229, 23, 47, on ? 70 : 25]);
@@ -277,6 +350,7 @@ function drawPort(cv, t, d, st, o, box, cols) {
             });
         } else F = null;
     }
+    sensors(cv, d, o, box, F);
     const status = none ? 'NOT FITTED · DIRECT INJECTION ONLY' : !pd ? 'PORT DATA · WAITING FOR MHD + REFLEX' : faults.length ? 'INJECTOR ' + faults.join(', ') + ' FAULT' : duty > 0.5 ? 'PORT INJECTION ON' : 'READY · DI ONLY';
     chip(cv, status + (pd && pd.demo ? ' · DEMO' : ''), box.x + box.w - 6, box.y + 2, none ? GOLD : !pd ? ORANGE : faults.length ? ORANGE : duty > 0.5 ? CYAN : GOLD);
     // left: low pressure fuel, high pressure (direct injection rail), boost

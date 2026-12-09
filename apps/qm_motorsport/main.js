@@ -1131,6 +1131,15 @@ mgu.run({
 
         /* Live view (qm_live.js): QM's turbo and port-injection drawings moving with the car, in place of the Engine page */
         const liveSt = { tab: 'turbo' };
+        /** The engine unit's codes from the last fault scan (its own and the OBD ones), for the Live view's sensors. */
+        function engineCodes() {
+            const S = faults && faults.last;
+            if (!S) return null;
+            const codes = (S.pcodes || []).slice();
+            S.ecus.forEach((e) => { if (e.addr === 0x12 || e.addr === 0x13) e.dtcs.forEach((x) => codes.push(String(x.code).toUpperCase())); });
+            const min = Math.round((Date.now() - S.at) / 60000);
+            return { codes, at: S.at, ago: min < 1 ? 'just now' : min < 60 ? min + ' min ago' : Math.round(min / 60) + ' h ago' };
+        }
         function drawLivePage(cv, t, d) {
             liveSeen = engineSeen = Date.now();
             kickFuel();
@@ -1139,7 +1148,7 @@ mgu.run({
                 return usingDemo() || (fuelT[fk] && Date.now() - fuelT[fk] < 15000) ? d[k] : null;
             };
             const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat') });
-            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted' };
+            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', sensorFaults: engineCodes() };
             const now = Date.now() / 1000;
             if (side) {     // full screen, right of the rail
                 cv.xf(side.s, side.w * side.s, side.oy);
