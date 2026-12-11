@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1124,7 +1124,7 @@
     },
     {
       "key": "wheelHold",
-      "label": "Hold the cruise Cancel key to switch the exhaust or the MHD map",
+      "label": "Cancel-key shortcut (hold cruise Cancel)",
       "type": "choice",
       "default": "off",
       "options": [
@@ -1145,7 +1145,7 @@
     },
     {
       "key": "wheelAction",
-      "label": "What holding Cancel does",
+      "label": "Holding Cancel does",
       "type": "choice",
       "default": "flap",
       "options": [
@@ -1437,7 +1437,7 @@
     },
     {
       "key": "portInjection",
-      "label": "Port injection (Live view, Port tab)",
+      "label": "Port injection fitted?",
       "type": "choice",
       "default": "none",
       "options": [

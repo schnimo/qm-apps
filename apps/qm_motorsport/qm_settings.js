@@ -37,11 +37,30 @@ const SWATCH = ['#ff8a1e', '#ffd21e', '#8ee03c', '#28d7a0', '#2ec9ff', '#2f6bff'
  * each group that has some hidden says how many and flips it). Each setting keeps its app.json group (oldGroupOf):
  * the special cards (colour swatches, the cabin light's zones, the logger's channels, status lines) still go by that.
  */
-const SHOWN = ['Quick settings', 'Screen & units', 'Gauges', 'Engine page tiles', 'Exhaust & tune', 'Cluster', 'HUD', 'Boost light', 'Cabin light', 'Light show', 'Recording', 'Fuel mix', 'Car & safety', 'System'];
+const SHOWN = ['Quick settings', 'Screen & units', 'Exhaust & tune', 'Steering wheel', 'Live view', 'Gauges', 'Page tiles', 'Cluster', 'HUD', 'Boost light', 'Cabin light', 'Light show', 'Recording', 'Fuel mix', 'Car & safety', 'System'];
+/** one line under each group's title: what is in it, in plain words */
+const DESC = {
+    'Quick settings': 'The everyday switches from every group, in one place',
+    'Screen & units': 'Start page, units, and how the app uses the screen',
+    'Exhaust & tune': 'The exhaust flap (arm it to move the real one) and MHD: map switching, Max Cooling',
+    'Steering wheel': 'Hold the cruise Cancel key to switch the exhaust, Sport, a map, the log, lights ...',
+    'Live view': 'The turbo and port injection pages: your car\'s set-up',
+    'Gauges': 'Redline, rev and boost scales, power and torque, peaks',
+    'Page tiles': 'Which values show as tiles on the Thermals and Fuel & ignition pages',
+    'Cluster': 'QM in the instrument cluster: the widget, its design, warnings',
+    'HUD': 'QM in the head-up display (experimental)',
+    'Boost light': 'The car\'s ambient light following boost and revs',
+    'Cabin light': 'Any colour on the ambient light, zones and moving modes',
+    'Light show': 'Light shows to music, parked on private property only',
+    'Recording': 'Datalogger, auto-record, the Pull Report and its channels',
+    'Fuel mix': 'The E85 blend calculator',
+    'Car & safety': 'Stop all, sharing the OBD port with MHD / BM3, what runs on the car',
+    'System': 'Demo data, the renderer, kit settings (history, reset, QR log)',
+};
 const NEW_OF = {
     'Display': 'Screen & units', 'Screen': 'Screen & units', 'Units': 'Screen & units',
-    'Engine & gauges': 'Gauges', 'Tiles': 'Engine page tiles',
-    'Exhaust & Tune': 'Exhaust & tune', 'Steering wheel': 'Exhaust & tune',
+    'Engine & gauges': 'Gauges', 'Tiles': 'Page tiles', 'Live view': 'Live view',
+    'Exhaust & Tune': 'Exhaust & tune', 'Steering wheel': 'Steering wheel',
     'Datalogger': 'Recording', 'Pull Report': 'Recording',
     'Ambient light': 'Boost light', 'Cabin light': 'Cabin light', 'Fuel mix': 'Fuel mix',
     'Running on the car': 'Car & safety', 'System': 'System',
@@ -52,10 +71,10 @@ const NEW_OF_KEY = {
     lightsEnable: 'Light show', lightsRest: 'Light show', lightsBudget: 'Light show',
 };
 /** the everyday switches, in this order */
-const QUICK = ['clusterWidget', 'hud', 'arm', 'tuner', 'wheelHold', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'theme', 'speedUnit', 'demo'];
+const QUICK = ['clusterWidget', 'hud', 'arm', 'tuner', 'wheelHold', 'wheelAction', 'portInjection', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'speedUnit', 'demo'];
 /** shown only with "Show all settings" on */
 const EXPERT = ['renderer', 'speedRate', 'layout', 'logoSweep', 'programSteady', 'flipLong', 'peakHold', 'boostSource', 'powerSource', 'maxTorqueKgm', 'rpmScale',
-    'platform', 'closeLimit', 'flapHandback', 'lightsRest', 'lightsBudget', 'wheelHoldMs', 'clusterMode', 'clusterLayout', 'clusterBg', 'hudGrow', 'cabinOrder', 'cabinSpeed',
+    'platform', 'closeLimit', 'flapHandback', 'lightsRest', 'lightsBudget', 'clusterMode', 'clusterLayout', 'clusterBg', 'hudGrow', 'cabinOrder', 'cabinSpeed',
     'logAutoRpm', 'obdStopOthers', 'ambientFrom'];
 
 let OFFX = 0;
@@ -80,6 +99,11 @@ function arrowBtn(cv, x, y, s, dir, on, run, key) {
     cv.polyline(dir < 0 ? [[cx + 5, cy - 9], [cx - 5, cy], [cx + 5, cy + 9]] : [[cx - 5, cy - 9], [cx + 5, cy], [cx - 5, cy + 9]], 3, c);
     if (on) target(cv, x, y, s + 8, s, run, key, 6, 8);
 }
+/** what a locked card waits on, e.g. "Needs Cluster widget: On" */
+function needText(c) {
+    const want = [].concat(c.s.when[c.pre.key])[0], o = (c.pre.options || []).find((q) => q[0] === want);
+    return 'Needs ' + c.pre.label + ': ' + (o ? o[1] : want === true ? 'On' : String(want));
+}
 /** previous value of a choice / number setting (the kit only has next: cycle) */
 function prev(settings, s) {
     if (s.type === 'bool') return settings.set(s.key, !settings.get(s.key), 'user');
@@ -97,7 +121,15 @@ function cards(ui, groupShown) {
     schema.forEach((s) => {
         if (s.hidden || (!quick && groupOf(s) !== groupShown)) return;
         if (s.key === 'statsShare' && !STATS_ON) return;        // (no counter set up yet: the switch would do nothing)
-        if (typeof st.shown === 'function' && !st.shown(s)) return;
+        // a setting that waits on another (app.json "when"): shown locked, saying which one to set first, so every
+        // function can be found; a tap opens that one
+        if (typeof st.shown === 'function' && !st.shown(s)) {
+            if (!s.when) return;
+            const k = Object.keys(s.when)[0], pre = (st.schema || []).find((x) => x.key === k);
+            if (pre && !expertHidden(ui, s)) out.push({ kind: 'locked', s, pre });
+            else if (pre) hidden++;
+            return;
+        }
         if (!quick && expertHidden(ui, s)) { hidden++; return; }
         const group = quick ? '' : oldGroupOf(s);
         if (/Colour$/.test(s.key) && group === 'Ambient light') out.push({ kind: 'colour', s });
@@ -116,7 +148,7 @@ function cards(ui, groupShown) {
     if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
     if ((group === 'Cluster' || group === 'HUD') && ui.cluster) out.unshift({ kind: 'cluster' });
     // the steering-wheel shortcut's line just before its settings, once it is on
-    if (group === 'Exhaust & tune' && ui.wheel && ui.settings.get('wheelHold') && ui.settings.get('wheelHold') !== 'off') {
+    if (group === 'Steering wheel' && ui.wheel && ui.settings.get('wheelHold') && ui.settings.get('wheelHold') !== 'off') {
         const i = out.findIndex((c) => c.s && c.s.key === 'wheelHold');
         out.splice(i < 0 ? out.length : i + 1, 0, { kind: 'wheel' });
     }
@@ -163,8 +195,9 @@ function drawSettings(cv, t, G, ui, lay) {
     const rx = gx + gw + 24, rw = W - 24 - rx;
     panel(cv, rx, top, rw, bot - top);
     cv.text(S.group.toUpperCase(), rx + 26, top + 42, 28, CREAM, { font: 'bold', spacing: 0.1 });
+    if (DESC[S.group]) cv.text(fit(cv, DESC[S.group], 15, rw - 260, {}), rx + 26, top + 66, 15, DIM);
     const list = cards(ui, S.group);
-    const cx0 = rx + 24, cy0 = top + 66, cw = (rw - 48 - 14) / 2, ch = 62, gap = 10;
+    const cx0 = rx + 24, cy0 = top + 80, cw = (rw - 48 - 14) / 2, ch = 62, gap = 10;
     const rowsFit = Math.max(1, Math.floor((bot - 14 - cy0 + gap) / (ch + gap)));
     // lay the cards out in pages: a colour card takes a whole row and two rows' height
     const pages = [[]];
@@ -240,6 +273,17 @@ function drawSettings(cv, t, G, ui, lay) {
             cv.fillRect(x, y, 3, h, hs.ok ? '#3ddc84' : hs.warn ? '#ff7a1a' : DIM);
             cv.text('CLUSTER & HUD NOW', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
             cv.text(fit(cv, hs.text || '', 16, w - 36, {}), x + 18, y + 47, 16, hs.warn ? '#ffb27a' : CREAM);
+            return;
+        }
+        if (c.kind === 'locked') {      // waits on another setting: dim, with which one to set first
+            const s3 = c.s, pre = c.pre;
+            cv.text(fit(cv, s3.label, 15, w - 60, { font: 'bold' }), x + 18, y + 24, 15, '#6b6f76', { font: 'bold' });
+            cv.text(fit(cv, needText(c), 14, w - 60, {}), x + 18, y + 48, 14, '#8a7a4a');
+            // a padlock
+            const lx = x + w - 34, ly = y + h / 2 - 2;
+            cv.arc(lx, ly - 4, 5, 7.5, 270, 450, '#6b6f76');
+            cv.roundRect(lx - 9, ly - 3, 18, 14, 3, '#6b6f76');
+            if (pre.type === 'choice' || pre.type === 'number') target(cv, x, y, w, h, () => { S.pick = pre.key; S.pickPage = 0; }, 'set.lock.' + s3.key);
             return;
         }
         if (c.kind === 'more') {        // the rarely touched settings of this group: shown or not
