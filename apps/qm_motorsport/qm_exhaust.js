@@ -59,8 +59,16 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const word = WORD[state] || String(state || '—');
     const ww = cv.textWidth(word, 100, { font: 'bold' }) || 1, ws = Math.max(48, Math.min(92, 100 * (lx + lw - 22 - wx) / ww));
     cv.text(word, wx, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
-    const sub = f.busy ? 'Sending...' : f.error ? String(f.error).slice(0, 48) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
-    cv.text(sub, WX + 4, top + 214, 20, f.error ? ORANGE : '#cfcbc2');
+    // a blocked control says so in plain words ('real control blocked: ...' is the controller's log wording)
+    const err = f.error ? String(f.error).replace(/^real control blocked:\s*/, '') : '';
+    const sub = f.busy ? 'Sending...' : err ? err.charAt(0).toUpperCase() + err.slice(1) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
+    // wrapped to the panel (up to 3 lines), never past its edge
+    const sw = lx + lw - 22 - (WX + 4), ss = err ? 17 : 20, lines = [];
+    let cur = '';
+    sub.split(' ').forEach((wd) => { const tt = cur ? cur + ' ' + wd : wd; if (cur && cv.textWidth(tt, ss) > sw) { lines.push(cur); cur = wd; } else cur = tt; });
+    if (cur) lines.push(cur);
+    if (lines.length > 3) { lines.length = 3; lines[2] = lines[2].replace(/\s*\S*$/, '') + '…'; }
+    lines.forEach((l, i) => cv.text(l, WX + 4, top + 214 + i * (ss + 4), ss, err ? ORANGE : '#cfcbc2'));
     // modes: AUTO (hand back to the car), OPEN, CLOSED, DRIVE MODE (follows the driving mode)
     const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4;
     [['AUTO', 'OEM', acts.oem], ['OPEN', 'OPEN', acts.open], ['CLOSED', 'CLOSED', acts.close], ['DRIVE MODE', 'DRIVE', acts.drive]].forEach(([txt, m, run], i) => {
