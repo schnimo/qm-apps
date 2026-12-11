@@ -14,8 +14,9 @@
  * opts.native: ask for mgu-render's own dialect (mgu-render/1, the Store's renderer). There touch
  * claims and the controller grab work on one connection, and X_STATE says when the renderer has
  * the app on screen. A renderer that does not speak it answers READY alone and the connection
- * stays in the upstream dialect. Pixel images (op 18) are upstream only: an app that draws them
- * (Doom) connects without opts.native.
+ * stays in the upstream dialect. Pixel images (op 18) go in either dialect: upstream's IMAGE (message 9, op 18
+ * `id ver x y w h`) or, on a native connection, the iterio / native IMAGE (message 10, at most 1024 a side, op 18
+ * `x y w h r id`: each frame's image ops are rewritten into that order as the frame is sent).
  */
 const net = require('net');
 const fs = require('fs');
@@ -37,6 +38,44 @@ const CLAIM = 9, TOUCH = 105, CLOSED = 106;
 // mgu-render/1 (mgu-store native/mgu-render/PROTOCOL.md)
 const X = { MODE: 0x4d520001, GRAB: 0x4d520002, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
 const X_MODE_LAYER = 1;
+// the iterio / native dialect's IMAGE message (upstream's 10 is GRAB)
+const NATIVE_IMAGE = 10;
+
+/**
+ * A frame's words with each image op in the native order: upstream's op 18 is `id ver x y w h`, the native
+ * dialect's `x y w h r id` (r: corner radius, 0). Walks the ops by their lengths (record.js play()); an op it
+ * doesn't know ends the walk and the rest goes as it is.
+ */
+function nativeImageOps(src) {
+    const u = new Uint32Array(src), f = new Float32Array(u.buffer), n = u.length, O = rec.OP;
+    let i = 0;
+    while (i < n) {
+        const op = u[i++];
+        switch (op) {
+        case O.CLEAR: case O.ALPHA: i += 1; break;
+        case O.RECT: i += 5; break;
+        case O.GRAD: { const k = u[i + 4]; i += 5 + k * 2; break; }
+        case O.CARD: { const k = u[i + 5]; i += 6 + k * 2; break; }
+        case O.RRECT: case O.LINE: i += 6; break;
+        case O.RSTROKE: i += 7; break;
+        case O.RAMPRECT: i += 8; break;
+        case O.ARC: i += 11; break;
+        case O.QUAD: i += 9; break;
+        case O.TRIS: { const k = u[i++]; i += k * 9; break; }
+        case O.GLYPHS: { const k = u[i + 2]; i += 3 + k * 8; break; }
+        case O.LAYER: case O.XF: i += 3; break;
+        case O.CLIP: i += 4; break;
+        case O.NOCLIP: break;
+        case O.IMAGE: {
+            const id = u[i], x = f[i + 2], y = f[i + 3], w = f[i + 4], h = f[i + 5];
+            f[i] = x; f[i + 1] = y; f[i + 2] = w; f[i + 3] = h; f[i + 4] = 0; u[i + 5] = id;
+            i += 6; break;
+        }
+        default: return u;
+        }
+    }
+    return u;
+}
 
 function msg(type, payload) {
     const len = payload ? payload.length : 0;
@@ -318,10 +357,20 @@ class RenderClient extends EventEmitter {
     }
     /** upload a pixel image when this connection hasn't got its current version */
     _ensureImage(id) {
-        if (this.native) { if (!this.imgWarned) { this.imgWarned = true; this.log.warn('renderd: pixel images need the upstream dialect'); } return; }
         const im = rec.imageById.get(id);
         if (!im || !im.data) return;
         if (this.sent.image.get(id) === im.ver) return;
+        if (this.native) {
+            // native / iterio IMAGE (message 10): id, w, h (1..1024), premultiplied RGBA (the kit's images are opaque)
+            if (im.w > 1024 || im.h > 1024 || !(im.w > 0 && im.h > 0)) { if (!this.imgWarned) { this.imgWarned = true; this.log.warn('renderd: a pixel image over 1024 px a side is not sent on a native connection'); } return; }
+            const n = im.w * im.h * 4, b = this._imageBuf(8 + 12 + n);
+            b.writeUInt32LE(NATIVE_IMAGE, 0); b.writeUInt32LE(12 + n, 4);
+            b.writeUInt32LE(id, 8); b.writeUInt32LE(im.w, 12); b.writeUInt32LE(im.h, 16);
+            Buffer.from(im.data.buffer, im.data.byteOffset, n).copy(b, 20);
+            this._write(b);
+            this.sent.image.set(id, im.ver);
+            return;
+        }
         const n = im.w * im.h * 4, b = this._imageBuf(8 + 12 + n);
         b.writeUInt32LE(M.IMAGE, 0); b.writeUInt32LE(12 + n, 4);
         b.writeUInt32LE(id, 8); b.writeUInt32LE(im.w, 12); b.writeUInt32LE(im.h, 16);
@@ -348,8 +397,9 @@ class RenderClient extends EventEmitter {
         if (!this.ready || !this.placement) return false;
         this._ensureRes(r);
         this.waiting = true;
-        return this._write(msg(M.FRAME, words(r.words())));
+        const w = this.native && r.images && r.images.size ? nativeImageOps(r.words()) : r.words();
+        return this._write(msg(M.FRAME, words(w)));
     }
 }
 
-module.exports = { RenderClient, SOCKET, SOCKETS };
+module.exports = { RenderClient, SOCKET, SOCKETS, nativeImageOps };
