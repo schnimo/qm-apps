@@ -986,10 +986,34 @@ mgu.run({
         };
         /*
          * Steering-wheel shortcut (qm_wheel.js, Off unless turned on in Settings): hold the cruise Cancel key and QM
-         * switches the exhaust flap or the MHD map, starts / stops (or marks) a log, Max Cooling, the cabin light, the
-         * boost light, the cluster widget or the HUD. Only while the car's live data is there (ignition on), never
+         * switches the exhaust flap or the MHD map, Sport on / back (experimental), starts / stops (or marks) a log, Max
+         * Cooling, the cabin light, the boost light, the cluster widget or the HUD. Only while the car's live data is there (ignition on), never
          * while Stop all is on; the flap and the map go through the same presses as the screen's buttons.
          */
+        /*
+         * Sport on / back (wheel action 'sport', experimental): the car's own driving-mode switch, as its button does
+         * (FES fesVehicleDynamicSwitchHMI, the setter the MGU App Kit's eDrive uses for a plug-in hybrid's modes). The
+         * mode asked for is written in the form the car reports its modes in (a number, a PHEV_ name or a name), and
+         * the way back is the mode the car was in before, exactly as it reported it.
+         */
+        let fesSub = null, sportBack = null;
+        const isSport = (m) => { const n = Number(m); return m != null && (String(m).trim() !== '' && !isNaN(n) ? (n >= 1 && n <= 3) || n === 15 || n === 16 || n === 23 || n === 28 : /SPORT|BOOST/i.test(String(m))); };
+        const sportValue = (m) => { const n = Number(m); return m != null && String(m).trim() !== '' && !isNaN(n) ? (n >= 15 ? 15 : 1) : /^PHEV_/.test(String(m)) ? 'PHEV_SPORT_STANDARD' : 'SPORT_DYNAMIC'; };
+        async function sportToggle() {
+            if (!fesSub || !fesSub.proxy || typeof ctx.signals.set !== 'function') return 'drive mode: not reachable on this car';
+            if (driveNow == null) return 'drive mode: the car has not reported one yet';
+            const on = isSport(driveNow), target = on ? (sportBack != null && !isSport(sportBack) ? sportBack : null) : sportValue(driveNow);
+            if (target == null) return 'already in Sport (changed by hand: use the car\'s button)';
+            if (!on) sportBack = driveNow;
+            await ctx.signals.set(fesSub.proxy, 'fesVehicleDynamicSwitchHMI', {
+                operationTargetModeDrivingExperience: target,
+                operationSetupStartUpModusDrivingExperience: 'SIGNAL_UNBEFUELLT',
+                operationUpdateTargetModusDrivingExperience: 3,
+            }, 4000);
+            log.info('wheel: drive mode ' + driveNow + ' -> ' + target);
+            await new Promise((r) => setTimeout(r, 2500));
+            return isSport(driveNow) !== on ? (on ? 'Sport off' : 'Sport on') : 'the car did not change mode';
+        }
         const FLAP_NEXT = { flap: { OPEN: 'OEM' }, flapClose: { CLOSED: 'OEM' }, flapCycle: { OEM: 'OPEN', OPEN: 'CLOSED', CLOSED: 'OEM' } };
         const wheel = new (require('./qm_wheel').Wheel)(ctx, {
             stopped: () => stopAllOn,
@@ -1019,6 +1043,7 @@ mgu.run({
                     await tune.setCooling(on);
                     return 'Max Cooling ' + (on ? 'on' : 'off');
                 }
+                if (action === 'sport') return sportToggle();
                 const FLIP = { boostLight: ['ambientBoost', false, true], clusterWidget: ['clusterWidget', 'off', 'on'], hud: ['hud', 'off', 'on'] };
                 if (FLIP[action]) {
                     const [k, off, on] = FLIP[action], now = settings.get(k), next = now === on ? off : on;
@@ -1140,7 +1165,7 @@ mgu.run({
         })().catch((e) => log.warn('exhaust start: ' + (e && e.stack || e)));
         ctx.signals.watch('de.bmw.infotainment.drivingexcitement.FES', '1', {
             statusFESVehicleDynamicSwitchHMI: (s) => { driveNow = s ? s.actualValueModeDrivingExperience : null; const p = autoFlap.driveMode(s && s.actualValueModeDrivingExperience); if (p && p.catch) p.catch(() => {}); },
-        }, log).catch(() => {});
+        }, log).then((sub) => { fesSub = sub; }).catch(() => {});
         setInterval(() => { autoFlap.tick().catch((e) => log.warn('flap rpm: ' + e)); }, 250);
         settings.onChange((key) => Promise.resolve(FLAP_KEYS.indexOf(key) >= 0 && flap.refresh())
             .then(() => key === 'tuner' && tune.refresh()).then(() => autoFlap.settingsChanged(key))
