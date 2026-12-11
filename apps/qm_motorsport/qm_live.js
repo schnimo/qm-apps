@@ -168,7 +168,10 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     const pr = pressureRatio(d.boost, o.baro), N = turboSpeed(pr, d.ambient, d.rpm);
     // the wheel turns with the worked-out shaft speed (a picture of it: real turbos turn far faster than a screen shows)
     const rate = isNum(N) ? 0.3 + N / 40000 : 0;      // turns a second, drawn
-    st.wheel = ((st.wheel || 0) + rate * dt) % 1;
+    // at most one picture of the wheel a frame: faster would step it backwards on screen (a film's wagon wheel); the
+    // blurred pictures, 60° apart, one a frame read as a fast spin
+    const step = Math.min(rate * dt, rate > 1.3 ? 1 / 6 : 0.9 / 12);
+    st.wheel = ((st.wheel || 0) + step) % 1;
     const wgT = wgEstimate(d);
     st.wg = isNum(wgT) ? (isNum(st.wg) ? st.wg + (wgT - st.wg) * Math.min(1, dt * 5) : wgT) : null;
     let F = null;
