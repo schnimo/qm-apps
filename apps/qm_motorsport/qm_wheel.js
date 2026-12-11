@@ -168,7 +168,7 @@ class Wheel {
             this.firedFor = this.downAt; this.blockedUntil = now + REARM_MS;
             const action = this.settings.get('wheelAction') || 'flap';
             this.log.info('wheel: Cancel held ' + (now - this.downAt) + ' ms -> ' + action);
-            Promise.resolve().then(() => this.fire(action)).then((what) => { this.last = what || null; }).catch((e) => this.log.error('wheel fire', e));
+            Promise.resolve().then(() => this.fire(action)).then((what) => { this.last = what || null; }).catch((e) => { this.log.error('wheel fire', e); this.last = 'did not work (' + String(e && e.message || e).slice(0, 60) + ')'; });
         }
     }
 

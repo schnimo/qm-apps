@@ -1002,9 +1002,12 @@ mgu.run({
         async function sportToggle() {
             if (!fesSub || !fesSub.proxy || typeof ctx.signals.set !== 'function') return 'drive mode: not reachable on this car';
             if (driveNow == null) return 'drive mode: the car has not reported one yet';
-            const on = isSport(driveNow), target = on ? (sportBack != null && !isSport(sportBack) ? sportBack : null) : sportValue(driveNow);
+            // the way back: the mode before; after a restart in Sport (not known), Comfort when the car reports numbers
+            const n = Number(driveNow), plain = String(driveNow).trim() !== '' && !isNaN(n) && n >= 1 && n <= 3;
+            const on = isSport(driveNow), target = on ? (sportBack != null && !isSport(sportBack) ? sportBack : plain ? 4 : null) : sportValue(driveNow);
             if (target == null) return 'already in Sport (changed by hand: use the car\'s button)';
             if (!on) sportBack = driveNow;
+            const before = driveNow;
             await ctx.signals.set(fesSub.proxy, 'fesVehicleDynamicSwitchHMI', {
                 operationTargetModeDrivingExperience: target,
                 operationSetupStartUpModusDrivingExperience: 'SIGNAL_UNBEFUELLT',
@@ -1012,7 +1015,8 @@ mgu.run({
             }, 4000);
             log.info('wheel: drive mode ' + driveNow + ' -> ' + target);
             await new Promise((r) => setTimeout(r, 2500));
-            return isSport(driveNow) !== on ? (on ? 'Sport off' : 'Sport on') : 'the car did not change mode';
+            if (isSport(driveNow) !== on) { if (on) sportBack = null; return on ? 'Sport off' : 'Sport on'; }
+            return driveNow !== before ? 'the car went to another mode' : 'the car did not change mode';
         }
         const FLAP_NEXT = { flap: { OPEN: 'OEM' }, flapClose: { CLOSED: 'OEM' }, flapCycle: { OEM: 'OPEN', OPEN: 'CLOSED', CLOSED: 'OEM' } };
         const wheel = new (require('./qm_wheel').Wheel)(ctx, {
