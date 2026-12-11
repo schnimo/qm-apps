@@ -986,7 +986,8 @@ mgu.run({
         };
         /*
          * Steering-wheel shortcut (qm_wheel.js, Off unless turned on in Settings): hold the cruise Cancel key and QM
-         * switches the exhaust flap or the MHD map. Only while the car's live data is there (ignition on), never
+         * switches the exhaust flap or the MHD map, starts / stops (or marks) a log, Max Cooling, the cabin light, the
+         * boost light, the cluster widget or the HUD. Only while the car's live data is there (ignition on), never
          * while Stop all is on; the flap and the map go through the same presses as the screen's buttons.
          */
         const FLAP_NEXT = { flap: { OPEN: 'OEM' }, flapClose: { CLOSED: 'OEM' }, flapCycle: { OEM: 'OPEN', OPEN: 'CLOSED', CLOSED: 'OEM' } };
@@ -1000,6 +1001,34 @@ mgu.run({
                     const a = +settings.get('wheelMapA') || 1, b = +settings.get('wheelMapB') || 2, n = tune.map === a ? b : a;
                     await tune.setMap(n);
                     return 'map ' + n;
+                }
+                // the rest: the datalogger, Max Cooling and switches from Settings (each held press flips it)
+                if (action === 'log') {
+                    if (!logger) return null;
+                    if (logger.rec) { logger.stop(); return 'log saved'; }
+                    logger.start(); return logger.rec ? 'recording' : 'log could not start';
+                }
+                if (action === 'logMark') {
+                    if (!logger) return null;
+                    if (!logger.rec) { logger.start(); return logger.rec ? 'recording' : 'log could not start'; }
+                    logger.mark(); return 'marked';
+                }
+                if (action === 'cooling') {
+                    if (!tune.armed) return 'MHD is off in Settings';
+                    const on = tune.cooling !== 'ON';
+                    await tune.setCooling(on);
+                    return 'Max Cooling ' + (on ? 'on' : 'off');
+                }
+                const FLIP = { boostLight: ['ambientBoost', false, true], clusterWidget: ['clusterWidget', 'off', 'on'], hud: ['hud', 'off', 'on'] };
+                if (FLIP[action]) {
+                    const [k, off, on] = FLIP[action], now = settings.get(k), next = now === on ? off : on;
+                    settings.set(k, next, 'user');
+                    return k + ' ' + (next === on ? 'on' : 'off');
+                }
+                if (action === 'cabin') {     // the cabin light off, or back to the mode it had (one colour the first time)
+                    const m = settings.get('cabinMode');
+                    if (m && m !== 'off') { settings.set('wheelCabinLast', m, 'app'); settings.set('cabinMode', 'off', 'user'); return 'cabin light off'; }
+                    settings.set('cabinMode', settings.get('wheelCabinLast') || 'solid', 'user'); return 'cabin light on';
                 }
                 const T = FLAP_NEXT[action] || FLAP_NEXT.flap, cur = autoFlap.desired || 'OEM';
                 const next = T[cur] || (action === 'flapCycle' ? 'OPEN' : action === 'flapClose' ? 'CLOSED' : 'OPEN');
