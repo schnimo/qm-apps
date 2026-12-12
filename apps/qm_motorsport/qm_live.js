@@ -162,16 +162,98 @@ function phaseOf(d) {
     if (isNum(tg) && tg - b > 0.15) return ['SPOOLING', ORANGE];
     return ['ON BOOST', GOLD];
 }
+/* the hot side's glow: the same recolour qm_live_art's heat steps were made with, for the wastegate arm's pictures
+ * (drawn over the heat, so they must glow alike): copper-coloured metal takes a blackbody colour by its brightness */
+const armHot = {};
+function heatPx(src, lv, ramp) {
+    const s = lv[0], kb = lv[1], d = new Uint8Array(src.length);
+    for (let o = 0; o < src.length; o += 4) {
+        const R = src[o], G = src[o + 1], B = src[o + 2], lum = 0.3 * R + 0.59 * G + 0.11 * B;
+        const m = clamp(((R - B) - 5) / 16, 0, 1) * clamp((lum - 35) / 30, 0, 1), w = s * m;
+        d[o + 3] = 255;
+        if (w <= 0) { d[o] = R; d[o + 1] = G; d[o + 2] = B; continue; }
+        const tt = clamp(lum / 255 * kb, 0, 1);
+        let j = 1; while (j < ramp.length - 1 && ramp[j][0] < tt) j++;
+        const A = ramp[j - 1], Z = ramp[j], f = clamp((tt - A[0]) / ((Z[0] - A[0]) || 1), 0, 1);
+        for (let c = 0; c < 3; c++) d[o + c] = Math.round(src[o + c] * (1 - w) + (A[c + 1] + (Z[c + 1] - A[c + 1]) * f) * w);
+    }
+    return d;
+}
+/** The exhaust side's heat, 0..4 (worked out: no exhaust temperature from the car): load (boost, revs) heats it over
+ * seconds and it cools slower, as the metal does; idling warm it just shows. */
+function heatOf(d, st, dt) {
+    const run = d.rpm > 400, b = isNum(d.boost) ? Math.max(0, d.boost) : 0;
+    const want = !run ? 0 : clamp(0.6 + (d.rpm / 7000) * 1.2 + b * 2.2, 0, 4);
+    const h = isNum(st.heat) ? st.heat : want;
+    st.heat = h + (want - h) * Math.min(1, dt * (want > h ? 0.35 : 0.08));
+    return st.heat;
+}
+/* the flow: dots running along a path (base px), faded in and out at its ends */
+function along(path, f) {
+    let L = 0; const seg = [];
+    for (let i = 1; i < path.length; i++) { const l = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]); seg.push(l); L += l; }
+    let r = f * L;
+    for (let i = 0; i < seg.length; i++) {
+        if (r <= seg[i] || i === seg.length - 1) { const q = seg[i] ? Math.min(1, r / seg[i]) : 0, A = path[i], B = path[i + 1]; return [A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q, B[0] - A[0], B[1] - A[1]]; }
+        r -= seg[i];
+    }
+    return [path[0][0], path[0][1], 1, 0];
+}
+function stream(cv, F, path, n, ph, rgb, size, a, tail) {
+    for (let i = 0; i < n; i++) {
+        const f = (ph + i / n) % 1, p = along(path, f), fade = Math.sin(Math.PI * f) * a;
+        if (fade < 0.04) continue;
+        const x = F.x + p[0] * F.k, y = F.y + p[1] * F.k, dl = Math.hypot(p[2], p[3]) || 1, ux = p[2] / dl, uy = p[3] / dl, r = size * F.k;
+        cv.circle(x, y, r * 2.8, rgb.concat(Math.round(55 * fade)));
+        if (tail) {
+            cv.line(x - ux * r * tail * 2, y - uy * r * tail * 2, x - ux * r * tail, y - uy * r * tail, r * 0.9, rgb.concat(Math.round(70 * fade)));
+            cv.line(x - ux * r * tail, y - uy * r * tail, x, y, r * 1.5, rgb.concat(Math.round(160 * fade)));
+        }
+        cv.circle(x, y, r, rgb.concat(Math.round(255 * fade)));
+        cv.circle(x, y, r * 0.5, [255, 255, 240, Math.round(200 * fade)]);
+    }
+}
+function drawFlow(cv, F, fl, d, st, wg, heat) {
+    if (!fl || !(d.rpm > 400)) return;
+    const b = isNum(d.boost) ? Math.max(0, d.boost) : 0, ph = st.flow;
+    // air in: drawn into the compressor's eye, turning with the wheel as it goes
+    const I = fl.intake, cx = I[0][0], cy = I[0][1], an = I[3] * Math.PI / 180, ca = Math.cos(an), sa = Math.sin(an);
+    const P = (f, th) => {      // a point on its way in: from round the inlet, in front of it, to the eye
+        const rr = 1.55 - 1.4 * f, u = Math.cos(th) * rr, v = Math.sin(th) * rr;
+        return [F.x + (cx + (ca * I[1] * u - sa * I[2] * v) - 45 * (1 - f) * (1 - f)) * F.k, F.y + (cy + (sa * I[1] * u + ca * I[2] * v) + 18 * (1 - f) * (1 - f)) * F.k];
+    };
+    for (let i = 0; i < 10; i++) {
+        const f = (ph * 0.9 + i / 10) % 1, th = i * 2.399 + f * 1.8, f0 = Math.max(0, f - 0.12);
+        const al = Math.min(1, f * 4) * Math.min(1, (1 - f) * 3);
+        const a = P(f0, i * 2.399 + f0 * 1.8), q = P(f, th);
+        cv.line(a[0], a[1], q[0], q[1], 4 * F.k, [170, 215, 255, Math.round(130 * al)]);
+        cv.circle(q[0], q[1], 4 * F.k, [215, 238, 255, Math.round(240 * al)]);
+    }
+    // charge air on to the intercooler: cyan, warmer (gold) the hotter it comes out
+    const hot = isNum(d.iat) ? clamp((d.iat - 30) / 40, 0, 1) : 0;
+    const cc = [Math.round(34 + (245 - 34) * hot), Math.round(211 + (184 - 211) * hot), Math.round(238 + (20 - 238) * hot)];
+    stream(cv, F, fl.charge, 8, ph * 1.3, cc, 4.6, 0.6 + Math.min(0.4, b), 3);
+    // exhaust in from the manifold's runners, out through the turbine; what the wastegate lets by goes round it
+    const ec = heat > 2.5 ? [255, 236, 160] : [255, 196, 90];       // hot gas: brighter than the metal it runs in
+    fl.ex.forEach((p, k) => stream(cv, F, p, 5, ph * 1.1 + k * 0.29, ec, 4.4, 1, 3));
+    const open = isNum(wg) ? wg / 100 : 0.3;
+    stream(cv, F, fl.out, 5, ph * 1.2, [255, 214, 130], 5 * (1 - open * 0.4), 0.9 * (1 - open * 0.5), 3);
+    if (open > 0.05) stream(cv, F, fl.bypass, 5, ph * 1.25 + 0.5, [255, 170, 80], 4.2, Math.min(1, open * 1.8), 3);
+}
 function drawTurbo(cv, t, d, st, o, box, cols) {
     const art = artOf(), now = t;
     const dt = clamp(now - (st.tT || now), 0, 0.2); st.tT = now;
     const pr = pressureRatio(d.boost, o.baro), N = turboSpeed(pr, d.ambient, d.rpm);
-    // the wheel turns with the worked-out shaft speed (a picture of it: real turbos turn far faster than a screen shows)
-    const rate = isNum(N) ? 0.3 + N / 40000 : 0;      // turns a second, drawn
-    // at most one picture of the wheel a frame: faster would step it backwards on screen (a film's wagon wheel); the
-    // blurred pictures, 60° apart, one a frame read as a fast spin
-    const step = Math.min(rate * dt, rate > 1.3 ? 1 / 6 : 0.9 / 12);
-    st.wheel = ((st.wheel || 0) + step) % 1;
+    // the wheel: how fast it turns on screen (blades a second, eased like a turbo spooling); a turbo is far too fast to
+    // show, so running it is a blur that drifts round, harder with boost; stopped (or slowing to a stop) the blades show
+    const want = isNum(N) ? 4 + N / 9000 : 0;
+    st.vr = isNum(st.vr) ? st.vr + (want - st.vr) * Math.min(1, dt * (want > st.vr ? 2.5 : 0.7)) : want;
+    if (st.vr < 0.05 && want === 0) st.vr = 0;
+    const set = st.vr < 1.2 ? 0 : st.vr < 19 ? 1 : 2;
+    st.wheel = ((st.wheel || 0) + Math.min(st.vr * dt, set ? 0.3 : 0.2)) % 1;     // blades (one picture's turn) per frame: under half, or it would seem to run backwards
+    // the flow's clock: faster with revs and boost
+    st.flow = ((st.flow || 0) + dt * (d.rpm > 400 ? 0.18 + d.rpm / 9000 + (isNum(d.boost) ? Math.max(0, d.boost) : 0) * 0.5 : 0)) % 1;
+    const heat = heatOf(d, st, dt), hl = Math.round(heat);
     const wgT = wgEstimate(d);
     st.wg = isNum(wgT) ? (isNum(st.wg) ? st.wg + (wgT - st.wg) * Math.min(1, dt * 5) : wgT) : null;
     let F = null;
@@ -180,10 +262,21 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         F = fit(base.w, base.h, box.x + 110, box.y, box.w - 220, box.h);
         const k = F.k;
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
-            const W = T.wheel, fast = rate > 1.3, n = fast ? W.blur.length : W.frames.length, i = Math.floor(st.wheel * n) % n;
-            pic(cv, (fast ? 0x20 : 0x10) + i, (fast ? 'twb' : 'tw') + i, (fast ? W.blur : W.frames)[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
+            const H = T.heat;
+            if (H && hl > 0) pic(cv, 0x50 + hl - 1, 'th' + hl, H.levels[hl - 1], F.x + H.x * k, F.y + H.y * k, H.w * k, H.h * k);
+            const W = T.wheel, list = set === 2 ? (W.blur2 || W.blur) : set === 1 ? W.blur : W.frames, n = list.length, i = Math.floor(st.wheel * n) % n;
+            pic(cv, (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x10) + i, (set === 2 ? 'twc' : set === 1 ? 'twb' : 'tw') + i, list[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
             const A = T.arm, ai = Math.round(clamp(isNum(st.wg) ? st.wg : 0, 0, 100) / 10);
-            pic(cv, 0x30 + ai, 'ta' + ai, A.frames[ai], F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
+            if (H && hl > 0 && (typeof cv.image === 'function' || typeof cv.drawImage === 'function')) {
+                // the arm glowing like the housing under it: worked out once per position and step, sent as one picture
+                const key = ai + ':' + hl, art2 = require('./qm_live_art');
+                if (!armHot[key]) { const p = art2.pic('ta' + ai, A.frames[ai]); if (p) armHot[key] = heatPx(p.d, H.lv[hl - 1], H.ramp); }
+                if (armHot[key] && typeof cv.image === 'function') {
+                    if (st.armKey !== key) { require('./kit/record').setImage(ID + 0x3f, A.w, A.h, armHot[key]); st.armKey = key; }
+                    cv.image(ID + 0x3f, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
+                } else if (armHot[key]) cv.drawImage(armHot[key], A.w, A.h, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
+            } else pic(cv, 0x30 + ai, 'ta' + ai, A.frames[ai], F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
+            drawFlow(cv, F, T.flow, d, st, st.wg, heat);
         } else F = null;
     }
     // leaders, each to where it is on the turbo: boost on the compressor's outlet pipe, charge air at its end (on to
