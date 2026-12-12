@@ -240,6 +240,119 @@ function drawFlow(cv, F, fl, d, st, wg, heat) {
     stream(cv, F, fl.out, 5, ph * 1.2, [255, 214, 130], 5 * (1 - open * 0.4), 0.9 * (1 - open * 0.5), 3);
     if (open > 0.05) stream(cv, F, fl.bypass, 5, ph * 1.25 + 0.5, [255, 170, 80], 4.2, Math.min(1, open * 1.8), 3);
 }
+/* ---- the compressor wheel: vector shapes, drawn every frame (sharp at any size, turning smoothly) ----
+ * Over the one turbo picture: a dark bore backing over the drawing's own (still) blades, inside the bore's opening;
+ * then a 9-blade billet wheel. The wheel is a circle in its own plane that turns there; the bore's tilt and squash
+ * (an ellipse fitted on the drawing) are applied after, so it turns in perspective without wobbling. The silver
+ * lip's shadow falls on it, and the bore's ink rim is drawn over the blade tips, which tuck under it.
+ * o.wheel: { align: red outline, dx / dy px, size / squash %, tilt deg } to line it up (Settings > Live view). */
+const WH = { c: [265.31, 322.34], a: 45.80, b: 59.22, ang: 161.97, nut: [-10.30, 3.35], n: 9 };
+const INK = '#111317';
+function wheelXf(F, adj) {
+    const A = (WH.ang + (+adj.tilt || 0)) * Math.PI / 180, s = (+adj.size || 100) / 100, q = (+adj.squash || 100) / 100;
+    const ca = Math.cos(A), sa = Math.sin(A), a = WH.a * s * q, b = WH.b * s;
+    const cx = WH.c[0] + (+adj.dx || 0), cy = WH.c[1] + (+adj.dy || 0);
+    const P = (x, y, ox, oy) => [F.x + (cx + (ox || 0) + ca * a * x - sa * b * y) * F.k, F.y + (cy + (oy || 0) + sa * a * x + ca * b * y) * F.k];
+    // a screen direction into the wheel's plane (for the light): M^-1 d
+    const toWheel = (dx, dy) => Math.atan2((-sa * dx + ca * dy) / b, (ca * dx + sa * dy) / a);
+    return { P, toWheel, nut: [WH.nut[0] * s, WH.nut[1] * s] };
+}
+const mixc = (A, B, t) => [0, 1, 2].map((j) => Math.round(A[j] + (B[j] - A[j]) * clamp(t, 0, 1)));
+function ellipsePts(X, r, n, ox, oy) { const out = []; for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; out.push(X.P(Math.cos(t) * r, Math.sin(t) * r, ox, oy)); } return out; }
+function closed(pts) { return pts.concat([pts[0]]); }
+const R0 = 0.33;
+function bladeShape(phi0) {
+    // in the wheel's plane: a swept leading edge (lp), the trailing edge (tp) a width behind it; the tips (to 112 %)
+    // are cut by the bore's rim (r = 1), along it
+    const lp = [], tp = [], n = 10;
+    const le = (r) => phi0 + 0.5 * Math.pow((r - R0) / (1.12 - R0), 1.35);
+    const w = (r) => 0.50 - 0.15 * (r - R0) / (1.12 - R0);
+    for (let i = 0; i <= n; i++) { const r = R0 + (1 - R0) * i / n; lp.push([r, le(r)]); tp.push([r, le(r) - w(r)]); }
+    return { lp, tp, le, w };
+}
+function polar(X, r, ph, ox, oy) { return X.P(Math.cos(ph) * r, Math.sin(ph) * r, ox, oy); }
+function drawBlades(cv, X, theta, phiL, opt) {
+    const pitch = Math.PI * 2 / WH.n, al = opt.alpha == null ? 255 : opt.alpha;
+    for (let i = 0; i < WH.n; i++) {
+        const B = bladeShape(theta + i * pitch);
+        const face = B.lp.map(([r, p]) => polar(X, r, p));
+        const tipA = B.lp[B.lp.length - 1][1], tipB = B.tp[B.tp.length - 1][1];
+        for (let k = 1; k < 4; k++) face.push(polar(X, 1, tipA + (tipB - tipA) * k / 4));
+        for (let j = B.tp.length - 1; j >= 0; j--) face.push(polar(X, B.tp[j][0], B.tp[j][1]));
+        // the light on it: by where it points (the light stays, the blades turn through it)
+        const mid = B.le(0.7) - B.w(0.7) / 2, t = 0.5 + 0.5 * Math.cos(mid - phiL);
+        const col = mixc([78, 86, 98], [206, 213, 222], Math.pow(t, 0.9));
+        cv.fill(face, col.concat(al));
+        if (opt.detail) {
+            // the shadow side (trailing third) and the bright machined edge
+            const sh = [], hi = [];
+            for (let j = 1; j < B.lp.length; j++) { const r = B.lp[j][0]; sh.push(polar(X, r, B.le(r) - B.w(r) * 0.66)); }
+            for (let j = B.lp.length - 1; j >= 1; j--) { const r = B.lp[j][0]; sh.push(polar(X, r, B.le(r) - B.w(r))); }
+            cv.fill(sh, mixc([44, 50, 59], [96, 104, 115], t).concat(al));
+            for (let j = 1; j < B.lp.length; j++) { const r = B.lp[j][0]; hi.push(polar(X, r, B.le(r))); }
+            for (let j = B.lp.length - 1; j >= 1; j--) { const r = B.lp[j][0]; hi.push(polar(X, r, B.le(r) - B.w(r) * (0.1 + 0.06 * t))); }
+            cv.fill(hi, mixc([176, 184, 194], [252, 253, 255], t).concat(al));
+            cv.polyline(closed(face), opt.ink, INK);
+        }
+    }
+}
+function drawWheelVec(cv, F, st, set, adj, t) {
+    const X = wheelXf(F, adj || {}), k = F.k, th = st.wAng || 0, pitch = Math.PI * 2 / WH.n;
+    const phiL = X.toWheel(-0.55, -1);                                  // the light: from the upper left
+    // the dark bore backing, over the drawing's own blades (#0b0d10 in the middle to #1e2229 at the rim)
+    [[1.0, [30, 34, 41]], [0.82, [24, 28, 34]], [0.62, [17, 20, 25]], [0.42, [11, 13, 16]]].forEach(([r, c]) => cv.fill(ellipsePts(X, r, 56), c));
+    const ink = 1.5 * k;
+    if (set === 0) drawBlades(cv, X, th, phiL, { detail: true, ink });
+    else if (set === 1) {
+        // turning: the blades smeared a little round (ghosts behind each), the edges kept
+        for (let g = 4; g >= 1; g--) drawBlades(cv, X, th - g * pitch * 0.09, phiL, { alpha: 70, detail: false });
+        drawBlades(cv, X, th, phiL, { detail: true, ink: ink * 0.8, alpha: 200 });
+    } else {
+        // flat out: a spinning disc, the blades only a shimmer in it
+        cv.fill(ellipsePts(X, 0.99, 56), [122, 130, 141, 150]);
+        for (let g = 0; g < 6; g++) drawBlades(cv, X, th - g * pitch * 0.16, phiL, { alpha: 34, detail: false });
+        [0.55, 0.78, 0.93].forEach((r, i) => cv.polyline(closed(ellipsePts(X, r, 56)), 0.8 * k, [205, 212, 222, 60 - i * 12]));
+    }
+    // the silver lip's shadow on the wheel (an inset shadow from the upper left, ~4 / 6 px)
+    const sd = X.toWheel(-0.55, -0.85), N = 48;
+    for (let i = 0; i < N; i++) {
+        const a0 = i / N * Math.PI * 2, a1 = (i + 1) / N * Math.PI * 2;
+        const dep = (a) => 0.045 + 0.11 * Math.max(0, Math.cos(a - sd));
+        const q = [polar(X, 1, a0), polar(X, 1, a1), polar(X, 1 - dep(a1), a1), polar(X, 1 - dep(a0), a0)];
+        cv.fill(q, [0, 0, 0, Math.round(150 * (0.35 + 0.65 * Math.max(0, Math.cos((a0 + a1) / 2 - sd))))]);
+    }
+    // the hub: the collar (still round, it turns in place), the nose cylinder, the hex nut, its boss
+    const nut = X.nut, ndir = Math.atan2(nut[1], nut[0]);
+    cv.fill(ellipsePts(X, 0.31, 40), [186, 194, 204]); cv.polyline(closed(ellipsePts(X, 0.31, 40)), ink, INK);
+    const cyl0 = ellipsePts(X, 0.235, 40, nut[0] * 0.35, nut[1] * 0.35), cyl1 = ellipsePts(X, 0.235, 40, nut[0] * 0.62, nut[1] * 0.62);
+    cv.fill(cyl0, [150, 158, 169]); cv.fill(cyl1, [150, 158, 169]);
+    const side = X.toWheel(-nut[1], nut[0]);
+    const tA = [polar(X, 0.235, side, nut[0] * 0.35, nut[1] * 0.35), polar(X, 0.235, side + Math.PI, nut[0] * 0.35, nut[1] * 0.35)];
+    const tB = [polar(X, 0.235, side, nut[0] * 0.62, nut[1] * 0.62), polar(X, 0.235, side + Math.PI, nut[0] * 0.62, nut[1] * 0.62)];
+    cv.fill([tA[0], tA[1], tB[1], tB[0]], [150, 158, 169]);
+    cv.line(tA[0][0], tA[0][1], tB[0][0], tB[0][1], ink, INK); cv.line(tA[1][0], tA[1][1], tB[1][0], tB[1][1], ink, INK);
+    const hexAt = (f, r) => { const out = []; for (let j = 0; j < 6; j++) out.push(polar(X, r, th + j * Math.PI / 3, nut[0] * f, nut[1] * f)); return out; };
+    const hb = hexAt(0.62, 0.19), ht = hexAt(1, 0.19);
+    for (let j = 0; j < 6; j++) {          // the flats facing us: away from where the nose points
+        const am = th + (j + 0.5) * Math.PI / 3, P0 = polar(X, 1, am), Pc = X.P(0, 0);
+        const nx = P0[0] - Pc[0], ny = P0[1] - Pc[1];
+        if (nx * nut[0] + ny * nut[1] > 0) continue;
+        const lit = 0.5 + 0.5 * Math.cos(am - phiL);
+        const qd = [hb[j], hb[(j + 1) % 6], ht[(j + 1) % 6], ht[j]];
+        cv.fill(qd, mixc([96, 104, 115], [214, 220, 228], lit)); cv.polyline(closed(qd), ink * 0.9, INK);
+    }
+    cv.fill(ht, [222, 227, 234]); cv.polyline(closed(ht), ink, INK);
+    const bo = ellipsePts(X, 0.105, 28, nut[0] * 1.12, nut[1] * 1.12);
+    cv.fill(bo, [236, 240, 245]); cv.polyline(closed(bo), ink * 0.9, INK);
+    cv.fill(ellipsePts(X, 0.048, 20, nut[0] * 1.16, nut[1] * 1.16), [24, 27, 32]);
+    // the bore's ink rim over the blade tips
+    cv.polyline(closed(ellipsePts(X, 1.0, 72)), 1.8 * k, INK);
+    if (adj && adj.align) {     // lining it up: the mask in bright red, its centre and axes
+        cv.polyline(closed(ellipsePts(X, 1.0, 72)), 2 * k, [255, 40, 40]);
+        const c0 = X.P(0, 0), ax = X.P(1, 0), ay = X.P(0, 1);
+        cv.line(c0[0], c0[1], ax[0], ax[1], 1.5 * k, [255, 40, 40]); cv.line(c0[0], c0[1], ay[0], ay[1], 1.5 * k, [255, 120, 40]);
+    }
+}
 function drawTurbo(cv, t, d, st, o, box, cols) {
     const art = artOf(), now = t;
     const dt = clamp(now - (st.tT || now), 0, 0.2); st.tT = now;
@@ -249,8 +362,10 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     const want = isNum(N) ? 4 + N / 9000 : 0;
     st.vr = isNum(st.vr) ? st.vr + (want - st.vr) * Math.min(1, dt * (want > st.vr ? 2.5 : 0.7)) : want;
     if (st.vr < 0.05 && want === 0) st.vr = 0;
-    const set = st.vr < 1.2 ? 0 : st.vr < 19 ? 1 : 2;
-    st.wheel = ((st.wheel || 0) + Math.min(st.vr * dt, set ? 0.3 : 0.2)) % 1;     // blades (one picture's turn) per frame: under half, or it would seem to run backwards
+    const set = st.vr < 1.5 ? 0 : st.vr < 16 ? 1 : 2;
+    // the vector wheel's angle: at most 0.25 (still sharp) / 0.45 of a blade's spacing per frame, under half, or it
+    // would seem to run backwards (the blur's ghosts show the rest)
+    st.wAng = ((st.wAng || 0) + Math.min(st.vr * dt, set ? 0.45 : 0.25) * Math.PI * 2 / WH.n) % (Math.PI * 2);
     // the flow's clock: faster with revs and boost
     st.flow = ((st.flow || 0) + dt * (d.rpm > 400 ? 0.18 + d.rpm / 9000 + (isNum(d.boost) ? Math.max(0, d.boost) : 0) * 0.5 : 0)) % 1;
     const heat = heatOf(d, st, dt), hl = Math.round(heat);
@@ -264,8 +379,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
             const H = T.heat;
             if (H && hl > 0) pic(cv, 0x50 + hl - 1, 'th' + hl, H.levels[hl - 1], F.x + H.x * k, F.y + H.y * k, H.w * k, H.h * k);
-            const W = T.wheel, list = set === 2 ? (W.blur2 || W.blur) : set === 1 ? W.blur : W.frames, n = list.length, i = Math.floor(st.wheel * n) % n;
-            pic(cv, (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x10) + i, (set === 2 ? 'twc' : set === 1 ? 'twb' : 'tw') + i, list[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
+            drawWheelVec(cv, F, st, set, o.wheel, t);
             const A = T.arm, ai = Math.round(clamp(isNum(st.wg) ? st.wg : 0, 0, 100) / 10);
             if (H && hl > 0 && (typeof cv.image === 'function' || typeof cv.drawImage === 'function')) {
                 // the arm glowing like the housing under it: worked out once per position and step, sent as one picture

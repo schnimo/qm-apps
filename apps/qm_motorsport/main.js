@@ -1206,7 +1206,8 @@ mgu.run({
                 return usingDemo() || (fuelT[fk] && Date.now() - fuelT[fk] < 15000) ? d[k] : null;
             };
             const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat') });
-            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', sensorFaults: engineCodes() };
+            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', sensorFaults: engineCodes(),
+                wheel: { align: settings.get('turboWheelAlign') === true, dx: settings.get('turboWheelDx'), dy: settings.get('turboWheelDy'), size: settings.get('turboWheelSize'), squash: settings.get('turboWheelSquash'), tilt: settings.get('turboWheelTilt') } };
             const now = Date.now() / 1000;
             if (side) {     // full screen, right of the rail
                 cv.xf(side.s, side.w * side.s, side.oy);

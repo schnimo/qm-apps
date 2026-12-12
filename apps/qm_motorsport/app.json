@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
   "iconGlyph": "gauge",
@@ -1435,6 +1435,12 @@
       "default": false,
       "group": "Pull Report"
     },
+    {"key": "turboWheelAlign", "label": "Turbo wheel: alignment outline", "type": "bool", "default": false, "group": "Live view"},
+    {"key": "turboWheelDx", "label": "Turbo wheel: move right (+) / left (-)", "type": "number", "default": 0, "group": "Live view", "unit": "px", "steps": [-12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "when": {"turboWheelAlign": true}},
+    {"key": "turboWheelDy", "label": "Turbo wheel: move down (+) / up (-)", "type": "number", "default": 0, "group": "Live view", "unit": "px", "steps": [-12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "when": {"turboWheelAlign": true}},
+    {"key": "turboWheelSize", "label": "Turbo wheel: size", "type": "number", "default": 100, "group": "Live view", "unit": "%", "steps": [90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110], "when": {"turboWheelAlign": true}},
+    {"key": "turboWheelSquash", "label": "Turbo wheel: width", "type": "number", "default": 100, "group": "Live view", "unit": "%", "steps": [90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110], "when": {"turboWheelAlign": true}},
+    {"key": "turboWheelTilt", "label": "Turbo wheel: tilt", "type": "number", "default": 0, "group": "Live view", "unit": "deg", "steps": [-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8], "when": {"turboWheelAlign": true}},
     {
       "key": "portInjection",
       "label": "Port injection fitted?",
