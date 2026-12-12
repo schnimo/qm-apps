@@ -240,154 +240,6 @@ function drawFlow(cv, F, fl, d, st, wg, heat) {
     stream(cv, F, fl.out, 5, ph * 1.2, [255, 214, 130], 5 * (1 - open * 0.4), 0.9 * (1 - open * 0.5), 3);
     if (open > 0.05) stream(cv, F, fl.bypass, 5, ph * 1.25 + 0.5, [255, 170, 80], 4.2, Math.min(1, open * 1.8), 3);
 }
-/* ---- the compressor wheel: vector shapes, drawn every frame (sharp at any size, turning smoothly) ----
- * Over the one turbo picture. The wheel fills the inlet edge to edge: it sits just behind the inlet's front opening
- * (the inner edge of its silver lip, an ellipse fitted on the drawing), as wide as the tube, a little in, so the lip
- * covers its near (upper) side as a real one would, and on the far side a sliver of the tube's wall shows. Everything
- * of the wheel is cut to that opening: what lies outside it is behind the lip. The wheel is a circle in its own plane
- * that turns there; the tilt and squash come after, so it turns in perspective without wobbling.
- * o.wheel: { align: red outline, dx / dy px, size / squash %, tilt deg } to line it up (Settings > Live view). */
-const WO = { c: [253.01, 328.40], a: 69.51, b: 83.03, ang: 168.67 };          // the inlet's opening (base px)
-const WDEPTH = 5, WAXIS = [-0.980, 0.197], WN = 9;                            // how far in; the axis on screen (toward us)
-const INK = '#111317';
-function wheelXf(F, adj) {
-    const A = (WO.ang + (+adj.tilt || 0)) * Math.PI / 180, s = (+adj.size || 100) / 100, q = (+adj.squash || 100) / 100;
-    const ca = Math.cos(A), sa = Math.sin(A), a = WO.a * s * q, b = WO.b * s;
-    const ox = WO.c[0] + (+adj.dx || 0), oy = WO.c[1] + (+adj.dy || 0);
-    const wx = ox - WAXIS[0] * WDEPTH * s, wy = oy - WAXIS[1] * WDEPTH * s;     // the wheel's plane: a little in
-    const S = (x, y) => [F.x + x * F.k, F.y + y * F.k];
-    // wheel plane -> screen; ox / oy: an offset along the axis (base px), for the nose
-    const P = (x, y, dx, dy) => S(wx + (dx || 0) + ca * a * x - sa * b * y, wy + (dy || 0) + sa * a * x + ca * b * y);
-    const O = (x, y) => S(ox + ca * a * x - sa * b * y, oy + sa * a * x + ca * b * y);          // the opening
-    // screen -> the opening's unit circle (to cut to it)
-    const toO = (p) => { const X = (p[0] - F.x) / F.k - ox, Y = (p[1] - F.y) / F.k - oy; return [(ca * X + sa * Y) / a, (-sa * X + ca * Y) / b]; };
-    const fromO = (u) => O(u[0], u[1]);
-    const toWheel = (dx, dy) => Math.atan2((-sa * dx + ca * dy) / b, (ca * dx + sa * dy) / a);
-    const nose = 0.29 * b * 0.55;                                               // the nut's reach toward us, px
-    return { P, O, toO, fromO, toWheel, nut: [WAXIS[0] * nose, WAXIS[1] * nose] };
-}
-const mixc = (A, B, t) => [0, 1, 2].map((j) => Math.round(A[j] + (B[j] - A[j]) * clamp(t, 0, 1)));
-// cutting to the opening (r <= RC in its unit circle; a hair past the lip's ink so nothing shows round it)
-const RC = 1.01, NC = 64, CIRC = Array.from({ length: NC }, (_, i) => [Math.cos(i / NC * Math.PI * 2) * RC, Math.sin(i / NC * Math.PI * 2) * RC]);
-function clipPoly(X, pts) {
-    let out = pts.map(X.toO);
-    for (let i = 0; i < NC && out.length; i++) {
-        const A = CIRC[i], B = CIRC[(i + 1) % NC], ex = B[0] - A[0], ey = B[1] - A[1];
-        const inside = (p) => ex * (p[1] - A[1]) - ey * (p[0] - A[0]) >= 0;
-        const cut = (p, q) => { const d1 = ex * (p[1] - A[1]) - ey * (p[0] - A[0]), d2 = ex * (q[1] - A[1]) - ey * (q[0] - A[0]), t = d1 / (d1 - d2); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; };
-        const inp = out; out = [];
-        for (let j = 0; j < inp.length; j++) {
-            const P0 = inp[j], P1 = inp[(j + 1) % inp.length], i0 = inside(P0), i1 = inside(P1);
-            if (i0) out.push(P0);
-            if (i0 !== i1) out.push(cut(P0, P1));
-        }
-    }
-    return out.length >= 3 ? out.map(X.fromO) : null;
-}
-function cfill(cv, X, pts, c) { const q = clipPoly(X, pts); if (q) cv.fill(q, c); }
-function cline(cv, X, pts, w, c, close) {
-    const L = close ? pts.concat([pts[0]]) : pts, R2 = 1.0;
-    for (let i = 1; i < L.length; i++) {
-        let p = X.toO(L[i - 1]), q = X.toO(L[i]);
-        const ina = p[0] * p[0] + p[1] * p[1] <= R2, inb = q[0] * q[0] + q[1] * q[1] <= R2;
-        if (!ina && !inb) continue;
-        if (!ina || !inb) {      // cut the segment at the circle
-            const dx = q[0] - p[0], dy = q[1] - p[1], A = dx * dx + dy * dy, B = 2 * (p[0] * dx + p[1] * dy), C = p[0] * p[0] + p[1] * p[1] - R2;
-            const D = Math.sqrt(Math.max(0, B * B - 4 * A * C)), t = ina ? (-B + D) / (2 * A) : (-B - D) / (2 * A);
-            const m = [p[0] + dx * t, p[1] + dy * t];
-            if (ina) q = m; else p = m;
-        }
-        const a = X.fromO(p), b = X.fromO(q);
-        cv.line(a[0], a[1], b[0], b[1], w, c);
-    }
-}
-function ellipsePts(X, r, n, ox, oy) { const out = []; for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; out.push(X.P(Math.cos(t) * r, Math.sin(t) * r, ox, oy)); } return out; }
-const R0 = 0.30;
-function bladeShape(phi0) {
-    // in the wheel's plane: a swept leading edge, the trailing edge a width behind it, out past the tube's wall (to
-    // 112 %): the opening cuts them
-    const lp = [], tp = [], n = 12, RT = 1.12;
-    const le = (r) => phi0 + 0.5 * Math.pow((r - R0) / (RT - R0), 1.35);
-    const w = (r) => 0.50 - 0.15 * (r - R0) / (RT - R0);
-    for (let i = 0; i <= n; i++) { const r = R0 + (RT - R0) * i / n; lp.push([r, le(r)]); tp.push([r, le(r) - w(r)]); }
-    return { lp, tp, le, w, RT };
-}
-function polar(X, r, ph, ox, oy) { return X.P(Math.cos(ph) * r, Math.sin(ph) * r, ox, oy); }
-function drawBlades(cv, X, theta, phiL, opt) {
-    const pitch = Math.PI * 2 / WN, al = opt.alpha == null ? 255 : opt.alpha;
-    for (let i = 0; i < WN; i++) {
-        const B = bladeShape(theta + i * pitch);
-        const face = B.lp.map(([r, p]) => polar(X, r, p)).concat(B.tp.slice().reverse().map(([r, p]) => polar(X, r, p)));
-        const mid = B.le(0.7) - B.w(0.7) / 2, t = 0.5 + 0.5 * Math.cos(mid - phiL);     // the light stays, the blades turn through it
-        cfill(cv, X, face, mixc([78, 86, 98], [206, 213, 222], Math.pow(t, 0.9)).concat(al));
-        if (opt.detail) {
-            const sh = [], hi = [];
-            for (let j = 1; j < B.lp.length; j++) { const r = B.lp[j][0]; sh.push(polar(X, r, B.le(r) - B.w(r) * 0.66)); }
-            for (let j = B.lp.length - 1; j >= 1; j--) { const r = B.lp[j][0]; sh.push(polar(X, r, B.le(r) - B.w(r))); }
-            cfill(cv, X, sh, mixc([44, 50, 59], [96, 104, 115], t).concat(al));
-            for (let j = 1; j < B.lp.length; j++) { const r = B.lp[j][0]; hi.push(polar(X, r, B.le(r))); }
-            for (let j = B.lp.length - 1; j >= 1; j--) { const r = B.lp[j][0]; hi.push(polar(X, r, B.le(r) - B.w(r) * (0.1 + 0.06 * t))); }
-            cfill(cv, X, hi, mixc([176, 184, 194], [252, 253, 255], t).concat(al));
-            cline(cv, X, face, opt.ink, INK, true);
-        }
-    }
-}
-function drawWheelVec(cv, F, st, set, adj, t) {
-    const X = wheelXf(F, adj || {}), k = F.k, th = st.wAng || 0, pitch = Math.PI * 2 / WN;
-    const phiL = X.toWheel(-0.55, -1);                                  // the light: from the upper left
-    // the wheel's dark bore backing, as wide as the tube (over the drawing's own blades): #0b0d10 middle, #1e2229 rim
-    [[1.0, [30, 34, 41]], [0.82, [24, 28, 34]], [0.62, [17, 20, 25]], [0.42, [11, 13, 16]]].forEach(([r, c]) => cfill(cv, X, ellipsePts(X, r, 64), c));
-    const ink = 1.5 * k;
-    if (set === 0) drawBlades(cv, X, th, phiL, { detail: true, ink });
-    else if (set === 1) {
-        for (let g = 4; g >= 1; g--) drawBlades(cv, X, th - g * pitch * 0.09, phiL, { alpha: 70, detail: false });
-        drawBlades(cv, X, th, phiL, { detail: true, ink: ink * 0.8, alpha: 200 });
-    } else {
-        cfill(cv, X, ellipsePts(X, 1.0, 64), [122, 130, 141, 150]);
-        for (let g = 0; g < 6; g++) drawBlades(cv, X, th - g * pitch * 0.16, phiL, { alpha: 34, detail: false });
-        [0.55, 0.78, 0.93].forEach((r, i) => cline(cv, X, ellipsePts(X, r, 64), 0.8 * k, [205, 212, 222, 60 - i * 12], true));
-    }
-    // the lip's shadow on the wheel, deepest under its upper (near) side
-    const sd = Math.atan2(-WAXIS[1], -WAXIS[0]), N = 48;
-    for (let i = 0; i < N; i++) {
-        const a0 = i / N * Math.PI * 2, a1 = (i + 1) / N * Math.PI * 2, am = (a0 + a1) / 2;
-        const u0 = [Math.cos(a0), Math.sin(a0)], u1 = [Math.cos(a1), Math.sin(a1)];
-        const sc = (u) => { const sp = X.fromO(u), c0 = X.fromO([0, 0]); return Math.cos(Math.atan2(sp[1] - c0[1], sp[0] - c0[0]) - sd); };
-        const dep = (u) => 0.04 + 0.12 * Math.max(0, sc(u));
-        const q = [X.fromO(u0), X.fromO(u1), X.fromO([u1[0] * (1 - dep(u1)), u1[1] * (1 - dep(u1))]), X.fromO([u0[0] * (1 - dep(u0)), u0[1] * (1 - dep(u0))])];
-        cv.fill(q, [0, 0, 0, Math.round(150 * (0.3 + 0.7 * Math.max(0, sc([Math.cos(am), Math.sin(am)]))))]);
-    }
-    // the hub: collar, nose cylinder, hex nut, boss (it all reaches toward us, past the blades)
-    const nut = X.nut;
-    cfill(cv, X, ellipsePts(X, 0.30, 40), [186, 194, 204]); cline(cv, X, ellipsePts(X, 0.30, 40), ink, INK, true);
-    const f0 = 0.35, f1 = 0.62;
-    const cyl0 = ellipsePts(X, 0.225, 40, nut[0] * f0, nut[1] * f0), cyl1 = ellipsePts(X, 0.225, 40, nut[0] * f1, nut[1] * f1);
-    cfill(cv, X, cyl0, [150, 158, 169]); cfill(cv, X, cyl1, [150, 158, 169]);
-    const side = X.toWheel(-nut[1], nut[0]);
-    const tA = [polar(X, 0.225, side, nut[0] * f0, nut[1] * f0), polar(X, 0.225, side + Math.PI, nut[0] * f0, nut[1] * f0)];
-    const tB = [polar(X, 0.225, side, nut[0] * f1, nut[1] * f1), polar(X, 0.225, side + Math.PI, nut[0] * f1, nut[1] * f1)];
-    cfill(cv, X, [tA[0], tA[1], tB[1], tB[0]], [150, 158, 169]);
-    cline(cv, X, [tA[0], tB[0]], ink, INK); cline(cv, X, [tA[1], tB[1]], ink, INK);
-    const hexAt = (f, r) => { const out = []; for (let j = 0; j < 6; j++) out.push(polar(X, r, th + j * Math.PI / 3, nut[0] * f, nut[1] * f)); return out; };
-    const hb = hexAt(f1, 0.185), ht = hexAt(1, 0.185), c0 = X.P(0, 0);
-    for (let j = 0; j < 6; j++) {          // the flats facing us: away from where the nose points
-        const am = th + (j + 0.5) * Math.PI / 3, P0 = polar(X, 1, am);
-        if ((P0[0] - c0[0]) * nut[0] + (P0[1] - c0[1]) * nut[1] > 0) continue;
-        const lit = 0.5 + 0.5 * Math.cos(am - phiL), qd = [hb[j], hb[(j + 1) % 6], ht[(j + 1) % 6], ht[j]];
-        cfill(cv, X, qd, mixc([96, 104, 115], [214, 220, 228], lit)); cline(cv, X, qd, ink * 0.9, INK, true);
-    }
-    cfill(cv, X, ht, [222, 227, 234]); cline(cv, X, ht, ink, INK, true);
-    const bo = ellipsePts(X, 0.10, 28, nut[0] * 1.12, nut[1] * 1.12);
-    cfill(cv, X, bo, [236, 240, 245]); cline(cv, X, bo, ink * 0.9, INK, true);
-    cfill(cv, X, ellipsePts(X, 0.046, 20, nut[0] * 1.16, nut[1] * 1.16), [24, 27, 32]);
-    // the lip's inner edge, inked over the wheel's cut edge
-    const rim = []; for (let i = 0; i < 72; i++) rim.push(X.O(Math.cos(i / 72 * Math.PI * 2), Math.sin(i / 72 * Math.PI * 2)));
-    cv.polyline(rim.concat([rim[0]]), 1.8 * k, INK);
-    if (adj && adj.align) {     // lining it up: the opening in bright red, the wheel's plane in orange
-        cv.polyline(rim.concat([rim[0]]), 2 * k, [255, 40, 40]);
-        const wp = ellipsePts(X, 1.0, 72); cv.polyline(wp.concat([wp[0]]), 1.2 * k, [255, 150, 40]);
-    }
-}
 function drawTurbo(cv, t, d, st, o, box, cols) {
     const art = artOf(), now = t;
     const dt = clamp(now - (st.tT || now), 0, 0.2); st.tT = now;
@@ -397,10 +249,8 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     const want = isNum(N) ? 4 + N / 9000 : 0;
     st.vr = isNum(st.vr) ? st.vr + (want - st.vr) * Math.min(1, dt * (want > st.vr ? 2.5 : 0.7)) : want;
     if (st.vr < 0.05 && want === 0) st.vr = 0;
-    const set = st.vr < 1.5 ? 0 : st.vr < 16 ? 1 : 2;
-    // the vector wheel's angle: at most 0.25 (still sharp) / 0.45 of a blade's spacing per frame, under half, or it
-    // would seem to run backwards (the blur's ghosts show the rest)
-    st.wAng = ((st.wAng || 0) + Math.min(st.vr * dt, set ? 0.45 : 0.25) * Math.PI * 2 / WN) % (Math.PI * 2);
+    const set = st.vr < 1.2 ? 0 : st.vr < 19 ? 1 : 2;
+    st.wheel = ((st.wheel || 0) + Math.min(st.vr * dt, set ? 0.3 : 0.2)) % 1;     // blades (one picture's turn) per frame: under half, or it would seem to run backwards
     // the flow's clock: faster with revs and boost
     st.flow = ((st.flow || 0) + dt * (d.rpm > 400 ? 0.18 + d.rpm / 9000 + (isNum(d.boost) ? Math.max(0, d.boost) : 0) * 0.5 : 0)) % 1;
     const heat = heatOf(d, st, dt), hl = Math.round(heat);
@@ -414,7 +264,8 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
             const H = T.heat;
             if (H && hl > 0) pic(cv, 0x50 + hl - 1, 'th' + hl, H.levels[hl - 1], F.x + H.x * k, F.y + H.y * k, H.w * k, H.h * k);
-            drawWheelVec(cv, F, st, set, o.wheel, t);
+            const W = T.wheel, list = set === 2 ? (W.blur2 || W.blur) : set === 1 ? W.blur : W.frames, n = list.length, i = Math.floor(st.wheel * n) % n;
+            pic(cv, (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x10) + i, (set === 2 ? 'twc' : set === 1 ? 'twb' : 'tw') + i, list[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
             const A = T.arm, ai = Math.round(clamp(isNum(st.wg) ? st.wg : 0, 0, 100) / 10);
             if (H && hl > 0 && (typeof cv.image === 'function' || typeof cv.drawImage === 'function')) {
                 // the arm glowing like the housing under it: worked out once per position and step, sent as one picture
