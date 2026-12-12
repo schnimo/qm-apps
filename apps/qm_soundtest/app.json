@@ -1,0 +1,31 @@
+{
+  "id": "qm_soundtest",
+  "title": "QM Sound Test",
+  "description": "Queensland Motorsport test app (experimental): checks whether the car's audio manager would let an app play sound through the speakers, the first step towards turbo sounds in QLD Motorsport. Read only: it plays nothing and changes nothing. Open it, then send the results (Settings, Results as QR) to Queensland Motorsport.",
+  "version": "0.1.0",
+  "vendor": "Queensland Motorsport",
+  "author": "Queensland Motorsport",
+  "loggingId": "QM02",
+  "iconGlyph": "gauge",
+  "mguHmi": ["ID7", "ID8"],
+  "signals": {
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_optional": "the car's audio manager (sources, outputs, connections): read only",
+      "_instances": "1",
+      "_methods": ["getListMainSources", "getListMainSinks", "getListMainConnections"]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "QM Sound Test",
+      "buttons": [
+        ["BTN_ACTION", "Check again"],
+        ["BTN_PAGE", "Next page"],
+        ["BTN_SETTINGS", "Settings"]
+      ]
+    }
+  ],
+  "settings": []
+}
