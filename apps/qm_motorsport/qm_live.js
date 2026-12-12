@@ -250,7 +250,9 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     st.vr = isNum(st.vr) ? st.vr + (want - st.vr) * Math.min(1, dt * (want > st.vr ? 2.5 : 0.7)) : want;
     if (st.vr < 0.05 && want === 0) st.vr = 0;
     const set = st.vr < 1.2 ? 0 : st.vr < 19 ? 1 : 2;
-    st.wheel = ((st.wheel || 0) + Math.min(st.vr * dt, set ? 0.3 : 0.2)) % 1;     // blades (one picture's turn) per frame: under half, or it would seem to run backwards
+    // st.wheel in turns; the wheel's pictures are one blade's turn (9 alike blades): at most 0.3 (blurred) / 0.2 (sharp)
+    // of a blade's spacing per frame, under half, or it would seem to run backwards
+    st.wheel = ((st.wheel || 0) + Math.min(st.vr * dt, set ? 0.3 : 0.2) / 9) % 1;
     // the flow's clock: faster with revs and boost
     st.flow = ((st.flow || 0) + dt * (d.rpm > 400 ? 0.18 + d.rpm / 9000 + (isNum(d.boost) ? Math.max(0, d.boost) : 0) * 0.5 : 0)) % 1;
     const heat = heatOf(d, st, dt), hl = Math.round(heat);
@@ -264,8 +266,9 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
             const H = T.heat;
             if (H && hl > 0) pic(cv, 0x50 + hl - 1, 'th' + hl, H.levels[hl - 1], F.x + H.x * k, F.y + H.y * k, H.w * k, H.h * k);
-            const W = T.wheel, list = set === 2 ? (W.blur2 || W.blur) : set === 1 ? W.blur : W.frames, n = list.length, i = Math.floor(st.wheel * n) % n;
-            pic(cv, (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x10) + i, (set === 2 ? 'twc' : set === 1 ? 'twb' : 'tw') + i, list[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
+            const W = T.wheel, list = set === 2 ? (W.blur2 || W.blur) : set === 1 ? W.blur : W.frames, n = list.length,
+                i = Math.floor(((st.wheel * 9) % 1) * n) % n;     // each set: one blade's turn (the 9 blades are alike)
+            pic(cv, (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x60) + i, (set === 2 ? 'twc' : set === 1 ? 'twb' : 'tw') + i, list[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
             const A = T.arm, ai = Math.round(clamp(isNum(st.wg) ? st.wg : 0, 0, 100) / 10);
             if (H && hl > 0 && (typeof cv.image === 'function' || typeof cv.drawImage === 'function')) {
                 // the arm glowing like the housing under it: worked out once per position and step, sent as one picture
