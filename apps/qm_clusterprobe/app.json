@@ -1,0 +1,24 @@
+{
+  "id": "qm_clusterprobe",
+  "title": "QM Cluster Probe",
+  "description": "Queensland Motorsport test app (experimental): lists which kinds of content the car's display software can put on the instrument cluster, the first step towards a full QM cluster on iDrive 8. Read only: it only reads the car's display library and changes nothing. Open it, then send the results (Settings, Results as QR) to Queensland Motorsport.",
+  "version": "0.1.0",
+  "vendor": "Queensland Motorsport",
+  "author": "Queensland Motorsport",
+  "loggingId": "QM03",
+  "iconGlyph": "gauge",
+  "mguHmi": ["ID7", "ID8"],
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "QM Cluster Probe",
+      "buttons": [
+        ["BTN_ACTION", "Search again"],
+        ["BTN_PAGE", "Next page"],
+        ["BTN_SETTINGS", "Settings"]
+      ]
+    }
+  ],
+  "settings": []
+}
