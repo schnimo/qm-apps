@@ -183,12 +183,12 @@ function drawSettings(cv, t, G, ui, lay) {
     const groups = SHOWN.filter((g) => cards(ui, g).length > 0);
 
     /* ---- groups ---- */
-    const gx = 24, gw = 250, gh = Math.min(50, (bot - top - 16) / groups.length);
+    const gx = 24, gw = 250, gh = Math.min(50, (bot - top - 30) / groups.length);
     panel(cv, gx, top, gw, bot - top);
     groups.forEach((g, i) => {
-        const y = top + 6 + i * gh, on = g === S.group;
-        if (on) { cv.fillRect(gx, y + 6, 4, gh - 12, GOLD); cv.fillRect(gx + 4, y + 6, gw - 20, gh - 12, '#2a230b'); }
-        cv.text(g.toUpperCase(), gx + 24, y + gh / 2 + 6, 16, on ? GOLD : '#cfcbc2', { font: 'bold', spacing: 0.2 });
+        const y = top + 15 + i * gh, on = g === S.group;
+        if (on) { cv.fillRect(gx, y + 4, 4, gh - 8, '#2f74ff'); cv.fillRect(gx + 4, y + 4, gw - 22, gh - 8, [47, 116, 255, 46]); }
+        cv.text(g.toUpperCase(), gx + 24, y + gh / 2 + 6, 16, on ? '#ffffff' : '#9fb0cc', { font: 'bold', spacing: 0.2 });
         target(cv, gx + 4, y + 4, gw - 16, gh - 8, () => { S.group = g; S.page = 0; S.pick = null; }, 'set.g.' + i, 6);
     });
 

@@ -112,7 +112,8 @@ function tile(cv, G, x, y, w, h, o) {
         const lw0 = cv.textWidth(o.label, 13, { font: 'bold', spacing: 0.2 }), avail = w - 40;
         cv.text(o.label, x + 12, y + 26, lw0 > avail ? Math.max(9, 13 * avail / lw0) : 13, DIM, { font: 'bold', spacing: 0.2 });
         if (o.state) cv.circle(x + w - 14, y + 21, 5, o.stateColour);
-        const vw = cv.text(o.value, x + 12, y + 72, 40, o.colour || CREAM, { font: 'num' });
+        const vs = Math.min(40, Math.floor(40 * (w - 26) / Math.max(1, cv.textWidth(o.value, 40, { font: 'num' }))));     // fits the tile
+        const vw = cv.text(o.value, x + 12, y + 72, vs, o.colour || CREAM, { font: 'num' });
         if (o.unit && vw + 30 < w) cv.text(o.unit, x + 16 + vw, y + 72, 15, DIM, { font: 'bold' });
         else if (o.unit) cv.text(o.unit, x + 12, y + 92, 14, DIM, { font: 'bold' });
         if (h > 130) spark(cv, G, o.hist, x + 12, y + h - 34, w - 24, 20, GOLD);
@@ -351,8 +352,7 @@ function drawRails(cv, t, d, o) {
     const top = G.TOP, bot = G.BOTTOM + ext, h = bot - top;
     const bg = (x, w) => {
         const L = G.layer('qm.rail.' + w + 'x' + h, w, h, (c) => {
-            c.fillRect(0, 0, w, h, '#0b0c0e');
-            for (let i = -h; i < w; i += 8) { c.line(i, h, i + h, 0, 2.5, [255, 255, 255, 8]); c.line(i + 4, 0, i + 4 + h, h, 2.5, [0, 0, 0, 70]); }
+            c.fillRect(0, 0, w, h, '#020409');     // black, as every page
         });
         cv.blit(L, x, top);
     };
@@ -546,7 +546,7 @@ function gpanel(cv, L, R, y0, y1, acc, style) {
     const c = 9, h = y1 - y0, field = style === 'field';
     const pts = [[L(y0) + c, y0], [R(y0) - c, y0], [R(y0 + c), y0 + c], [R(y1 - c), y1 - c], [R(y1) - c, y1], [L(y1) + c, y1], [L(y1 - c), y1 - c], [L(y0 + c), y0 + c]];
     // deep-blue glass: a vertical gradient (slices between the two edges), lit at the top, near black at the foot
-    const top = field ? [18, 52, 128, 235] : [21, 36, 70, 240], foot = field ? [5, 12, 30, 235] : [7, 11, 22, 240], N = 24;
+    const top = field ? [18, 52, 128, 235] : [21, 36, 70, 240], foot = field ? [5, 12, 30, 235] : [7, 11, 22, 240], N = Math.max(16, Math.min(64, Math.round(h / 5)));
     cv.fill(pts, foot);
     for (let i = 0; i < N; i++) {
         const ya = Math.floor(y0 + (h * i) / N), yb = Math.min(y1, Math.ceil(y0 + (h * (i + 1)) / N) + 1), k = Math.pow(1 - (i + 0.5) / N, 1.6);
@@ -606,26 +606,29 @@ function bandGauge(cv, G, x, y0, y1, w, o) {
         strip(y1, yv, 0, Math.round(w * 0.3), [255, 255, 255, 26]);      // sheen down the left
         strip(y1, yv, Math.round(w * 0.3), Math.round(w * 0.36), [255, 255, 255, 12]);
     }
-    // ticks: in from the right edge (minor short, major long), numbers outside; drawn dark over the fill
-    const step = niceStep(o.max / 4), minor = step / 2;
+    // the right edge's inside keeps a narrow lane for the warning zone; ticks and the level line stop short of it,
+    // so nothing crosses anything (as the M rev band)
+    const LANE = 11;
+    // ticks: in from the lane (minor short, major long), numbers outside the edge; drawn dark over the fill
+    const step = niceStep(o.max / 4), minor = step / 2, redTxt = [255, 107, 120, 255];
     for (let v = minor; v < o.max - 1e-6; v += minor) {
-        const yy = yAt(v / o.max), major = Math.abs(v / step - Math.round(v / step)) < 1e-6, xr = at(yy) + w - 4;
+        const yy = yAt(v / o.max), major = Math.abs(v / step - Math.round(v / step)) < 1e-6, xr = at(yy) + w - LANE;
         const under = yy > yv;                                            // inside the filled part
-        hbar(yy, xr - (major ? 18 : 9), xr, major ? 2.5 : 1.5, under ? [0, 0, 0, 70] : hex(major ? 210 : 130));
-        if (major) cv.text(G.fmt(v, step < 1 ? 1 : 0), at(yy) + w + 16, yy + 8, 21, tint, { font: 'bold' });
+        hbar(yy, xr - (major ? 16 : 8), xr, major ? 2.5 : 1.5, under ? [0, 0, 0, 70] : hex(major ? 210 : 130));
+        if (major) cv.text(G.fmt(v, step < 1 ? 1 : 0), at(yy) + w + 14, yy + 8, 21, v >= o.max * 0.9 ? redTxt : tint, { font: 'bold' });
     }
-    cv.text('0', at(y1) + w + 16, y1 + 4, 21, tint, { font: 'bold' });
-    cv.text(G.fmt(o.max, 0), at(y0) + w + 16, y0 + 18, 21, MZ.white, { font: 'bold' });
-    // warning zone: slim, flush against the inside of the right edge; yellow 80-90 %, red 90 % to the cap
-    strip(yAt(0.8), yAt(0.9), w - 9, w - 4, [242, 194, 48, 235]);
-    strip(yAt(0.9) - 1, y0 + 1, w - 9, w - 4, [255, 59, 78, 245]);
-    // edges and cap
+    cv.text('0', at(y1) + w + 14, y1 + 4, 21, tint, { font: 'bold' });
+    cv.text(G.fmt(o.max, 0), at(y0) + w + 14, y0 + 8, 21, redTxt, { font: 'bold' });    // the top of the scale: in the redline
+    // the warning zone in its lane, flush with the edge: yellow 80-90 %, red 90 % up to the cap, a hairline gap between
+    strip(yAt(0.8), yAt(0.9) + 1.5, w - 8, w - 2.5, [242, 194, 48, 240]);
+    strip(yAt(0.9) - 1.5, y0 + 2.5, w - 8, w - 2.5, [255, 59, 78, 250]);
+    // edges and cap: the right edge runs up into the cap, so the corner is one clean join
     strip(y1, y0, 0, 1.5, hex(190));                                      // left hairline
-    strip(y1, y0, w - 4, w + 6, hex(45));                                 // right edge glow
-    strip(y1, y0, w - 2, w + 2, hex(255));                                // right edge
-    hbar(y0 - 1, at(y0) - 30, at(y0) + w + 2, 2.5, hex(235));             // cap
-    // level line, flush edge to edge
-    if (f > 0.004) strip(yv + 2, yv - 2, 1.5, w - 2, '#ffffff');
+    strip(y1, y0 - 1.5, w - 3, w + 6, hex(45));                           // right edge glow
+    strip(y1, y0 - 1.5, w - 2, w + 2, hex(255));                          // right edge
+    hbar(y0, at(y0) - 18, at(y0) + w + 2.5, 3, hex(235));                 // cap
+    // level line: edge to edge, stopping short of the zone where the zone is
+    if (f > 0.004) strip(yv + 2, yv - 2, 1.5, f >= 0.795 ? w - LANE : w - 2.5, '#ffffff');
     // peak hold: a short white line in the band, a small marker outside the left edge
     const pk = o.peak;
     if (G.isNum(pk) && pk > o.max * 0.02 && pk > (o.v || 0) * 1.01) {
@@ -777,6 +780,7 @@ function drawQmM(cv, t, d, o) {
                 label: name, value: ok ? G.fmt(o.T(v), 0) : '--', unit: o.tU,
                 state: st, stateColour: !ok ? MZ.dim : v >= warnAt ? RED : st === 'COLD' ? MZ.cyan : MZ.green,
                 colour: ok && v >= warnAt ? RED : MZ.white, level: ok ? v / top2 : null, sweep: SW,
+                barColour: !ok ? null : v >= warnAt ? RED : st === 'COLD' ? MZ.cyan : MZ.blue,
             });
         });
     }

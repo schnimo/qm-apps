@@ -19,7 +19,7 @@ function glass(cv, x, y, w, h, k, acc) {
     cv.fill(pts, FOOT.concat(240));
     // the gradient as slices between the edges (breaks at the corners, so the slices follow the cut)
     const ys = [];
-    const N = Math.max(8, Math.min(24, Math.round(h / 14)));
+    const N = Math.max(12, Math.min(64, Math.round(h / 5)));     // fine steps: no visible bands
     for (let i = 0; i <= N; i++) ys.push(y + (h * i) / N);
     ys.push(y + k, y + h - k); ys.sort((a, b) => a - b);
     for (let i = 0; i < ys.length - 1; i++) {
@@ -109,11 +109,13 @@ function installImages(R, C) {
     });
 }
 /** The page's frame (M Sport): a blue line down its left margin, a red one down its right, as the Dash. */
-function frame(cv, W, top, bot) {
+function frame(cv, W, top, bot) { frameX(cv, 11, W - 11, top, bot); }
+/** The same frame at given x (the kit's pages: either side of the centred page). */
+function frameX(cv, xl, xr, top, bot) {
     if (!S.on()) return;
-    [[11, [47, 116, 255]], [W - 11, [255, 43, 61]]].forEach(([x, c]) => {
+    [[xl, [47, 116, 255]], [xr, [255, 43, 61]]].forEach(([x, c]) => {
         cv.quad([[x - 4, top + 24], [x + 4, top + 24], [x + 4, bot - 10], [x - 4, bot - 10]], c.concat(34));
         cv.quad([[x - 1.25, top + 24], [x + 1.25, top + 24], [x + 1.25, bot - 10], [x - 1.25, bot - 10]], c.concat(230));
     });
 }
-module.exports = { glass, installImages, rekey, frame };
+module.exports = { glass, installImages, rekey, frame, frameX };

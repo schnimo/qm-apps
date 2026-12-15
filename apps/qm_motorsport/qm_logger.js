@@ -255,7 +255,7 @@ function drawLogger(cv, t, L, G, lay) {
         if (rec.auto) cv.text('AUTO', rx + 300, top + 34, 15, ORANGE, { font: 'bold', spacing: 0.2 });
     } else cv.text('Ready', rx + 168, top + 34, 18, DIM);
     // legend
-    [['RPM', GOLD], ['BOOST', CREAM], ['LAMBDA', BLUE]].forEach((l, i) => {
+    [['RPM', '#ff3b4e'], ['BOOST', CREAM], ['LAMBDA', BLUE]].forEach((l, i) => {
         const x = rx + rw - 330 + i * 110;
         cv.fillRect(x, top + 25, 18, 4, l[1]);
         cv.text(l[0], x + 26, top + 32, 14, '#cfcbc2', { font: 'bold', spacing: 0.15 });
@@ -270,7 +270,7 @@ function drawLogger(cv, t, L, G, lay) {
         if (pts.length > 1) cv.polyline(pts, wdt, c);
         return pts;
     };
-    const rp = line(1, 0, 8000, GOLD, 3.5);
+    const rp = line(1, 0, 8000, '#ff3b4e', 3.5);
     if (rp.length > 1) cv.fill(rp.concat([[rp[rp.length - 1][0], py + ph], [rp[0][0], py + ph]]), [245, 184, 20, 40]);
     line(2, -1, 2.5, CREAM, 2.5);
     line(3, 0.6, 1.4, BLUE, 2.5);

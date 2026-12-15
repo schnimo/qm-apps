@@ -127,23 +127,37 @@ function tabs(cv, st, x, y) {
 /** A leader: a small QM tag (the cards' cut corner and coloured strip) placed near its point on the picture,
  * (dx, dy) from it, kept inside the box, with a line from the tag's nearest side to the point. */
 function leader(cv, ax, ay, dx, dy, lab, val, c, box, bend) {
-    const w = Math.max(cv.textWidth(lab, 12, { font: 'bold', spacing: 0.2 }), cv.textWidth(val, 22, { font: 'num' })) + 26, h = 50, k = 10;
+    const w = Math.max(cv.textWidth(lab, 12, { font: 'bold', spacing: 0.2 }) + 14, cv.textWidth(val, 22, { font: 'num' })) + 28, h = 50, k = 10;
     const x = clamp(ax + dx, box.x + 2, box.x + box.w - w - 2), y = clamp(ay + dy, box.y + 2, box.y + box.h - h - 2);
     // the line leaves from the side facing the point
     const ex = ax < x ? x : ax > x + w ? x + w : clamp(ax, x + 12, x + w - 12);
     let ey = ay < y ? y : ay > y + h ? y + h : clamp(ay, y + 10, y + h - 10);
     if (bend && (ex === x || ex === x + w)) ey = y + h / 2;     // the elbow leaves from the side's middle
     // bend: level out of the tag, then a 45° drop onto the point (a callout's elbow); else one straight line
-    const lc = [c[0], c[1], c[2], 190], run = Math.abs(ay - ey), kx = ax - Math.sign(ax - ex) * run;
+    const lc = [c[0], c[1], c[2], 235], halo = [2, 6, 14, 170], run = Math.abs(ay - ey), kx = ax - Math.sign(ax - ex) * run;
     if (bend && (ex === x || ex === x + w) && run > 4 && (kx - ex) * (ax - ex) > 0 && Math.abs(kx - ex) > 12) {
-        cv.polyline([[ex, ey], [kx, ey], [ax, ay]], 1.6, lc);
-    } else cv.line(ex, ey, ax, ay, 1.6, lc);
-    cv.circle(ax, ay, 5.5, [10, 11, 13, 220]);
+        cv.polyline([[ex, ey], [kx, ey], [ax, ay]], 4.6, halo);
+        cv.polyline([[ex, ey], [kx, ey], [ax, ay]], 2, lc);
+    } else { cv.line(ex, ey, ax, ay, 4.6, halo); cv.line(ex, ey, ax, ay, 2, lc); }
+    // the point: a dark ring, a white rim, the colour in the middle (reads on chrome and copper alike)
+    cv.circle(ax, ay, 7, [4, 8, 16, 230]);
+    cv.circle(ax, ay, 5.2, [255, 255, 255, 235]);
     cv.circle(ax, ay, 3.6, c);
-    cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], [27, 30, 35, 235]);
-    cv.fillRect(x, y, Math.min(44, w - k), 3, c);
-    cv.text(lab, x + 12, y + 20, 12, DIM, { font: 'bold', spacing: 0.2 });
-    cv.text(val, x + 12, y + 43, 22, CREAM, { font: 'num' });
+    // the tag as a card lifted off the picture: a soft shadow under it, deep-blue glass, an outline in its colour,
+    // the M stripe along the top
+    const shape = (o, g) => [[x + o - g, y + o - g], [x + w - k + o + g, y + o - g], [x + w + o + g, y + k + o - g], [x + w + o + g, y + h + o + g], [x + k + o - g, y + h + o + g], [x + o - g, y + h - k + o + g]];
+    cv.fill(shape(6, 3), [0, 0, 0, 70]);
+    cv.fill(shape(4, 0), [0, 0, 0, 130]);
+    const pts = shape(0, 0);
+    cv.fill(pts, [10, 17, 36, 248]);
+    cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h * 0.48], [x, y + h * 0.48]], [24, 42, 82, 150]);
+    cv.stroke(pts.concat([pts[0]]), 1.5, [255, 43, 61, 220]);     // every card's outline in M red
+    const seg = (x0, len, col) => cv.quad([[x0 + 2, y], [x0 + len + 2, y], [x0 + len, y + 3], [x0, y + 3]], col);
+    seg(x + 8, Math.min(30, w - k - 34), [47, 116, 255, 255]); seg(x + Math.min(30, w - k - 34) + 12, 7, [122, 72, 214, 255]); seg(x + Math.min(30, w - k - 34) + 21, 10, [255, 43, 61, 255]);
+    // the label with a dot in the line's colour (which point it is), the value under it
+    cv.circle(x + 17, y + 15.5, 4, c);
+    cv.text(lab, x + 27, y + 20, 12, '#c3cee0', { font: 'bold', spacing: 0.2 });
+    cv.text(val, x + 13, y + 43, 22, '#ffffff', { font: 'num' });
 }
 
 /* ---------------- TURBO ---------------- */
@@ -292,10 +306,10 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         const P = (k) => [F.x + art.turbo.at[k][0] * F.k, F.y + art.turbo.at[k][1] * F.k];
         // each tag in the free room next to its point (picture units: the base drawing is 860 x 604), not all at the edge
         const u = F.k / 0.6;
-        const L = (key, dx, dy, lab, val, c) => { const p = P(key); leader(cv, p[0], p[1], dx * u, dy * u, lab, val, c, box); };
+        const L = (key, dx, dy, lab, val, c) => { const p = P(key); leader(cv, p[0], p[1], dx * u, dy * u, lab, val, c, box, true); };
         L('boost', -150, -78, 'BOOST', fmt(o.P(d.boost), o.pDec) + ' ' + o.pU, [245, 184, 20]);
-        L('mouth', -160, 46, 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
-        L('inlet', -230, 62, 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
+        L('mouth', -200, -24, 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
+        L('inlet', -300, 40, 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
         L('wg', 34, -40, 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26]);
         L('exhaust', 285, 52, 'EXHAUST · LAMBDA', fmt(d.lambda, 2), [229, 23, 47]);
         L('shaft', 190, 96, 'SHAFT · CALC', isNum(N) ? Math.round(N / 1000) + 'k rpm' : '--', [238, 232, 220]);

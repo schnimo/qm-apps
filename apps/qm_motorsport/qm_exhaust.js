@@ -75,7 +75,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     [['AUTO', 'OEM', acts.oem], ['OPEN', 'OPEN', acts.open], ['CLOSED', 'CLOSED', acts.close], ['DRIVE MODE', 'DRIVE', acts.drive]].forEach(([txt, m, run], i) => {
         button(cv, lx + 24 + i * (bw + 14), by, bw, 60, txt, sel === m, run, 'flap.' + m);
     });
-    const note = f.note && f.note.text ? f.note.text : v.armed ? 'Closed · back to the car above the set rpm' : 'Simulated · arm Exhaust flap in Settings to send';
+    const note = f.note && f.note.text ? f.note.text : v.armed ? 'Closed · back to the car above the set rpm' : 'Nothing is sent to the car';
     cv.text(note, lx + 24, bot - 22, 17, f.note && f.note.warn ? ORANGE : DIM);
 
     /* ---- right: MHD map, Max Cooling ---- */
@@ -105,7 +105,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     }
     cv.circle(fx, fy, 8, '#15171b'); cv.circle(fx, fy, 5, fc);
     cv.text(mhd ? (cOn ? 'ON' : 'OFF') : 'NEEDS MHD', rx + 130, y2 + (mhd ? 122 : 112), mhd ? 56 : 30, cOn ? GOLD : mhd ? CREAM : '#6b6f76', { font: 'bold' });
-    cv.text(mhd ? 'Fan + water pump flat out · engine running' : 'Fan + water pump flat out · turn on MHD in Settings', rx + 130, y2 + (mhd ? 146 : 138), 15, DIM);
+    cv.text(mhd ? 'Fan + water pump flat out · engine running' : 'Fan + water pump flat out', rx + 130, y2 + (mhd ? 146 : 138), 15, DIM);
     const engineOn = typeof tn.rpm === 'number' && tn.rpm > (tn.minCoolingRpm || 500);
     button(cv, rx + 24, y2 + h2 - 76, bw2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
     button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
