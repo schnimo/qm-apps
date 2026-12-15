@@ -30,11 +30,14 @@ const ORDER = [1, 5, 3, 6, 2, 4];
 
 let OFFX = 0;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
+// bars glide to a new value instead of jumping (the kit's spring, quick)
+const SM = (k, v) => require('./kit/gauges').smooth(k, v, 12);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
 
 function panel(cv, x, y, w, h) {
     const k = 22;
+    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], PANEL);
     cv.fillRect(x, y, 96, 3, GOLD);
 }
@@ -75,10 +78,10 @@ function card(cv, x, y, w, h, o) {
         const bx = x + 20, bw = w - 40, bh = h < 125 ? 5 : 6;
         cv.fillRect(bx, by, bw, bh, TRACK);
         if (o.center != null) {     // centred bar: -1..1 from the middle
-            const m = bx + bw / 2, e = clamp(o.center, -1, 1) * bw / 2;
+            const m = bx + bw / 2, e = SM('live.c.' + o.label, clamp(o.center, -1, 1)) * bw / 2;
             cv.fillRect(Math.min(m, m + e), by, Math.max(2, Math.abs(e)), bh, o.barColor || GOLD);
             cv.fillRect(m - 1, by - 4, 2, bh + 8, CREAM);
-        } else if (isNum(o.bar)) cv.fillRect(bx, by, Math.max(2, clamp(o.bar, 0, 1) * bw), bh, o.barColor || GOLD);
+        } else if (isNum(o.bar)) cv.fillRect(bx, by, Math.max(2, SM('live.b.' + o.label, clamp(o.bar, 0, 1)) * bw), bh, o.barColor || GOLD);
     }
 }
 
@@ -307,14 +310,14 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     const oilCold = isNum(d.oil) && d.oil < 70;
     card(cv, c1.x, Y(3), c1.w, ch, { label: 'TURBO OIL', value: fmt(o.T(d.oil), 0), unit: o.tU, color: oilCold ? CYAN : isNum(d.oil) && d.oil > 125 ? RED : CREAM, sub: oilCold ? 'cold: go easy' : 'engine oil feed', bar: isNum(d.oil) ? d.oil / 150 : null, barColor: oilCold ? CYAN : GOLD });
     // right: the turbo and the exhaust side (shaft speed worked out, wastegate estimated, boost against target, lambda)
-    card(cv, c2.x, Y(0), c2.w, ch, { label: 'TURBO SPEED', tag: 'CALC', tagColor: CYAN, value: isNum(N) ? String(Math.round(N / 1000)) : '--', unit: 'k rpm', bar: isNum(N) ? N / 250000 : null, barColor: CYAN, sub: 'from pressure ratio' });
-    card(cv, c2.x, Y(1), c2.w, ch, { label: 'WASTEGATE', tag: 'EST', tagColor: ORANGE, value: isNum(st.wg) ? String(Math.round(st.wg)) : '--', unit: '% open', bar: isNum(st.wg) ? st.wg / 100 : null, barColor: ORANGE, sub: 'from boost vs target' });
+    card(cv, c2.x, Y(0), c2.w, ch, { label: 'TURBO SPEED', tag: 'CALC', tagColor: CYAN, value: isNum(N) ? String(Math.round(N / 1000)) : '--', unit: 'k rpm', bar: isNum(N) ? N / 250000 : null, barColor: CYAN, sub: 'from boost' });
+    card(cv, c2.x, Y(1), c2.w, ch, { label: 'WASTEGATE', tag: 'EST', tagColor: ORANGE, value: isNum(st.wg) ? String(Math.round(st.wg)) : '--', unit: '% open', bar: isNum(st.wg) ? st.wg / 100 : null, barColor: ORANGE, sub: 'vs target' });
     const onT = isNum(diff) && Math.abs(diff) <= 0.1;
     card(cv, c2.x, Y(2), c2.w, ch, { label: 'BOOST VS TARGET', value: isNum(diff) ? (diff >= 0 ? '+' : '-') + fmt(Math.abs(o.P(diff)), o.pDec) : '--', unit: isNum(diff) ? o.pU : '',
         color: isNum(diff) && !onT ? ORANGE : CREAM, center: isNum(diff) ? diff / 0.5 : null, barColor: onT ? GREEN : ORANGE,
         sub: !isNum(diff) ? (isNum(d.boost) ? 'no target from this engine unit' : '') : onT ? 'on target' : diff > 0 ? 'over target' : 'under target' });
     const lam = d.lambda, lean = isNum(lam) && lam > 0.92 && isNum(d.boost) && d.boost > 0.6;
-    card(cv, c2.x, Y(3), c2.w, ch, { label: 'LAMBDA', value: fmt(lam, 2), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? '' : lean ? 'lean under boost' : lam < 0.95 ? 'rich: power fuelling' : 'stoich' });
+    card(cv, c2.x, Y(3), c2.w, ch, { label: 'LAMBDA', value: fmt(lam, 2), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? '' : lean ? 'lean under boost' : lam < 0.95 ? 'rich · full power' : 'stoich' });
 }
 
 /* ---------------- PORT ---------------- */
@@ -465,7 +468,7 @@ function drawPort(cv, t, d, st, o, box, cols) {
         panel(cv, c2.x, c2.y, c2.w, hk);
         label(cv, 'PORT INJECTION', c2.x + 20, c2.y + 32);
         cv.text('NOT FITTED', c2.x + 20, c2.y + 76, 30, '#6b6f76', { font: 'bold', spacing: 0.1 });
-        const lines = ['This car runs on direct injection', 'only: the DI rail is on the left.', 'Got a port injection kit (ReFlex', 'through MHD)? Settings > Live view.'];
+        const lines = ['Direct injection only:', 'the DI rail is on the left.', 'Port kit (ReFlex via MHD)?', 'Settings > Live view.'];
         lines.forEach((l, i) => cv.text(l, c2.x + 20, c2.y + 104 + i * 19, 14, i < 2 ? CREAM : DIM));
         const lam = d.lambda;
         card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'LAMBDA', value: fmt(lam, 2), bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: GREEN });

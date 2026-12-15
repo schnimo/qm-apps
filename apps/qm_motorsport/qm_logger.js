@@ -179,6 +179,7 @@ class Logger {
 let OFFX = 0;
 function panel(cv, x, y, w, h) {
     const k = 22;
+    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }
@@ -241,7 +242,7 @@ function drawLogger(cv, t, L, G, lay) {
     const auto = L.settings.get('logAuto') === true;
     cv.fillRect(lx + 24, bot - 62, lw - 48, 44, '#0f1114');
     cv.circle(lx + 46, bot - 40, 9, auto ? GOLD : '#4a4e55');
-    cv.text(auto ? 'Auto-record above ' + G.fmt(Number(L.settings.get('logAutoRpm')) || 4000, 0) + ' rpm at full throttle' : 'Auto-record off (Settings, Recording)', lx + 66, bot - 34, 16, '#cfcbc2');
+    cv.text(auto ? 'Auto-record above ' + G.fmt(Number(L.settings.get('logAutoRpm')) || 4000, 0) + ' rpm at full throttle' : 'Auto-record off', lx + 66, bot - 34, 16, '#cfcbc2');
 
     /* ---- right: recording ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx, savH = 132, ry2 = bot - savH, rh = ry2 - 16 - top;
@@ -291,7 +292,7 @@ function drawLogger(cv, t, L, G, lay) {
         cv.fillRect(rx + 24, y + 32, rw - ew - 84, 1, '#24272c');
         void d;
     });
-    if (!files.length) cv.text('No logs yet: press START, or turn on auto-record', rx + 24, ry2 + 72, 16, DIM);
+    if (!files.length) cv.text('No logs yet · press START', rx + 24, ry2 + 72, 16, DIM);
     const ex = rx + rw - ew - 34;
     button(cv, ex, ry2 + 22, ew - 20, 66, L.usb.busy ? 'EXPORTING...' : 'EXPORT TO USB', GOLD, '#111111', () => { L.exportUsb().catch(() => {}); }, 'log.usb', 18);
     cv.text(L.usb.note || 'CSV · opens in Datazap / Excel', ex + (ew - 20) / 2 + 8, ry2 + 110, 13, L.usb.note && /USB:|Needs|Plug/.test(L.usb.note) ? ORANGE : DIM, { align: 'center' });

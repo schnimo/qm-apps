@@ -164,6 +164,8 @@ function panel(cv, t, x, y, w, h, title) { return box(cv, t, x, y, w, stretch(cv
 function stretch(cv, y, h) { return y + h >= 500 && cv.extra ? h + cv.extra : h; }
 function box(cv, t, x, y, w, h, title) {
     x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+    // an app may draw its own ground under every panel (module.exports.panelUnder(cv, x, y, w, h); unset: nothing)
+    if (typeof module.exports.panelUnder === 'function') module.exports.panelUnder(cv, x, y, w, h);
     const L = layer(['panel', w, h, title || '', t.name].join('|'), w, h, (c) => drawPanel(c, t, 0, 0, w, h, title), cv.textScale);
     cv.blit(L, x, y);
     return { x, y, w, h };

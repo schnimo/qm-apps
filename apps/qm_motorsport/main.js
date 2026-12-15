@@ -53,6 +53,8 @@ const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMLive = require('./qm_live');
 const QMSide = require('./qm_side');
+const QMGlass = require('./qm_mglass');      // M Sport glass panels / page frame
+const QMMotion = require('./qm_motion');    // page transitions, fades, press pulses, the welcome sweep
 const QMLog = require('./qm_logger');
 const QMSet = require('./qm_settings');
 const QMPull = require('./qm_pull');
@@ -66,9 +68,13 @@ const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./contr
 const { TuneControl } = require('./tune');
 const { AutoFlap } = require('./auto');
 QM.registerTheme(require('./kit/themes'));
+require('./qm_fontswap').install();      // QM's text in Tektur (M-cluster style), this app only
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
+const QMStyle = require('./qm_mstyle');
+QMStyle.install(G);                       // the M Sport look (Style setting): colours swapped as drawn
+const QMFont = require('./qm_fontswap');
 const { t: translate } = require('./kit/i18n');
 const Demo = require('./demo');
 const Engine = require('./kit/engine');
@@ -839,9 +845,15 @@ mgu.run({
         const V = (k) => (k == null ? null : settings.get('speedUnit') === 'mph' ? k * 0.621371 : k);
 
         /* ---------- drawing ---------- */
-        // the app's look is QM Gold, always (the theme setting is hidden; a theme picked before is set back)
-        if (settings.get('theme') !== 'qm_gold') settings.set('theme', 'qm_gold');
-        settings.onChange((k) => { if (k === 'theme' && settings.get('theme') !== 'qm_gold') settings.set('theme', 'qm_gold'); });
+        // the app's one look: M Sport (the BMW M cluster's style: M blue / red / white on navy glass, Tektur text,
+        // the plain-white QM badge). The kit theme setting stays hidden and is held on QM M Sport (a theme picked
+        // before, QM Gold included, is set back).
+        const applyStyle = () => {
+            QMStyle.enable(true); QMFont.enable(true);
+            if (settings.get('theme') !== 'qm_msport') settings.set('theme', 'qm_msport');
+        };
+        applyStyle();
+        settings.onChange((k) => { if (k === 'theme') applyStyle(); });
         // (the Engine page made way for Live view: a page saved as engine opens Live view)
         const pageIdx = (v) => Math.max(0, PAGES.indexOf(v === 'engine' ? 'live' : v));
         let page = pageIdx(settings.get('page'));
@@ -875,6 +887,7 @@ mgu.run({
             QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, logoTap: xmasTap, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
                 offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: QMShare.state().shared ? 'OBD SHARED' : '',
                 pick: (i) => {
+                    QMMotion.pulse('rail.' + i);     // the press answers on the icon (qm_side.js)
                     if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the QM settings page
                     showSet = false; page = i; return render();
                 } });
@@ -955,6 +968,8 @@ mgu.run({
 
         function drawQmPage(cv, t, d) {
             qmSeen = Date.now();
+            // keep the transfer-case (front-axle torque) read alive while the Dash's xDrive card is showing
+            if (QM.rightIsXdrive()) chassisSeen = Date.now();
             if (!usingDemo()) d = Object.assign({}, d, { brakeOn: Date.now() - brakeAt < 2000 ? live.brakeOn : null });
             kickFuel();
             const pk = usingDemo() ? demoPeak : peak;
@@ -963,8 +978,9 @@ mgu.run({
             QM.drawQm(cv, t, d, {
                 G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
                 red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
-                gearText, peakBoost: settings.get('peaks') ? pk.boost : null,
-                full: settings.get('dashFull') !== false, left: side ? side.w : 0,
+                gearText, peakBoost: settings.get('peaks') ? pk.boost : null, xd: xdriveSplit(d), demo: usingDemo(),
+                torque: TQ(d.torque), torqueU: tqU(), power: PW(power(d).kw), powerU: pwU(),
+                full: settings.get('dashFull') !== false, left: side ? side.w : 0, dy: QMMotion.dy(),
             });
         }
 
@@ -1085,7 +1101,7 @@ mgu.run({
         }, 50);
         function drawSettingsPage(cv, t) {
             const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: QM reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
-            cv.xf(side.s, side.w * side.s, side.oy);
+            { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
         }
@@ -1094,7 +1110,7 @@ mgu.run({
         const faultState = { page: 0 };
         function drawFaultsPage(cv, t) {
             if (side) {
-                cv.xf(side.s, side.w * side.s, side.oy);
+                { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMFaults.drawFaults(cv, t, G, faults, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL }, faultState);
                 cv.xf();
             } else QMFaults.drawFaults(cv, t, G, faults, null, faultState);
@@ -1107,7 +1123,7 @@ mgu.run({
             if (list.length && tuneState.id !== list[0].report.id) { tuneState.id = list[0].report.id; tuneState.sel = 0; }    // a new pull: show it
             const ui = { pulls: list, state: tuneState, active: !!(pulls && pulls.active()), P, pU: pU(), T, tU: tU(), oil: data().oil };
             if (side) {
-                cv.xf(side.s, side.w * side.s, side.oy);
+                { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMTune.drawTune(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
                 cv.xf();
             } else QMTune.drawTune(cv, t, G, ui);
@@ -1115,7 +1131,7 @@ mgu.run({
         function drawLoggerPage(cv, t) {
             loggerSeen = Date.now();
             if (side) {
-                cv.xf(side.s, side.w * side.s, side.oy);
+                { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMLog.drawLogger(cv, t, logger, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
                 cv.xf();
             } else QMLog.drawLogger(cv, t, logger, G);
@@ -1142,7 +1158,7 @@ mgu.run({
             if (exTab.tab !== 'exhaust') {
                 if (lights.enabled() && !(lights.lamps && lights.lamps.kind) && !lights.finding) lights.ensure();
                 const W = side ? Math.max(1600, side.W - side.w) : 1600, lay = side ? { W, bottom: side.bottom, offX: side.w - side.mL } : null;
-                if (side) cv.xf(side.s, side.w * side.s, side.oy);
+                if (side) { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 if (exTab.tab === 'music') QMMusic.drawMusic(cv, t, G, music, lay); else QMLights.drawLights(cv, t, G, lights, lay);
                 exTabs(cv, W, G.TOP + 18);
                 if (side) cv.xf();
@@ -1153,7 +1169,7 @@ mgu.run({
             v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
             const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on' };
             if (side) {     // full screen, right of the rail
-                cv.xf(side.s, side.w * side.s, side.oy);
+                { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
                 exTabs(cv, Math.max(1600, side.W - side.w), G.TOP + 18);
                 cv.xf();
@@ -1209,7 +1225,7 @@ mgu.run({
             const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', sensorFaults: engineCodes() };
             const now = Date.now() / 1000;
             if (side) {     // full screen, right of the rail
-                cv.xf(side.s, side.w * side.s, side.oy);
+                { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMLive.drawLive(cv, now, v, liveSt, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL }, o);
                 cv.xf();
             } else QMLive.drawLive(cv, now, v, liveSt, G, null, o);
@@ -1444,7 +1460,7 @@ mgu.run({
                     unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: fuelWhy('boostCtl'),
                     histA: hist.boostActual.map(P), histT: hist.boostTarget.map(P) }) },
                 shown('load') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
-                    label: 'Air charge: requested vs actual', targetLabel: 'Requested', actual: val('loadActual'), target: val('loadTarget'),
+                    label: 'Air charge vs request', targetLabel: 'Requested', actual: val('loadActual'), target: val('loadTarget'),
                     unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'),
                     histA: hist.loadActual, histT: hist.loadTarget }) },
                 shown('misfire') && { draw: (c, th, x, y, w, h) => misfireTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && Date.now() - fuelT.misfire < 30000 ? live.misfire : null) },
@@ -1575,11 +1591,16 @@ mgu.run({
             // the rail replaces the kit's header row (tabs, Settings), so the page moves up and grows into it
             if (ctx.display && ctx.display.setHeader) ctx.display.setHeader(!side);
             if (showSet && !side) showSet = false;     // (no page menu: the kit's Settings tab)
-            if (showSet) drawSettingsPage(cv, t);
-            else {
-                [drawQmPage, drawExhaustPage, drawLivePage, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawFaultsPage, drawMix][page](cv, t, d);
-                if (page > 2 && page < 5) drawRailsPage(cv, t, d);
-            }     // QM side panels in the room beside the M Vitals pages
+            // a new page eases in (qm_motion.js): a short slide from the menu's side and a fade, on its colours
+            const tr = QMMotion.pageIn(showSet ? 'set' : page + (page === 1 ? ':' + exTab.tab : ''), showSet ? pageCount() : page);
+            QMMotion.fade(tr.a);
+            try {
+                if (showSet) drawSettingsPage(cv, t);
+                else {
+                    [drawQmPage, drawExhaustPage, drawLivePage, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawFaultsPage, drawMix][page](cv, t, d);
+                    if (page > 2 && page < 5) drawRailsPage(cv, t, d);
+                }     // QM side panels in the room beside the M Vitals pages
+            } finally { QMMotion.fade(); }
             drawSidePage(cv);
             header(cv, t);
             // the egg's wallpaper made ahead: one strip a frame recorded and sent (blitted where nothing shows)
@@ -1623,6 +1644,8 @@ mgu.run({
         ui.onClick('BTN_PAGE', () => { page = (page + 1) % pageCount(); return render(); });
         ui.onClick('BTN_PREV', () => { page = (page + pageCount() - 1) % pageCount(); return render(); });
         ctx.onTab((i) => { showSet = false; page = i; return render(); });
+        // Dash: tap the right panel to slide between G-force and xDrive
+        ctx.onTap((x, y) => { if (page === 0 && !showSet && QM.hitRight(x, y)) { QM.toggleRight(); return render(); } });
         // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         ctx.loop('MAIN', 10, render, { gpuFps: 30 });     // (30 fps on the GPU renderer: smooth, half the work of 60)
         settings.onChange((k) => {

@@ -40,22 +40,22 @@ const SWATCH = ['#ff8a1e', '#ffd21e', '#8ee03c', '#28d7a0', '#2ec9ff', '#2f6bff'
 const SHOWN = ['Quick settings', 'Screen & units', 'Exhaust & tune', 'Steering wheel', 'Live view', 'Gauges', 'Page tiles', 'Cluster', 'HUD', 'Boost light', 'Cabin light', 'Light show', 'Recording', 'Fuel mix', 'Car & safety', 'System'];
 /** one line under each group's title: what is in it, in plain words */
 const DESC = {
-    'Quick settings': 'The everyday switches from every group, in one place',
-    'Screen & units': 'Start page, units, and how the app uses the screen',
-    'Exhaust & tune': 'The exhaust flap (arm it to move the real one) and MHD: map switching, Max Cooling',
-    'Steering wheel': 'Hold the cruise Cancel key to switch the exhaust, Sport, a map, the log, lights ...',
-    'Live view': 'The turbo and port injection pages: your car\'s set-up',
-    'Gauges': 'Redline, rev and boost scales, power and torque, peaks',
-    'Page tiles': 'Which values show as tiles on the Thermals and Fuel & ignition pages',
-    'Cluster': 'QM in the instrument cluster: the widget, its design, warnings',
-    'HUD': 'QM in the head-up display (experimental)',
-    'Boost light': 'The car\'s ambient light following boost and revs',
-    'Cabin light': 'Any colour on the ambient light, zones and moving modes',
-    'Light show': 'Light shows to music, parked on private property only',
-    'Recording': 'Datalogger, auto-record, the Pull Report and its channels',
-    'Fuel mix': 'The E85 blend calculator',
-    'Car & safety': 'Stop all, sharing the OBD port with MHD / BM3, what runs on the car',
-    'System': 'Demo data, the renderer, kit settings (history, reset, QR log)',
+    'Quick settings': 'Everyday switches in one place',
+    'Screen & units': 'Look, start page, units, screen',
+    'Exhaust & tune': 'Exhaust flap, MHD maps, Max Cooling',
+    'Steering wheel': 'Hold cruise Cancel for a shortcut',
+    'Live view': 'Your car\'s turbo and port set-up',
+    'Gauges': 'Redline, scales, power, torque, peaks',
+    'Page tiles': 'Tiles on Thermals and Fuel & ignition',
+    'Cluster': 'Widget, design, warnings',
+    'HUD': 'Head-up display (experimental)',
+    'Boost light': 'Ambient light follows boost and revs',
+    'Cabin light': 'Ambient colour, zones, modes',
+    'Light show': 'Light shows · private property only',
+    'Recording': 'Logger, auto-record, Pull Report',
+    'Fuel mix': 'E85 blend calculator',
+    'Car & safety': 'Stop all, OBD sharing, running apps',
+    'System': 'Demo, renderer, kit settings',
 };
 const NEW_OF = {
     'Display': 'Screen & units', 'Screen': 'Screen & units', 'Units': 'Screen & units',
@@ -90,6 +90,7 @@ function fit(cv, s, size, w, opt) {
 function target(cv, x, y, w, h, run, key, r, sl, mark) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl, mark); }
 function panel(cv, x, y, w, h) {
     const k = 22;
+    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }
@@ -339,13 +340,13 @@ function drawSettings(cv, t, G, ui, lay) {
                 return;
             }
             cv.text(fit(cv, s.label.replace(/ \(number in the car's ambient menu\)/, ''), 17, w - 300, { font: 'bold' }), x + 18, y + 28, 17, CREAM, { font: 'bold' });
-            cv.text(amb && amb.preview ? 'Showing colour ' + amb.preview + ' in the cabin...' : 'Tap a colour to pick it and see it in the cabin', x + w - 18, y + 28, 14, amb && amb.preview ? GOLD : DIM, { align: 'right' });
+            cv.text(amb && amb.preview ? 'Showing colour ' + amb.preview + ' in the cabin...' : 'Tap a colour to see it in the cabin', x + w - 18, y + 28, 14, amb && amb.preview ? GOLD : DIM, { align: 'right' });
             const n = SWATCH.length, sg = 10, sw = Math.min(90, (w - 36 - sg * (n - 1)) / n), sy = y + 46, sh = h - 60;
             for (let k = 0; k < n; k++) {
                 const sx = x + 18 + k * (sw + sg), sel = v === k + 1;
                 if (sel) cv.roundRect(sx - 4, sy - 4, sw + 8, sh + 8, 10, '#ffffff');
                 cv.roundRect(sx, sy, sw, sh, 7, SWATCH[k]);
-                cv.text(String(k + 1), sx + sw / 2, sy + sh / 2 + 7, 18, k === 11 || k === 1 ? '#111111' : '#ffffff', { align: 'center', font: 'bold' });
+                cv.text(String(k + 1), sx + sw / 2, sy + sh / 2 + 7, 18, k === 11 || k === 1 ? '#101010' : '#ffffff', { align: 'center', font: 'bold' });
                 target(cv, sx - 4, sy - 4, sw + 8, sh + 8, () => { st.set(s.key, String(k + 1), 'user'); if (ui.ambient && ui.ambient.preview) ui.ambient.preview(k + 1); }, 'set.col.' + s.key + '.' + k, 8);
             }
             return;
@@ -389,8 +390,10 @@ function drawPicker(cv, ui, rx, top, rw, bot) {
     if (!s) { S.pick = null; return; }
     // cover the cards (their targets were added under it: the picker's come last and the page is redrawn each frame,
     // so the picker is all that shows; taps on the cards below are kept off by drawing nothing else after)
-    cv.fill([[rx, top], [rx + rw - 22, top], [rx + rw, top + 22], [rx + rw, bot], [rx + 22, bot], [rx, bot - 22]], '#15171b');
-    cv.fillRect(rx, top, 96, 3, GOLD);
+    if (!require('./qm_mglass').glass(cv, rx, top, rw, bot - top, 22)) {
+        cv.fill([[rx, top], [rx + rw - 22, top], [rx + rw, top + 22], [rx + rw, bot], [rx + 22, bot], [rx, bot - 22]], '#15171b');
+        cv.fillRect(rx, top, 96, 3, GOLD);
+    }
     cv.text(fit(cv, s.label.toUpperCase(), 22, rw - 220, { font: 'bold', spacing: 0.1 }), rx + 26, top + 40, 22, CREAM, { font: 'bold', spacing: 0.1 });
     // BACK
     const bx = rx + rw - 150, by = top + 16;
