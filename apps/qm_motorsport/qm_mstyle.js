@@ -119,7 +119,7 @@ function wrap(proto) {
         if (typeof orig !== 'function' || orig.__qmStyle) return;
         const [i, kind] = SPEC[name];
         const fn = function () {
-            const f = M.fadeNow();
+            const f = M.fadeNow(this);
             // nothing to change, or a canvas drawing through another (ScaledCanvas -> Canvas): as it is, once
             if ((!enabled && f >= 1) || depth > 0) return orig.apply(this, arguments);
             const a = Array.prototype.slice.call(arguments);

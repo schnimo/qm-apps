@@ -1593,7 +1593,7 @@ mgu.run({
             if (showSet && !side) showSet = false;     // (no page menu: the kit's Settings tab)
             // a new page eases in (qm_motion.js): a short slide from the menu's side and a fade, on its colours
             const tr = QMMotion.pageIn(showSet ? 'set' : page + (page === 1 ? ':' + exTab.tab : ''), showSet ? pageCount() : page);
-            QMMotion.fade(tr.a);
+            QMMotion.fade(tr.a, cv);
             try {
                 if (showSet) drawSettingsPage(cv, t);
                 else {

@@ -409,7 +409,7 @@ function drawPullReport(cv, r) {
     const gr = require('./kit/canvas').rgba(gc);
     cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
     cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
-    cv.text(r.grade, 130, 282, 180, gc, { align: 'center', font: ms ? 'gear' : 'bold' });     // (M Sport: the gear face, sharp at this size)
+    cv.text(r.grade, 130, 282, 180, gc, { align: 'center', font: 'bold' });     // (not the gear face: it holds only the gear letters, so A, B, C and F drew nothing)
     cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
     // the numbers
     const rows = [

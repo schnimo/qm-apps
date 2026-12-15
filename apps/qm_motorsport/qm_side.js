@@ -157,7 +157,7 @@ function drawSide(cv, G, o) {
     if (o.chip) { cv.roundRect(8, bot - 32, w - 16, 26, 6, [255, 122, 26, 46]); cv.text(o.chip, cx, bot - 14, 12, '#ff9a4a', { align: 'center', font: 'bold', spacing: 0.15 }); }
     // the open page's mark (the bar at the edge and the soft tile) glides to a newly picked page (qm_motion.js)
     if (o.sel !== selTo) { selFrom = selTo < 0 ? o.sel : selNow; selTo = o.sel; selAt = Date.now(); }
-    const sk = Motion.ease((Date.now() - selAt) / 260);
+    const sk = Motion.ease(Motion.since(selAt) / 260);
     selNow = selFrom + (selTo - selFrom) * sk;
     if (selTo >= 0 && selTo < n) {
         const sy = y0 + selNow * ih + ih / 2;

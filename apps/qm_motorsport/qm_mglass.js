@@ -77,7 +77,7 @@ function installImages(R, C) {
         const oi = P.image;
         P.image = function (id, x, y, w, h) {
             // a page fading in (qm_motion.js): a picture can't fade (it draws opaque), so it waits until the page is in
-            if (Motion.fadeNow() < 1) return this;
+            if (Motion.fadeNow(this) < 1) return this;
             const src = SRC.get(id);
             if (src) {
                 const r = S.on() ? under(this, x + w / 2, y + h / 2) : null, key = r ? [r.y, r.h, Math.round(y), Math.round(h)].join() : '';
@@ -96,7 +96,7 @@ function installImages(R, C) {
         if (!Q || typeof Q.drawImage !== 'function') return;
         const od = Q.drawImage;
         Q.drawImage = function (src, sw, sh, x, y, w, h) {
-            if (Motion.fadeNow() < 1) return this;     // (a page fading in: as above)
+            if (Motion.fadeNow(this) < 1) return this;     // (a page fading in: as above)
             const r = S.on() && src && src.length === sw * sh * 4 ? under(this, x + w / 2, y + h / 2) : null;
             if (r) {
                 const key = [r.y, r.h, Math.round(y), Math.round(h)].join(), m = memo.get(src);

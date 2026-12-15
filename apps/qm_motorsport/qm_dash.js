@@ -92,8 +92,9 @@ const hist = {};
 let gPeak = 0;
 function sample(k, v) {
     const h = hist[k] || (hist[k] = { t: 0, v: [] });
-    if (Date.now() - h.t < 250) return h.v;
-    h.t = Date.now(); h.v.push(v == null ? null : v); if (h.v.length > 60) h.v.shift();
+    const now = Date.now(), dt = now - h.t;
+    if (dt >= 0 && dt < 250) return h.v;            // (a clock set back: sample on, don't wait for it)
+    h.t = now; h.v.push(v == null ? null : v); if (h.v.length > 60) h.v.shift();
     return h.v;
 }
 function spark(cv, G, vals, x, y, w, h, c) {
@@ -298,7 +299,7 @@ function drawQm(cv, t, d, o) {
     rightRect = full
         ? { x: gx + (o.left || 0) + (((pl.x || 0) - (pl.ox || 0)) / pl.scale), y: top + ((pl.y || 0) / pl.scale), w: gw, h: topH }
         : { x: gx, y: top, w: gw, h: topH };
-    const prog = Math.min(1, (Date.now() - slideAt) / RIGHT_MS), fading = prog < 1 && slideFrom !== rightCard;
+    const prog = Math.min(1, QMMotion.since(slideAt) / RIGHT_MS), fading = prog < 1 && slideFrom !== rightCard;
     const card = (c) => (c === 1 ? drawXdriveCard : drawGforceCard)(cv, G, t, d, o, gx, top, gw, topH);
     if (fading) { const e = QMMotion.ease(prog); QMMotion.faded(1 - e, () => card(slideFrom)); QMMotion.faded(e, () => card(rightCard)); }
     else card(rightCard);
@@ -498,7 +499,7 @@ function peakHold(k, v) {
     const p = peakM[k] || (peakM[k] = { v: null, t: 0 }), now = Date.now();
     if (v == null) return p.v;
     if (p.v == null || v >= p.v) { p.v = v; p.t = now; }
-    else if (now - p.t > 2500) p.v = Math.max(v, p.v - (p.v - v) * 0.08);
+    else if (now - p.t > 2500 || now < p.t) p.v = Math.max(v, p.v - (p.v - v) * 0.08);
     return p.v;
 }
 
@@ -749,7 +750,7 @@ function drawQmM(cv, t, d, o) {
     rightRect = full
         ? { x: bR(yM) + (o.left || 0) + (((pl.x || 0) - (pl.ox || 0)) / pl.scale), y: top + ((pl.y || 0) / pl.scale), w: X3 - bR(yM), h: h1 }
         : { x: bR(yM), y: top, w: X3 - bR(yM), h: h1 };
-    const prog = Math.min(1, (Date.now() - slideAt) / RIGHT_MS), fading = prog < 1 && slideFrom !== rightCard;
+    const prog = Math.min(1, QMMotion.since(slideAt) / RIGHT_MS), fading = prog < 1 && slideFrom !== rightCard;
     const ix = Math.round(gp.L(top)) + 6, iw = X3 - ix - 6;
     const shift = (b, dx) => (dx ? Object.assign({}, b, { L: (yy) => b.L(yy) + dx, R: (yy) => b.R(yy) + dx }) : b);
     const card = (c, dx) => (c === 1 ? drawXdriveCard(cv, G, t, d, o, ix + dx, top + 4, iw, h1 - 20) : gCardM(cv, G, d, shift(gp, dx)));
