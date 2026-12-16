@@ -26,7 +26,7 @@ function button(cv, x, y, w, h, text, on, run, key, grey) {
     const s = h * SK;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], grey ? '#191b1f' : on ? GOLD : '#1e2126');
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, 19, grey ? '#4a4e55' : on ? '#111111' : CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
-    if (run && !grey && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s);
+    if (run && !grey && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s, null, on);
 }
 function tag(cv, text, x, y, c) {
     const w = cv.textWidth(text, 14, { font: 'bold', spacing: 0.2 }) + 28;

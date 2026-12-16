@@ -184,11 +184,11 @@ function panel(cv, x, y, w, h) {
     cv.fillRect(x, y, 96, 3, GOLD);
 }
 function label(cv, s, x, y, c) { return cv.text(s, x, y, 18, c || DIM, { font: 'bold', spacing: 0.3 }); }
-function button(cv, x, y, w, h, text, fill, tc, run, key, size) {
+function button(cv, x, y, w, h, text, fill, tc, run, key, size, sel) {
     const s = h * 0.25;
     cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], fill);
     cv.text(text, x + w / 2 + s / 2, y + h / 2 + 7, size || 18, tc, { align: 'center', font: 'bold', spacing: 0.15 });
-    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s);
+    if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w + s, h, run, key, 6, s, null, sel);
 }
 const fmtT = (ms) => { const s = ms / 1000, m = Math.floor(s / 60); return pad(m) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60).toFixed(1); };
 const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
@@ -207,11 +207,11 @@ function drawLogger(cv, t, L, G, lay) {
     const pb = [['PULL', 'pull'], ['TRACK', 'track'], ['TEMPS', 'temp']], bw0 = (lw - 48 - 6 * 8) / 7;
     pb.forEach((p, i) => {
         const sel = L.preset_on(p[1]);
-        button(cv, lx + 24 + i * (bw0 + 8), top + 54, bw0 - 8, 40, p[0], sel ? GOLD : '#1e2126', sel ? '#111111' : CREAM, () => L.preset(p[1]), 'log.p.' + p[1], 14);
+        button(cv, lx + 24 + i * (bw0 + 8), top + 54, bw0 - 8, 40, p[0], sel ? GOLD : '#1e2126', sel ? '#111111' : CREAM, () => L.preset(p[1]), 'log.p.' + p[1], 14, sel);
     });
     [1, 2, 3].forEach((n, i) => {
         const has = !!L.mine(n), sel = L.mine_on(n), x = lx + 24 + (i + 3) * (bw0 + 8);
-        button(cv, x, top + 54, bw0 - 8, 40, 'MY ' + n, sel ? GOLD : has ? '#2a2d33' : '#17191c', sel ? '#111111' : has ? CREAM : '#4a4e55', has ? () => L.loadMine(n) : null, 'log.m.' + n, 14);
+        button(cv, x, top + 54, bw0 - 8, 40, 'MY ' + n, sel ? GOLD : has ? '#2a2d33' : '#17191c', sel ? '#111111' : has ? CREAM : '#4a4e55', has ? () => L.loadMine(n) : null, 'log.m.' + n, 14, sel);
     });
     button(cv, lx + 24 + 6 * (bw0 + 8), top + 54, bw0 - 8, 40, '+ SAVE', '#1e2126', GOLD, rec ? null : () => { L.usb.note = 'Saved as MY ' + L.saveMine(); }, 'log.save', 14);
     // the channels, 12 at a time

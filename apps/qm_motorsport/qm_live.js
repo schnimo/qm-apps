@@ -121,7 +121,7 @@ function tabs(cv, st, x, y) {
         const on = st.tab === it[1], xx = x + i * (bw + 12);
         cv.quad([[xx + 8, y], [xx + bw + 8, y], [xx + bw, y + h], [xx, y + h]], on ? GOLD : TRACK);
         cv.text(it[0], xx + bw / 2 + 4, y + 22, 15, on ? '#111111' : CREAM, { align: 'center', font: 'bold', spacing: 0.25 });
-        if (typeof cv.target === 'function') cv.target(xx + OFFX, y, bw + 8, h, () => { st.tab = it[1]; }, 'live.tab.' + it[1], 6, 8);
+        if (typeof cv.target === 'function') cv.target(xx + OFFX, y, bw + 8, h, () => { st.tab = it[1]; }, 'live.tab.' + it[1], 6, 8, null, on);
     });
 }
 /** A leader: a small QM tag (the cards' cut corner and coloured strip) placed near its point on the picture,

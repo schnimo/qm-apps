@@ -87,7 +87,7 @@ function fit(cv, s, size, w, opt) {
     while (s.length > 3 && cv.textWidth(s + '...', size, opt) > w) s = s.slice(0, -1);
     return s + '...';
 }
-function target(cv, x, y, w, h, run, key, r, sl, mark) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl, mark); }
+function target(cv, x, y, w, h, run, key, r, sl, mark, sel) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl, mark, sel); }
 function panel(cv, x, y, w, h) {
     const k = 22;
     if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
@@ -189,7 +189,7 @@ function drawSettings(cv, t, G, ui, lay) {
         const y = top + 15 + i * gh, on = g === S.group;
         if (on) { cv.fillRect(gx, y + 4, 4, gh - 8, '#2f74ff'); cv.fillRect(gx + 4, y + 4, gw - 22, gh - 8, [47, 116, 255, 46]); }
         cv.text(g.toUpperCase(), gx + 24, y + gh / 2 + 6, 16, on ? '#ffffff' : '#9fb0cc', { font: 'bold', spacing: 0.2 });
-        target(cv, gx + 4, y + 4, gw - 16, gh - 8, () => { S.group = g; S.page = 0; S.pick = null; }, 'set.g.' + i, 6);
+        target(cv, gx + 4, y + 4, gw - 16, gh - 8, () => { S.group = g; S.page = 0; S.pick = null; }, 'set.g.' + i, 6, 0, null, on);
     });
 
     /* ---- the group's cards ---- */
@@ -326,7 +326,7 @@ function drawSettings(cv, t, G, ui, lay) {
                     const sx = x0 + k * (sw + sg), sel = !hm && v === k + 1;
                     if (sel) cv.roundRect(sx - 3, sy - 3, sw + 6, sh + 6, 9, '#ffffff');
                     cv.roundRect(sx, sy, sw, sh, 6, P[k]);
-                    target(cv, sx - 3, sy - 3, sw + 6, sh + 6, () => { st.set(s.key, String(k + 1), 'user'); }, 'set.col.' + s.key + '.' + k, 8);
+                    target(cv, sx - 3, sy - 3, sw + 6, sh + 6, () => { st.set(s.key, String(k + 1), 'user'); }, 'set.col.' + s.key + '.' + k, 8, 0, null, sel);
                 }
                 // the hue slider, bottom row: 36 steps of 10 degrees round the colour wheel, a tap picks one
                 const by = sy + sh + 14, bw = n * (sw + sg) - sg, N = 36, segw = bw / N, bh = sh;
@@ -347,7 +347,7 @@ function drawSettings(cv, t, G, ui, lay) {
                 if (sel) cv.roundRect(sx - 4, sy - 4, sw + 8, sh + 8, 10, '#ffffff');
                 cv.roundRect(sx, sy, sw, sh, 7, SWATCH[k]);
                 cv.text(String(k + 1), sx + sw / 2, sy + sh / 2 + 7, 18, k === 11 || k === 1 ? '#101010' : '#ffffff', { align: 'center', font: 'bold' });
-                target(cv, sx - 4, sy - 4, sw + 8, sh + 8, () => { st.set(s.key, String(k + 1), 'user'); if (ui.ambient && ui.ambient.preview) ui.ambient.preview(k + 1); }, 'set.col.' + s.key + '.' + k, 8);
+                target(cv, sx - 4, sy - 4, sw + 8, sh + 8, () => { st.set(s.key, String(k + 1), 'user'); if (ui.ambient && ui.ambient.preview) ui.ambient.preview(k + 1); }, 'set.col.' + s.key + '.' + k, 8, 0, null, sel);
             }
             return;
         }
@@ -410,7 +410,7 @@ function drawPicker(cv, ui, rx, top, rw, bot) {
         cv.fillRect(x, y, 4, bh, on ? GOLD : '#30343b');
         cv.text(fit(cv, String(v[1]), 18, bw - 60, { font: 'bold' }), x + 20, y + bh / 2 + 7, 18, on ? GOLD : CREAM, { font: 'bold' });
         if (on) cv.polyline([[x + bw - 34, y + bh / 2], [x + bw - 26, y + bh / 2 + 8], [x + bw - 14, y + bh / 2 - 8]], 3, GOLD);
-        target(cv, x, y, bw, bh, () => { st.set(s.key, v[0], 'user'); S.pick = null; }, 'set.v.' + i);
+        target(cv, x, y, bw, bh, () => { st.set(s.key, v[0], 'user'); S.pick = null; }, 'set.v.' + i, null, 0, null, on);
     });
     if (pages > 1) {
         cv.text((S.pickPage + 1) + ' / ' + pages, bx - 120, top + 40, 16, DIM, { align: 'right', font: 'bold' });

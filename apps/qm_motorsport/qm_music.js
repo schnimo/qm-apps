@@ -14,6 +14,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const QMSave = require('./qm_save');      // files kept whole through a power cut
 const P = require('./presets');
 const { F } = require('./strobe');
 
@@ -38,7 +39,7 @@ class Music {
         this.sel = 0; this.taps = []; this.effect = -1;
     }
     save() {
-        try { fs.writeFileSync(this.file, JSON.stringify({ slots: this.slots.map((s) => ({ name: s.name, beats: s.beats })), bpm: this.bpm, half: this.half })); }
+        try { QMSave.write(this.file, JSON.stringify({ slots: this.slots.map((s) => ({ name: s.name, beats: s.beats })), bpm: this.bpm, half: this.half })); }
         catch (e) { this.log.warn('music: save: ' + e); }
     }
     get slot() { return this.slots[this.sel]; }

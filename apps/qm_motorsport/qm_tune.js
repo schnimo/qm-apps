@@ -207,7 +207,7 @@ function drawTune(cv, t, G, ui, lay) {
             const bw = i ? 40 : 84, bx = lx + lw - 26 - (list.length - 1) * 48 - 92 + (i ? 92 + (i - 1) * 48 : 0), on = i === st0.sel, by = top + 20;
             cv.quad([[bx + 6, by], [bx + bw + 6, by], [bx + bw, by + 30], [bx, by + 30]], on ? GOLD : '#1e2126');
             cv.text(i ? String(i + 1) : 'LATEST', bx + bw / 2 + 3, by + 21, 14, on ? '#111111' : CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
-            if (typeof cv.target === 'function') cv.target(bx + offX, by, bw + 6, 30, () => { st0.sel = i; }, 'tune.h' + i, 6, 6);
+            if (typeof cv.target === 'function') cv.target(bx + offX, by, bw + 6, 30, () => { st0.sel = i; }, 'tune.h' + i, 6, 6, null, on);
         });
         cv.text('GEAR ' + r.gear + ' · ' + Math.round(st.rpm0 / 10) * 10 + '–' + Math.round(st.rpm1 / 10) * 10 + ' RPM · ' + st.secs.toFixed(1) + ' S · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2), lx + 26, top + 72, 14, DIM, { font: 'bold', spacing: 0.2 });
         let y = top + 86;

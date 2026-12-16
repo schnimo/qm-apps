@@ -183,7 +183,7 @@ function drawSide(cv, G, o) {
             draw(cv, P, on ? '#fff3cf' : '#ffffff');
         } else if (draw) draw(cv, pen(cx, iy, k), c);
         // the touch target (the controller's mark is drawn round it): a tile round the icon
-        if (o.pick && typeof cv.target === 'function') cv.target(cx - ts / 2 + (o.offX || 0), iy - ts / 2, ts, ts, () => o.pick(i), 'side.' + i, ts / 2, 0, 'self');
+        if (o.pick && typeof cv.target === 'function') cv.target(cx - ts / 2 + (o.offX || 0), iy - ts / 2, ts, ts, () => o.pick(i), 'side.' + i, ts / 2, 0, 'self', on);
     });
 }
 

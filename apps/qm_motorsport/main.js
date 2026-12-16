@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const mgu = require('./kit/mgu');
+const QMSave = require('./qm_save');      // files kept whole through a power cut
 const QM = require('./qm_dash');
 const QMCluster = require('./qm_cluster');
 const QMStrip = require('./qm_strip');
@@ -246,7 +247,7 @@ mgu.run({
         const markAwd = () => {
             if (awdSeen) return;
             awdSeen = true; log.info('all-wheel drive detected');
-            try { fs.writeFileSync(AWD_FILE, JSON.stringify({ seen: true })); } catch (e) { log.warn('awd save: ' + e); }
+            try { QMSave.write(AWD_FILE, JSON.stringify({ seen: true })); } catch (e) { log.warn('awd save: ' + e); }
         };
         // the misfire counter's reset: the counts per cylinder when Reset was pressed, kept until the engine unit
         // starts a new driving cycle (a count lower than its base) - nothing is cleared in the car
@@ -255,7 +256,7 @@ mgu.run({
         try { misBase = JSON.parse(fs.readFileSync(MIS_FILE, 'utf8')) || null; } catch (e) { /* none */ }
         const saveMisBase = (b) => {
             misBase = b;
-            try { if (b) fs.writeFileSync(MIS_FILE, JSON.stringify(b)); else fs.unlinkSync(MIS_FILE); } catch (e) { /* none to remove */ }
+            try { if (b) QMSave.write(MIS_FILE, JSON.stringify(b)); else fs.unlinkSync(MIS_FILE); } catch (e) { /* none to remove */ }
         };
         /** The counts since Reset ({ counts, since } or { counts } this drive), from the engine unit's counts. */
         const misShown = (counts) => {
@@ -282,7 +283,7 @@ mgu.run({
             if (!add.length) return;
             add.forEach((x) => { seen[x] = true; });
             log.info('real data from the car: ' + add.join(', '));
-            try { fs.writeFileSync(SEEN_FILE, JSON.stringify(seen)); } catch (e) { log.warn('seen save: ' + e); }
+            try { QMSave.write(SEEN_FILE, JSON.stringify(seen)); } catch (e) { log.warn('seen save: ' + e); }
         };
         const bad = {}, first = {}, moved = {};
         /** A MOVE value counts once it changed this session or the car is known to send it. */
@@ -1150,7 +1151,7 @@ mgu.run({
                 const on = exTab.tab === it[1], y = top + 14, h = 32;
                 cv.quad([[x + 8, y], [x + bw[i] + 8, y], [x + bw[i], y + h], [x, y + h]], on ? '#f5b814' : '#24272c');
                 cv.text(it[0], x + bw[i] / 2 + 4, y + 22, 14, on ? '#111111' : '#f4f0e6', { align: 'center', font: 'bold', spacing: 0.2 });
-                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] !== 'exhaust') lights.ensure(); }, 'ex.tab.' + it[1], 6, 8);
+                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, bw[i] + 8, h, () => { exTab.tab = it[1]; if (it[1] !== 'exhaust') lights.ensure(); }, 'ex.tab.' + it[1], 6, 8, null, on);
                 x += bw[i] + 12;
             });
         }

@@ -18,6 +18,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const QMSave = require('./qm_save');      // files kept whole through a power cut
 const { Diag, parseDtcReply, statusInfo, hex, NRC } = require('./kit/diag');
 const { ECU } = require('./kit/ecus');
 const QMGuard = require('./qm_guard');
@@ -122,7 +123,7 @@ class FaultScanner {
             } catch (e) { this.log.warn('faults: OBD 03: ' + e); }
             ecus.sort((a, b) => b.dtcs.length - a.dtcs.length || a.addr - b.addr);
             this.scan_ = { at: Date.now(), ecus, pcodes };
-            try { fs.writeFileSync(this.file, JSON.stringify(this.scan_)); } catch (e) { this.log.warn('faults: save: ' + e); }
+            try { QMSave.write(this.file, JSON.stringify(this.scan_)); } catch (e) { this.log.warn('faults: save: ' + e); }
             const n = this.count();
             this.log.info('faults: ' + ecus.length + ' units answered, ' + n + ' faults' + (pcodes.length ? ' (' + pcodes.join(' ') + ')' : ''));
             this.msg = !ecus.length ? 'No control unit answered: ignition on?' : n ? '' : 'No faults stored';
