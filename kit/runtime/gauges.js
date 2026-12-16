@@ -194,7 +194,9 @@ function drawPanel(cv, t, x, y, w, h, title) {
         else cv.fillRect(sx, y, sw, 5, c);
     });
     cv.fillRect(x + BW + 2, y + 2, w - BW - 2, 1.5, withAlpha('#ffffff', 0.9));
-    if (title) cv.text(String(title), x + 18, y + 42, 26, t.text, { font: 'bold' });
+    // an app may set its own title style (module.exports.panelTitle(cv, title, x, y, maxWidth, theme); unset: as here)
+    if (title && typeof module.exports.panelTitle === 'function') module.exports.panelTitle(cv, String(title), x + 18, y + 42, w - 36, t);
+    else if (title) cv.text(String(title), x + 18, y + 42, 26, t.text, { font: 'bold' });
 }
 
 /* ---------------- radial dial ---------------- */

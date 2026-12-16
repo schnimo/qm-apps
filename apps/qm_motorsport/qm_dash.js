@@ -109,13 +109,16 @@ function spark(cv, G, vals, x, y, w, h, c) {
 function tile(cv, G, x, y, w, h, o) {
     panel(cv, G, x, y, w, h, 0, o.acc);
     if (w < 150) {     // narrow (beside the page menu): smaller type, the state as a dot
-        // the label shrinks to clear the state dot (wider fonts such as Tektur)
+        // the label shrinks to clear the state dot (wider fonts such as Michroma)
         const lw0 = cv.textWidth(o.label, 13, { font: 'bold', spacing: 0.2 }), avail = w - 40;
         cv.text(o.label, x + 12, y + 26, lw0 > avail ? Math.max(9, 13 * avail / lw0) : 13, DIM, { font: 'bold', spacing: 0.2 });
         if (o.state) cv.circle(x + w - 14, y + 21, 5, o.stateColour);
-        const vs = Math.min(40, Math.floor(40 * (w - 26) / Math.max(1, cv.textWidth(o.value, 40, { font: 'num' }))));     // fits the tile
+        // the value fits the tile with its unit beside it; when that would make it too small, the unit goes under it
+        const fit = (room) => Math.min(40, Math.floor(40 * room / Math.max(1, cv.textWidth(o.value, 40, { font: 'num' }))));
+        const uw = o.unit ? cv.textWidth(o.unit, 15, { font: 'bold' }) : 0, side = fit(w - 24 - (uw ? uw + 6 : 0));
+        const inline = !o.unit || side >= 30, vs = inline ? side : fit(w - 24);
         const vw = cv.text(o.value, x + 12, y + 72, vs, o.colour || CREAM, { font: 'num' });
-        if (o.unit && vw + 30 < w) cv.text(o.unit, x + 16 + vw, y + 72, 15, DIM, { font: 'bold' });
+        if (o.unit && inline) cv.text(o.unit, x + 16 + vw, y + 72, 15, DIM, { font: 'bold' });
         else if (o.unit) cv.text(o.unit, x + 12, y + 92, 14, DIM, { font: 'bold' });
         if (h > 130) spark(cv, G, o.hist, x + 12, y + h - 34, w - 24, 20, GOLD);
         return;
@@ -161,17 +164,18 @@ function drawGforceCard(cv, G, t, d, o, x, y, w, h) {
 function drawXdriveCard(cv, G, t, d, o, x, y, w, h) {
     const FC = '#36c7d6', RC = '#3b82e8';
     const xd = o.xd || {}, rear = G.isNum(xd.rear) ? Math.round(G.smooth('qm.xd.rear', xd.rear, 10)) : null, front = rear == null ? null : 100 - rear;
-    const AWD = { _4WD_STANDARD: '4WD', _4WD_ALTERNATIV: 'AWD Sport', _2WD: '2WD', AWDSAND: 'Sand' };
-    const mode = AWD[d.awd] || (o.demo ? 'AWD Sport' : '--');
+    // the drivetrain mode as the car's own cluster writes it: capitals, M slanted
+    const AWD = { _4WD_STANDARD: '4WD', _4WD_ALTERNATIV: '4WD SPORT', _2WD: '2WD', AWDSAND: 'SAND' };
+    const mode = AWD[d.awd] || (o.demo ? '4WD SPORT' : '--');
     const nm0 = G.isNum(xd.nm) ? xd.nm : (o.demo && front != null ? Math.round(front / 100 * (G.isNum(d.torque) ? d.torque : 520)) : null), nm = G.isNum(nm0) ? G.smooth('qm.xd.nm', nm0, 10) : nm0;
     const gb0 = G.isNum(d.gearbox) ? d.gearbox : (G.isNum(d.egs) ? d.egs : null), gb = G.isNum(gb0) ? G.smooth('qm.xd.gb', gb0, 8) : gb0, gbHot = G.isNum(gb) && gb >= 115;
     const clutch = nm == null ? null : (nm <= 5 ? 'OPEN' : 'LOCKED');
     label(cv, 'M xDRIVE', x + 22, y + 30);
-    cv.text(mode, x + w - 22, y + 32, 20, CREAM, { align: 'right', font: 'bold' });
+    cv.text(mode, x + w - 22, y + 32, 20, CREAM, { align: 'right', font: 'mslant' });
     if (clutch) cv.text('CLUTCH ' + clutch, x + w - 22, y + 52, 13, clutch === 'LOCKED' ? GREEN : '#5aa9ff', { align: 'right', font: 'bold', spacing: 0.2 });
     // one row of big numbers, side by side: front-axle torque | gearbox temp | engine torque | power
     const m = 20, cw = (w - 2 * m) / 4, NF = Math.min(40, Math.floor(cw * 0.42)), ny = y + 120, sy = y + 142;
-    const cell = (i, val, sub, col) => { const vx = x + m + i * cw; cv.text(val, vx, ny, NF, col, { font: 'num' }); cv.text(sub, vx + 1, sy, 13, col === RED ? RED : DIM, { font: 'bold', spacing: 0.1 }); };
+    const cell = (i, val, sub, col) => { const vx = x + m + i * cw, fs = Math.min(NF, Math.floor(NF * (cw - 16) / Math.max(1, cv.textWidth(val, NF, { font: 'num' })))); cv.text(val, vx, ny, fs, col, { font: 'num' }); cv.text(sub, vx + 1, sy, 13, col === RED ? RED : DIM, { font: 'bold', spacing: 0.1 }); };
     cell(0, nm == null ? '--' : G.fmt(nm, 0), 'Nm front', nm == null ? DIM : CREAM);
     cell(1, G.isNum(gb) ? G.fmt(o.T(gb), 0) : '--', (o.tU || '') + ' gearbox', !G.isNum(gb) ? DIM : gbHot ? RED : CREAM);
     cell(2, G.isNum(o.torque) ? G.fmt(G.smooth('qm.xd.tq', o.torque, 10), 0) : '--', (o.torqueU || 'Nm') + ' torque', G.isNum(o.torque) ? CREAM : DIM);
@@ -555,6 +559,7 @@ function gpanel(cv, L, R, y0, y1, acc, style) {
         const inset = (yy) => (yy < y0 + c ? c - (yy - y0) : yy > y1 - c ? c - (y1 - yy) : 0);
         cv.quad([[L(ya) + inset(ya), ya], [R(ya) - inset(ya), ya], [R(yb) - inset(yb), yb], [L(yb) + inset(yb), yb]], col);
     }
+    require('./qm_mglass').facets(cv, pts);      // the page's line pattern through the glass
     cv.stroke(pts.concat([pts[0]]), 1.2, field ? [90, 150, 255, 40] : [120, 165, 235, 34]);
     cv.stroke([[L(y0) + c, y0 + 1], [R(y0) - c, y0 + 1]], 1.5, [150, 195, 255, field ? 80 : 60]);
     if (acc) cv.stroke([[L(y0) + c + 2, y0 + 1.5], [L(y0) + c + 58, y0 + 1.5]], 2.5, acc);
@@ -616,10 +621,10 @@ function bandGauge(cv, G, x, y0, y1, w, o) {
         const yy = yAt(v / o.max), major = Math.abs(v / step - Math.round(v / step)) < 1e-6, xr = at(yy) + w - LANE;
         const under = yy > yv;                                            // inside the filled part
         hbar(yy, xr - (major ? 16 : 8), xr, major ? 2.5 : 1.5, under ? [0, 0, 0, 70] : hex(major ? 210 : 130));
-        if (major) cv.text(G.fmt(v, step < 1 ? 1 : 0), at(yy) + w + 14, yy + 8, 21, v >= o.max * 0.9 ? redTxt : tint, { font: 'bold' });
+        if (major) cv.text(G.fmt(v, step < 1 ? 1 : 0), at(yy) + w + 14, yy + 8, 22, v >= o.max * 0.9 ? redTxt : tint, { font: 'mslant' });
     }
-    cv.text('0', at(y1) + w + 14, y1 + 4, 21, tint, { font: 'bold' });
-    cv.text(G.fmt(o.max, 0), at(y0) + w + 14, y0 + 8, 21, redTxt, { font: 'bold' });    // the top of the scale: in the redline
+    cv.text('0', at(y1) + w + 14, y1 + 4, 22, tint, { font: 'mslant' });
+    cv.text(G.fmt(o.max, 0), at(y0) + w + 14, y0 + 8, 22, redTxt, { font: 'mslant' });    // the top of the scale: in the redline (scale numbers: M slanted)
     // the warning zone in its lane, flush with the edge: yellow 80-90 %, red 90 % up to the cap, a hairline gap between
     strip(yAt(0.8), yAt(0.9) + 1.5, w - 8, w - 2.5, [242, 194, 48, 240]);
     strip(yAt(0.9) - 1.5, y0 + 2.5, w - 8, w - 2.5, [255, 59, 78, 250]);

@@ -72,7 +72,7 @@ const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./contr
 const { TuneControl } = require('./tune');
 const { AutoFlap } = require('./auto');
 QM.registerTheme(require('./kit/themes'));
-require('./qm_fontswap').install();      // QM's text in Tektur (M-cluster style), this app only
+require('./qm_fontswap').install();      // QM's type in the M-cluster style (Michroma + Inter), this app only
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
@@ -850,7 +850,7 @@ mgu.run({
         const V = (k) => (k == null ? null : settings.get('speedUnit') === 'mph' ? k * 0.621371 : k);
 
         /* ---------- drawing ---------- */
-        // the app's one look: M Sport (the BMW M cluster's style: M blue / red / white on navy glass, Tektur text,
+        // the app's one look: M Sport (the BMW M cluster's style: M blue / red / white on navy glass, Michroma numbers and Inter text,
         // the plain-white QM badge). The kit theme setting stays hidden and is held on QM M Sport (a theme picked
         // before, QM Gold included, is set back).
         const applyStyle = () => {
@@ -1405,16 +1405,19 @@ mgu.run({
          */
         function pairTile(cv, t, x, y, w, h, g) {
             const p = G.panel(cv, t, x, y, w, h, g.label), yb = p.y + p.h;          // (a bottom tile's panel goes on down)
-            const a = g.actual, tg = g.target, has = G.isNum(a), big = h > 200 ? 84 : 56;
+            const a = g.actual, tg = g.target, has = G.isNum(a), big0 = h > 200 ? 84 : 56;
             const gap = has && G.isNum(tg) ? a - tg : null, judged = G.isNum(gap) && tg > g.idle;
             const col = !has ? t.dim : !judged || Math.abs(gap) < g.tol ? t.text : gap > 0 ? t.crit : t.warn;
-            const base = y + 52 + big * 0.78;
-            const vw = cv.text(has ? G.fmt(a, g.decimals) : '--', x + 18, base, big, col, { font: 'num' });
+            // target, top right; the big value (and its unit) keeps clear of it, smaller when it would run in
+            const r = x + w - 18, ts = h > 200 ? 40 : 30, tStr = G.isNum(tg) ? G.fmt(tg, g.decimals) : '--', aStr = has ? G.fmt(a, g.decimals) : '--';
+            const tw = Math.max(cv.textWidth(tStr, ts, { font: 'num' }), cv.textWidth(g.targetLabel, 18, { font: 'bold', spacing: 0.3 }));
+            const avail = r - tw - 20 - (x + 18), need = cv.textWidth(aStr, big0, { font: 'num' }) + (has ? 8 + cv.textWidth(g.unit, 26) : 0);
+            const big = need > avail ? Math.max(28, Math.floor(big0 * avail / need)) : big0;
+            const base = y + 52 + big0 * 0.78;
+            const vw = cv.text(aStr, x + 18, base, big, col, { font: 'num' });
             if (has) cv.text(g.unit, x + 26 + vw, base, 26, t.dim);
-            // target, top right
-            const r = x + w - 18;
             cv.text(g.targetLabel, r, y + 76, 18, t.dim, { font: 'bold', spacing: 0.3, align: 'right' });
-            cv.text(G.isNum(tg) ? G.fmt(tg, g.decimals) : '--', r, y + 76 + (h > 200 ? 46 : 36), h > 200 ? 40 : 30, G.isNum(tg) ? t.text : t.dim, { font: 'num', align: 'right' });
+            cv.text(tStr, r, y + 76 + (h > 200 ? 46 : 36), ts, G.isNum(tg) ? t.text : t.dim, { font: 'num', align: 'right' });
             if (h > 200) {
                 // both over the last 5 minutes, on one scale
                 const ha = g.histA || [], ht = g.histT || [], all = ha.concat(ht).filter(G.isNum);
@@ -1539,10 +1542,10 @@ mgu.run({
             if (showAwd) {
                 const ax = 1220, aw = 356;
                 G.panel(cv, t, ax, G.TOP, aw, G.BOTTOM - G.TOP, 'xDrive');
-                const AWD = { _4WD_STANDARD: '4WD', _4WD_ALTERNATIV: '4WD Sport', _2WD: '2WD', AWDSAND: 'Sand' };
+                const AWD = { _4WD_STANDARD: '4WD', _4WD_ALTERNATIV: '4WD SPORT', _2WD: '2WD', AWDSAND: 'SAND' };      // (as the cluster writes it)
                 const mode = AWD[d.awd] || '--';
                 const hot = d.awdQual === 'FUNKTION_NICHT_VERFUEGBAR_FEHLER';
-                cv.text(mode, ax + 24, 160, 52, hot ? t.crit : t.text, { font: 'bold' });
+                cv.text(mode, ax + 24, 160, Math.min(52, Math.floor(52 * (aw - 48) / Math.max(1, cv.textWidth(mode, 52, { font: 'mslant' })))), hot ? t.crit : t.text, { font: 'mslant' });
                 if (hot) cv.text('Derated / off', ax + 24, 196, 22, t.crit, { font: 'bold', spacing: 0.3 });
                 const sp = xdriveSplit(d), rear = sp.rear;
                 G.bar(cv, t, ax + 24, 262 + Math.round(dx / 2), aw - 48, 80, { label: 'Front', value: G.isNum(rear) ? 100 - rear : null, unit: '%', ramp: 'hot' });

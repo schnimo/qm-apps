@@ -36,7 +36,7 @@ const XMAS = require('./qm_xmas');
 const TH = require('./qm_theme7');
 const MSTYLE = require('./qm_mstyle');
 const BRAND = () => (MSTYLE.on() ? '#ff2b3d' : GOLD);
-/** The size (<= size) at which txt fits maxW px: wider fonts (M Sport's Tektur) shrink instead of running into the next part. */
+/** The size (<= size) at which txt fits maxW px: wider fonts (M Sport's Michroma) shrink instead of running into the next part. */
 function fitSize(cv, txt, size, maxW, font) { const w = cv.textWidth(String(txt), size, { font: font || 'num' }); return w > maxW && w > 0 ? Math.max(Math.round(size * 0.55), Math.floor(size * maxW / w)) : size; }     // the wordmark's MOTORSPORT: gold, or M red in M Sport
 let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
@@ -180,14 +180,14 @@ function drawWidget(cv, s, fx) {
         if (on) seg(cv, bx + i * (sw + g) - 2, base - h - 2, sw + 4, h + 4, [245, 184, 20, 50]);
         seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
     }
-    [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'bold' }));
+    [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'mslant' }));      // (scale numbers: M slanted)
     // the ghost's boost at this rpm: a white marker over the bar
     if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) {
         const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 26 + 52 * clamp(s.ghost.boost / max, 0, 1);
         seg(cv, gx - 3, base - gh2 - 14, 6, gh2 + 14, [255, 255, 255, 220]);
         cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
     }
-    cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
+    cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'mslant' });
 
     // temperatures under a rule
     cv.fillRect(30, 318, W - 60, 2, '#26292f');
@@ -229,7 +229,7 @@ function drawGaugeW(cv, s, fx) {
     }
     [0, 10, 20, 30].concat([max]).forEach((v) => {
         const a = (A0 + clamp(v / max, 0, 1) * (A1 - A0)) * Math.PI / 180, r = R1 + 20;
-        cv.text(fmt(v, 0), cx + Math.sin(a) * r, cy - Math.cos(a) * r + 6, 14, v === max ? '#ff5a4e' : '#8c9097', { font: 'bold', align: 'center' });
+        cv.text(fmt(v, 0), cx + Math.sin(a) * r, cy - Math.cos(a) * r + 6, 15, v === max ? '#ff5a4e' : '#8c9097', { font: 'mslant', align: 'center' });      // (scale numbers: M slanted)
     });
     // rpm: a thin inner ring, red from 90 % of the redline, flashing at it
     const red = s.red || 7000, rpm = s.rpm, fr = isNum(rpm) ? clamp(rpm / red, 0, 1) : 0, flash = isNum(rpm) && rpm >= red;
@@ -342,8 +342,8 @@ function drawWide(cv, s, fx) {
         if (on) seg(cv, bx + i * (sw + g) - 2, base - h - 2, sw + 4, h + 4, [245, 184, 20, 50]);
         seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
     }
-    [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'bold' }));
-    cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'bold' });
+    [[0, '0'], [10, '10'], [20, '20'], [30, '30']].forEach(([v, l]) => cv.text(l, bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'mslant' }));      // (scale numbers: M slanted)
+    cv.text(fmt(max, 0), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'mslant' });
     if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) {
         const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 24 + 56 * clamp(s.ghost.boost / max, 0, 1);
         seg(cv, gx - 3, base - gh2 - 14, 6, gh2 + 14, [255, 255, 255, 220]);
@@ -409,7 +409,7 @@ function drawPullReport(cv, r) {
     const gr = require('./kit/canvas').rgba(gc);
     cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
     cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
-    cv.text(r.grade, 130, 282, 180, gc, { align: 'center', font: 'bold' });     // (not the gear face: it holds only the gear letters, so A, B, C and F drew nothing)
+    cv.text(r.grade, 130, 270, 150, gc, { align: 'center', font: 'num' });     // (an indicator: the M face, whose number atlases hold A to F)
     cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
     // the numbers
     const rows = [
@@ -562,10 +562,12 @@ function drawHud(cv, s, o, flash) {
     // middle: speed and the gold gear
     const spT = isNum(s.speed) ? String(Math.round(s.speed)) : '--', gT = s.gear || '';
     let ms = 64;
-    const mw = (z) => cv.textWidth(spT, z, { font: 'num' }) + 14 * z / 64 + cv.textWidth(gT, z, { font: 'gear' });
+    // (a clear gap with a slim rule between them: the wide M digits would otherwise run speed and gear together)
+    const GAP = 30, mw = (z) => cv.textWidth(spT, z, { font: 'num' }) + GAP * z / 64 + cv.textWidth(gT, z, { font: 'gear' });
     if (mw(ms) > 2 * half) ms = Math.max(36, Math.floor(ms * 2 * half / mw(ms)));
-    const spw = cv.textWidth(spT, ms, { font: 'num' }), gap = Math.round(14 * ms / 64), sx2 = cx - mw(ms) / 2;
+    const spw = cv.textWidth(spT, ms, { font: 'num' }), gap = Math.round(GAP * ms / 64), sx2 = cx - mw(ms) / 2;
     cv.text(spT, sx2, y0 + 62, ms, '#f7f4ec', { font: 'num' });
+    if (gT) cv.fillRect(Math.round(sx2 + spw + gap / 2 - 1), y0 + 62 - Math.round(ms * 0.5), 2, Math.round(ms * 0.5), [200, 210, 221, 110]);
     cv.text(gT, sx2 + spw + gap, y0 + 62, ms, GOLD, { font: 'gear' });
     // left: RPM (gold) and BOOST, kept left of the middle
     const lmax = sx2 - 8 - lx;
@@ -731,6 +733,7 @@ function start(ctx, src) {
      * FULL_MS the whole picture is sent again in any case.
      */
     const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000, PARK_MS = 30000;
+    const SETTLE_MS = [20000, 60000];      // the HUD's layer made fresh this long after the start (the tick, HUD)
     function watch(o, name, now) {
         if (!o.layer) return;
         const st = layerState[o.layer], tg = targetState[name];
@@ -801,6 +804,10 @@ function start(ctx, src) {
             targetState[name] = { state, since: was && was.state === state ? was.since : Date.now(), holder: holder || '', reason: reason || '' };
             if (state !== 'shown' && holder && holder !== 'qm_motorsport') log.warn('cluster: ' + name + ' held by ' + holder + (reason ? ' (' + reason + ')' : ''));
             if (o && state === 'shown') { o.first = true; o.key = ''; }
+            // the HUD up (at the car's start: QM's layer is usually made while the cluster still boots and the HUD is
+            // parked): a layer made before it was shown is made fresh now, as switching the HUD off and on did by hand
+            // (the picture could stay slanted and out of place until then)
+            if (name === 'hud' && state === 'shown' && out.hud.layer && !out.hud.madeShown) out.hud.remake = 'shown';
         }));
         // each layer's state (shown, waiting, suspended, stalled, hidden, error), for the watchdog in the frame tick
         cr.on('layer', safe('layer', (ref, state, reason) => {
@@ -854,6 +861,7 @@ function start(ctx, src) {
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
             o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1 });
+            o.madeAt = Date.now(); o.madeShown = !!(targetState[target] && targetState[target].state === 'shown');
             if (o === out.widget) o.hid = covered();
             o.first = true; o.key = '';
         }
@@ -1121,6 +1129,11 @@ function start(ctx, src) {
         // HUD
         if (w.hud !== 'off') {
             const o = out.hud, hg = hudGeo(), sz = { w: hg.cw, h: hg.ch };
+            // made fresh: when shown after being made while parked (above), and 20 s and 60 s after the car's start
+            // (the cluster and the HUD settle after QM is up; a fresh layer and whole picture are cheap, 0.3 MB)
+            if (o.layer && connectedAt) SETTLE_MS.forEach((t, i) => { if (!(o.settled > i) && now - connectedAt > t) { o.settled = i + 1; if (o.madeAt < connectedAt + t) o.remake = o.remake || 'settle ' + t / 1000 + ' s'; } });
+            if (o.remake && o.layer && now - (o.remadeAt || 0) > 8000) { log.info('cluster: hud layer made fresh (' + o.remake + ')'); o.remadeAt = now; drop(o); }
+            o.remake = '';
             const hk = JSON.stringify(hg.place);
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud || o.hk !== hk) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; o.hk = hk; }
             const grow = settings.get('hudGrow') !== false && isNum(s.boost) ? clamp(s.boost / (s.boostMax || 37), 0, 1) : 0;

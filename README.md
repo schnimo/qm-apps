@@ -46,6 +46,7 @@ node kit/tools/preview.js dist/qm_motorsport preview/out wait=8 render --set dem
 ## Credits
 - Built on the MGU App Kit, `kit/` (cauliflowermossgrape/idrive7-apps, MIT, see `kit/LICENSE` and `kit/UPSTREAM.md`). The app starts from the kit's M Vitals app; the steering-wheel shortcut is adapted from its Live Adjustments app.
 - Light sequences from Exterior Lights by Paget96 and Light Show by NamelsMissing (MIT, through the kit).
-- `apps/qm_motorsport/cluster_render_client.js` is cluster-render's client (robertnisipeanu/idrive-apps), **MPL-2.0**, copied unchanged.
+- `apps/qm_motorsport/cluster_render_client.js` is cluster-render's client (robertnisipeanu/idrive-apps), **MPL-2.0**, copied with one change (marked QM): its socket handlers log a fault instead of ending the app.
+- Type: Michroma (Copyright 2011 The Michroma Project Authors) and Inter (Copyright 2016 The Inter Project Authors), both SIL Open Font License 1.1, baked into `apps/qm_motorsport/qm_font_m.js` by `tools/bake_qm_fonts.py` (licence texts inside).
 - Pedal and brake scaling on iDrive 8 from mfreitas84/id8_motorsportDash (MIT).
 - Not made or endorsed by BMW. Use at your own risk.

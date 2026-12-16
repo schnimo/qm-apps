@@ -58,8 +58,9 @@ function drawExhaust(cv, t, v, acts, G, L) {
     WX = wx;
     const state = f.confirmed && f.confirmed !== 'UNKNOWN' ? f.confirmed : f.requested;
     const word = WORD[state] || String(state || '—');
-    const ww = cv.textWidth(word, 100, { font: 'bold' }) || 1, ws = Math.max(48, Math.min(92, 100 * (lx + lw - 22 - wx) / ww));
-    cv.text(word, wx, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'bold' });
+    // the flap's state: an indicator, in the cluster's upright M face
+    const ww = cv.textWidth(word, 100, { font: 'num' }) || 1, ws = Math.max(40, Math.min(84, 100 * (lx + lw - 22 - wx) / ww));
+    cv.text(word, wx, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'num' });
     // a blocked control says so in plain words ('real control blocked: ...' is the controller's log wording)
     const err = f.error ? String(f.error).replace(/^real control blocked:\s*/, '') : '';
     const sub = f.busy ? 'Sending...' : err ? err.charAt(0).toUpperCase() + err.slice(1) : state === 'OEM' ? 'The car controls the flap' : state === 'OPEN' ? 'Held open' : state === 'CLOSED' ? 'Held shut' : '';
@@ -104,7 +105,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
         cv.fill([[fx + c * 7, fy + s2 * 7], [fx + c * (fr - 5), fy + s2 * (fr - 5)], [fx + c2 * (fr - 7), fy + s3 * (fr - 7)]], fc);
     }
     cv.circle(fx, fy, 8, '#15171b'); cv.circle(fx, fy, 5, fc);
-    cv.text(mhd ? (cOn ? 'ON' : 'OFF') : 'NEEDS MHD', rx + 130, y2 + (mhd ? 122 : 112), mhd ? 56 : 30, cOn ? GOLD : mhd ? CREAM : '#6b6f76', { font: 'bold' });
+    cv.text(mhd ? (cOn ? 'ON' : 'OFF') : 'NEEDS MHD', rx + 130, y2 + (mhd ? 122 : 112), mhd ? 52 : 28, cOn ? GOLD : mhd ? CREAM : '#6b6f76', { font: 'num' });      // (an indicator: the M face)
     cv.text(mhd ? 'Fan + water pump flat out · engine running' : 'Fan + water pump flat out', rx + 130, y2 + (mhd ? 146 : 138), 15, DIM);
     const engineOn = typeof tn.rpm === 'number' && tn.rpm > (tn.minCoolingRpm || 500);
     button(cv, rx + 24, y2 + h2 - 76, bw2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
