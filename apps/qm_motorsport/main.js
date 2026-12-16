@@ -18,6 +18,9 @@
  * With no car attached (the VM, or the unit on the bench) demo data can drive
  * the gauges; a DEMO badge is drawn whenever it does.
  */
+// first: a throw in any timer (QM's or the kit's) is logged and QM goes on, never ended by it (qm_safe.js)
+const QMSafe = require('./qm_safe');
+QMSafe.install();
 const fs = require('fs');
 const path = require('path');
 const mgu = require('./kit/mgu');
@@ -169,6 +172,7 @@ function modeOf(o) {
 mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
+        QMSafe.setLog(log);
         const S = (ctx.spec.config && ctx.spec.config.scaling) || {};
         const sc = (k, raw) => {
             const c = S[k];
