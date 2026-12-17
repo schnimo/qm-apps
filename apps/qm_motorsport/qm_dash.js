@@ -606,6 +606,7 @@ function bandGauge(cv, G, x, y0, y1, w, o) {
     // a strip of the band between heights ya (lower) and yb (upper), from dx0 to dx1 across it (0 = left edge, w = right)
     const strip = (ya, yb, dx0, dx1, c) => cv.quad([[at(yb) + dx0, yb], [at(yb) + dx1, yb], [at(ya) + dx1, ya], [at(ya) + dx0, ya]], c);
     const hbar = (yy, xa, xb, t, c) => cv.quad([[xa, yy - t / 2], [xb, yy - t / 2], [xb, yy + t / 2], [xa, yy + t / 2]], c);
+    strip(y1, y0, 0, w, [9, 17, 36, 51]);                                 // the track's frosted base: the glass lines behind a fifth fainter
     strip(y1, y0, 0, w, hex(26));                                         // track
     if (f > 0.004) {
         strip(y1, yv, 0, w, hex(235));                                    // fill

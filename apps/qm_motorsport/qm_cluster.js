@@ -10,7 +10,7 @@
  *     612x527 at 814,170) and below the driver camera's cut-out (seen on a car): 600 x 470 at 820,215. Boost to 37 psi on a slanted LED bar, the QM wordmark,
  *     oil / coolant / gearbox temperatures; at high boost the frame glows and shakes, a lift-off from high
  *     boost flashes "PSSHH!" (setting boostFx).
- *   - HUD (setting hud: off / on / test): one image layer on the 'hud' target (353 x 203 on iDrive 8, above
+ *   - HUD (setting hud: off / on / test): one image layer on the 'hud' target (352 x 203 of its 353 on iDrive 8, above
  *     BMW's own speed bar). Shift lights, gear, and optionally boost, temperatures and the QM logo. Dark
  *     pixels are see-through on the glass, so everything is drawn on a transparent background. "test"
  *     draws a grid every 25 px with its coordinates, to photograph and measure the visible window.
@@ -58,7 +58,15 @@ const WIDE = { x: 745, y: 220, w: 780, h: 480 };
 // y 185-700 under the camera notch). 840 wide, as much as either shows, placed for the layout the cluster is in
 // (setting clusterLayout: from the driving mode, or fixed)
 const BIG_N = { x: 740, y: 210, w: 840, h: 480 }, BIG_M = { x: 690, y: 210, w: 840, h: 480 };
-const HUD_DEFAULT = { w: 353, h: 203 };
+const HUD_DEFAULT = { w: 352, h: 203 };
+/*
+ * The HUD's picture is drawn a multiple of 16 pixels wide (352 of the iDrive 8 HUD's 353): an odd width (1412-byte
+ * rows) came up sheared and wrapped round at the car's start (each row a pixel further over, as when the rows are
+ * read 354 wide) until the HUD was switched off and on. 352 (1408-byte rows) is the same under any row rounding.
+ */
+const HUD_ROW = 16;
+/** A clock that only goes forward (the head unit's wall clock can be set while the car starts). */
+const mono = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; };
 const FRAME_MS = 100;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -522,7 +530,7 @@ function drawPopup(cv, p) {
 }
 
 /**
- * HUD, w x h (353 x 203 on iDrive 8), after the design's HUD builder: shift indicator across the top, RPM and
+ * HUD, w x h (352 x 203 on iDrive 8), after the design's HUD builder: shift indicator across the top, RPM and
  * boost on the left, speed and the gold gear in the middle, oil / coolant / gearbox on the right, the QM
  * wordmark at the bottom. Dark pixels are see-through on the glass: transparent background.
  */
@@ -546,7 +554,7 @@ function drawHud(cv, s, o, flash) {
         cv.text(lbl, 8, y + 10, 11, '#c8d2dd', { font: 'bold', spacing: 0.2 });
         for (let i = 0; i < N; i++) {
             const on = flashRed ? flash : i < lit;
-            seg(cv, x0 + i * (sw + g), y, sw, 10, on ? (flashRed ? RED : cols(i / N)) : [75, 85, 98, 255]);
+            seg(cv, x0 + i * (sw + g), y, sw, 10, on ? (flashRed ? RED : cols(i / N)) : [40, 47, 58, 255]);     // (unlit dim: on the glass a lit bar reads at a glance)
         }
     };
     const rpmCol = (f) => (f >= 0.875 ? RED : f >= 0.75 ? ORANGE : f >= 0.5 ? GOLD : CREAM);
@@ -686,7 +694,7 @@ function start(ctx, src) {
     /*
      * iDrive 7 (cluster-render's targets map 1088x480, panel 1920x720, hud 800x480 or 480x240: no widget, popup or
      * guide): the widget and the popups go in the middle of the 'map' target (the cluster's central area under the
-     * gauges), the shift-light strip at its top while the widget is off, and the HUD's 353x203 picture is scaled up to
+     * gauges), the shift-light strip at its top while the widget is off, and the HUD's 352x203 picture is scaled up to
      * the HUD's size. Told from the targets the service names after each connect.
      */
     let id7 = false, W7 = WIDGET, WIDE7 = WIDE, GUIDE7 = null;
@@ -700,10 +708,10 @@ function start(ctx, src) {
     let themeOn = false, known8 = false;
     const popT = () => (themeOn ? 'panel' : id7 ? 'map' : 'popup');
     const popG = () => (themeOn ? TH.LAYOUT.pop : id7 ? W7 : WIDGET);
-    /** The HUD's canvas and where it goes: 353x203 drawn, scaled up to fit (centred) on a bigger HUD (iDrive 7). */
+    /** The HUD's canvas and where it goes: 352x203 drawn, scaled up to fit (centred) on a bigger HUD (iDrive 7). */
     const hudGeo = () => {
         const sz = sizes.hud || HUD_DEFAULT;
-        if (sz.w <= 400 && sz.h <= 240 && !id7) return { cw: sz.w, ch: sz.h, place: null };
+        if (sz.w <= 400 && sz.h <= 240 && !id7) return { cw: Math.max(HUD_ROW, sz.w - sz.w % HUD_ROW), ch: sz.h, place: null };
         const k = Math.min(sz.w / HUD_DEFAULT.w, sz.h / HUD_DEFAULT.h), w = Math.round(HUD_DEFAULT.w * k), h = Math.round(HUD_DEFAULT.h * k);
         return { cw: HUD_DEFAULT.w, ch: HUD_DEFAULT.h, place: { x: Math.round((sz.w - w) / 2), y: Math.round((sz.h - h) / 2), w, h } };
     };
@@ -733,7 +741,9 @@ function start(ctx, src) {
      * FULL_MS the whole picture is sent again in any case.
      */
     const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000, PARK_MS = 30000;
-    const SETTLE_MS = [20000, 60000];      // the HUD's layer made fresh this long after the start (the tick, HUD)
+    const SETTLE_MS = [20000, 60000, 120000];      // the HUD's layer made fresh this long after the start (the tick, HUD)
+    const EARLY_MS = 300000;               // in the first 5 min, each time the HUD comes up its layer is made fresh
+    let startMono = 0;
     function watch(o, name, now) {
         if (!o.layer) return;
         const st = layerState[o.layer], tg = targetState[name];
@@ -783,7 +793,7 @@ function start(ctx, src) {
         cr = new ClusterRender('qm_motorsport');
         cr.on('ready', safe('ready', () => {
             themeDrop();
-            connected = true; sizes = parseTargets(cr.targets); if (!connectedAt) connectedAt = Date.now();
+            connected = true; sizes = parseTargets(cr.targets); if (!connectedAt) connectedAt = Date.now(); if (!startMono) startMono = mono();
             const was7 = id7;
             id7 = !sizes.widget && !sizes.popup && !!(sizes.map || sizes.panel);
             if (!id7) known8 = true;
@@ -807,7 +817,9 @@ function start(ctx, src) {
             // the HUD up (at the car's start: QM's layer is usually made while the cluster still boots and the HUD is
             // parked): a layer made before it was shown is made fresh now, as switching the HUD off and on did by hand
             // (the picture could stay slanted and out of place until then)
-            if (name === 'hud' && state === 'shown' && out.hud.layer && !out.hud.madeShown) out.hud.remake = 'shown';
+            // (and in the first minutes after the start, each time the HUD comes up: the cluster can show it more than once
+            // while it boots)
+            if (name === 'hud' && state === 'shown' && out.hud.layer && (!was || was.state !== 'shown') && (!out.hud.madeShown || mono() - startMono < EARLY_MS)) out.hud.remake = 'shown';
         }));
         // each layer's state (shown, waiting, suspended, stalled, hidden, error), for the watchdog in the frame tick
         cr.on('layer', safe('layer', (ref, state, reason) => {
@@ -861,7 +873,7 @@ function start(ctx, src) {
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
             o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1 });
-            o.madeAt = Date.now(); o.madeShown = !!(targetState[target] && targetState[target].state === 'shown');
+            o.madeAt = mono(); o.madeShown = !!(targetState[target] && targetState[target].state === 'shown');
             if (o === out.widget) o.hid = covered();
             o.first = true; o.key = '';
         }
@@ -1131,8 +1143,10 @@ function start(ctx, src) {
             const o = out.hud, hg = hudGeo(), sz = { w: hg.cw, h: hg.ch };
             // made fresh: when shown after being made while parked (above), and 20 s and 60 s after the car's start
             // (the cluster and the HUD settle after QM is up; a fresh layer and whole picture are cheap, 0.3 MB)
-            if (o.layer && connectedAt) SETTLE_MS.forEach((t, i) => { if (!(o.settled > i) && now - connectedAt > t) { o.settled = i + 1; if (o.madeAt < connectedAt + t) o.remake = o.remake || 'settle ' + t / 1000 + ' s'; } });
-            if (o.remake && o.layer && now - (o.remadeAt || 0) > 8000) { log.info('cluster: hud layer made fresh (' + o.remake + ')'); o.remadeAt = now; drop(o); }
+            // (timed on the forward-only clock: the wall clock set while the car starts made them all go at once, or never)
+            const m = mono();
+            if (o.layer && startMono) SETTLE_MS.forEach((t, i) => { if (!(o.settled > i) && m - startMono > t) { o.settled = i + 1; if (o.madeAt < startMono + t) o.remake = o.remake || 'settle ' + t / 1000 + ' s'; } });
+            if (o.remake && o.layer && m - (o.remadeAt || 0) > 8000) { log.info('cluster: hud layer made fresh (' + o.remake + ', ' + Math.round((m - startMono) / 1000) + ' s after the start)'); o.remadeAt = m; drop(o); }
             o.remake = '';
             const hk = JSON.stringify(hg.place);
             if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud || o.hk !== hk) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; o.hk = hk; }
