@@ -909,9 +909,24 @@ mgu.run({
             if (!cv.chrome && !(compact && sh)) QM.drawBrand(cv, t, 1576 - (usingDemo() ? 106 : 0) - (sh ? 168 : 0), G, compact);   // (iDrive 7: the badge alone, clear of the tabs)   // the kit's own header (chrome) shows the app's name itself
         }
 
+        /*
+         * The sport display's power is checked at rest: a car that sends a high % while it stands with the engine
+         * making no torque (an XM, a plug-in hybrid, showed 285 hp parked: its sport display isn't 0-100 % of the
+         * engine) doesn't mean what QM reads, so torque x rpm takes over for the drive.
+         */
+        let sportRestAt = 0, sportOff = false;
+        function sportPlausible(d) {
+            if (sportOff || usingDemo() || !G.isNum(d.powerPct)) return !sportOff;
+            const now = Date.now(), rest = G.isNum(d.speed) && d.speed < 1 && (!G.isNum(d.throttle) || d.throttle < 5) && (!G.isNum(d.torque) || Math.abs(d.torque) < 40);
+            if (rest && d.powerPct >= 15) {
+                if (!sportRestAt || now < sportRestAt) sportRestAt = now;
+                else if (now - sportRestAt > 3000) { sportOff = true; log.info('power: the sport display says ' + Math.round(d.powerPct) + ' % at rest (torque ' + (G.isNum(d.torque) ? Math.round(d.torque) : '-') + ' Nm): torque x rpm used for this drive'); }
+            } else sportRestAt = 0;
+            return !sportOff;
+        }
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
         function power(d) {
-            const useSport = settings.get('powerSource') !== 'calc' && G.isNum(d.powerPct);
+            const useSport = settings.get('powerSource') !== 'calc' && G.isNum(d.powerPct) && sportPlausible(d);
             if (useSport) return { kw: d.powerPct / 100 * settings.get('maxPower'), calc: false };
             return { kw: G.isNum(d.powerCalc) ? d.powerCalc : null, calc: true };
         }
@@ -1110,7 +1125,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: QM reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain(), found: () => cabin.foundList() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: QM reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
