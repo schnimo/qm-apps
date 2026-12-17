@@ -33,6 +33,8 @@ const { Canvas } = require('./kit/canvas');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
 const XMAS = require('./qm_xmas');
+const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms
+const SHIFT_TONE = { green: '#3ddc84', blue: '#5aa9ff', amber: '#f5b814', red: '#ff3b4e' };     // the upshift call's colours
 const TH = require('./qm_theme7');
 const MSTYLE = require('./qm_mstyle');
 const BRAND = () => (MSTYLE.on() ? '#ff2b3d' : GOLD);
@@ -177,7 +179,7 @@ function drawWidget(cv, s, fx) {
     const b = s.boost, max = s.boostMax || 37;
     const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 150, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
-    const bTxt = isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--';
+    const bTxt = hold('cl.boost', isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--');
     cv.text(bTxt, 28, 268, fitSize(cv, bTxt, 112, 262 - 28 - 16), peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
     const bx = 262, bw = W - bx - 30 - Math.ceil(78 * SK), N = 26, g = 4, sw = (bw - g * (N - 1)) / N, base = 266;
     if (fx.psst) cv.text('PSSHH!', W - 30, 162, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
@@ -202,7 +204,7 @@ function drawWidget(cv, s, fx) {
     [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115]].forEach(([n, v, warn], i) => {
         const x = 32 + i * ((W - 64) / 3);
         cv.text(n, x, 348, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 400, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        const w2 = cv.text(hold('cl.t3.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), x, 400, 50, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
         cv.text(s.tUnit, x + w2 + 6, 400, 18, '#8c9097');
     });
     if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
@@ -220,7 +222,7 @@ function smallBadge(cv, cx, y, key) {
 }
 function tempCell(cv, s, x, y, name, v, warn, align) {
     cv.text(name, x, y, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align });
-    const txt = isNum(v) ? fmt(s.T(v), 0) + (s.tUnit || '') : '--';
+    const txt = hold('cl.tc.' + name, isNum(v) ? fmt(s.T(v), 0) + (s.tUnit || '') : '--');
     cv.text(txt, x, y + 40, 34, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num', align });
 }
 /** Round gauge: a 270° ring of boost segments, the rpm on a thin inner ring, boost big in the middle. */
@@ -281,7 +283,7 @@ function drawDigitalW(cv, s, fx) {
     cells.forEach(([n, v, w2], i) => tempCell(cv, s, 30 + cw * i + cw / 2, H - 72, n, v, w2, 'center'));
     const lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
     cv.text('LAMBDA', 30 + cw * 3.5, H - 72, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'center' });
-    cv.text(isNum(lam) ? lam.toFixed(2) : '--', 30 + cw * 3.5, H - 32, 34, lc, { font: 'num', align: 'center' });
+    cv.text(hold('cl.lam', isNum(lam) ? lam.toFixed(2) : '--'), 30 + cw * 3.5, H - 32, 34, lc, { font: 'num', align: 'center' });
     if (s.demo) cv.text('DEMO', W - 30, 92, 14, ORANGE, { align: 'right', font: 'bold' });
 }
 /** Race: shift lights right across the top, the gear huge in the middle, boost and rpm left, temperatures right. */
@@ -302,10 +304,10 @@ function drawRaceW(cv, s, fx) {
     // left: boost, rpm
     const b = s.boost, max = s.boostMax || 37, peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     cv.text('BOOST', 30, 104, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-    cv.text(fx.psst ? 'PSSH' : boostTxt(b), 30, 160, 54, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num' });
+    cv.text(fx.psst ? 'PSSH' : hold('cl.boost', boostTxt(b)), 30, 160, 54, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num' });
     cv.text((s.pUnit || 'psi').toUpperCase(), 32, 184, 13, '#8c9097', { font: 'bold', spacing: 0.3 });
     cv.text('RPM', 30, 230, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-    cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--', 30, 278, 40, flash ? '#ff5a4e' : CREAM, { font: 'num' });
+    cv.text(hold('cl.rpm', isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--'), 30, 278, 40, flash ? '#ff5a4e' : CREAM, { font: 'num' });
     // right: temperatures
     tempCell(cv, s, W - 30, 104, 'OIL', s.oil, 120, 'right');
     tempCell(cv, s, W - 30, 200, 'COOLANT', s.coolant, 110, 'right');
@@ -339,7 +341,7 @@ function drawWide(cv, s, fx) {
     const b = s.boost, max = s.boostMax || 37;
     const peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 32, 150, 16, '#bdb9b0', { font: 'bold', spacing: 0.4 });
-    const bTxt = isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--';
+    const bTxt = hold('cl.boost', isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(1) : '--');
     cv.text(bTxt, 24, 274, fitSize(cv, bTxt, 96, 214 - 24 - 14), peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
     const bx = 214, bw = 262, N = 20, g = 4, sw = (bw - g * (N - 1)) / N, base = 272;
     if (fx.psst) cv.text('PSSHH!', bx + bw, 162, 26, CREAM, { align: 'right', font: 'bold', spacing: 0.2 });
@@ -377,8 +379,8 @@ function drawWide(cv, s, fx) {
     [['OIL', s.oil, 120, true], ['COOLANT', s.coolant, 110, true], ['GEARBOX', s.gearbox, 115, true], ['INTAKE AIR', s.iat, 60, true], ['LAMBDA', lam, null, false]].forEach(([n, v, warn, temp], i) => {
         const x = 28 + i * ((W - 56) / 5);
         cv.text(n === 'INTAKE AIR' ? 'INTAKE' : n, x, 348, 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
-        if (!temp) { cv.text(isNum(v) ? v.toFixed(2) : '--', x, 398, 44, lc, { font: 'num' }); return; }
-        const w2 = cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', x, 398, 44, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        if (!temp) { cv.text(hold('cl.lam', isNum(v) ? v.toFixed(2) : '--'), x, 398, 44, lc, { font: 'num' }); return; }
+        const w2 = cv.text(hold('cl.t5.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), x, 398, 44, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
         cv.text(s.tUnit, x + w2 + 5, 398, 16, '#8c9097');
     });
     if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
@@ -400,7 +402,7 @@ function bottomRow(cv, s, W, H) {
     if (s.brake) seg(cv, x1 + 8, y, 18, 14, RED);
     const lam = s.lambda, lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
     cv.text('LAMBDA', W - 156, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-    cv.text(isNum(lam) ? lam.toFixed(2) : '--', W - 30, y + 16, 26, lc, { align: 'right', font: 'num' });
+    cv.text(hold('cl.lam', isNum(lam) ? lam.toFixed(2) : '--'), W - 30, y + 16, 26, lc, { align: 'right', font: 'num' });
 }
 const GRADE_COL = { A: '#3ddc84', B: GOLD, C: ORANGE, D: '#ff5a4e', F: RED };
 /**
@@ -412,6 +414,8 @@ function drawPullReport(cv, r) {
     cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 3, [245, 184, 20, 140]);
     cv.fillRect(28, 4, 110, 4, GOLD);
     cv.text('PULL REPORT', 34, 52, 22, CREAM, { font: 'bold', spacing: 0.35 });
+    // the run's last upshift: its call, top right
+    if (r.shift && r.shift.word) cv.text('SHIFT ' + r.shift.from + '-' + r.shift.to + ' · ' + r.shift.word, W - 34, 52, 17, SHIFT_TONE[r.shift.tone] || CREAM, { align: 'right', font: 'bold', spacing: 0.25 });
     cv.text('GEAR ' + r.gear + ' · ' + fmt(r.rpm0, 0) + '–' + fmt(r.rpm1, 0) + ' RPM · ' + r.secs.toFixed(1) + ' S', 34, 80, 15, '#bdb9b0', { font: 'bold', spacing: 0.2 });
     // the grade
     const gr = require('./kit/canvas').rgba(gc);
@@ -465,7 +469,7 @@ function topRow(cv, s, W, bw, segs) {
         });
     }
     cv.text('RPM', x0, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-    cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--', x1, 50, 30, flash ? '#ff5a4e' : CREAM, { align: 'right', font: 'num' });
+    cv.text(hold('cl.rpm', isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--'), x1, 50, 30, flash ? '#ff5a4e' : CREAM, { align: 'right', font: 'num' });
     const pk = s.peak, gh = s.ghost;
     if (gh && isNum(gh.delta)) {      // a pull with a ghost: ahead (green, -) or behind (red, +) your best in this gear
         cv.text('GHOST', W - x1, 48, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
@@ -562,13 +566,13 @@ function drawHud(cv, s, o, flash) {
     if (o.boost) hbar(22, isNum(s.boost) ? s.boost / max : 0, (f) => (f >= 0.865 ? RED : f >= 0.7 ? ORANGE : f >= 0.32 ? GOLD : CREAM), 'BOOST', false);
     const lx = 12, rx = W - 12, y0 = 58;
     // the left column (RPM, boost) and the right (temperatures) set the room the middle has: nothing overlaps
-    const rpmTxt = isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '--', bTxt = isNum(s.boost) ? s.boost.toFixed(1) : '--';
+    const rpmTxt = hold('hud.rpm', isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '--'), bTxt = hold('hud.boost', isNum(s.boost) ? s.boost.toFixed(1) : '--');
     const leftW = Math.max(cv.textWidth(rpmTxt, 30, { font: 'num' }), o.boost ? cv.textWidth(bTxt, 30, { font: 'num' }) + 4 + cv.textWidth(s.pUnit || 'psi', 12, { font: 'bold' }) : 0);
     const tUw = cv.textWidth(s.tUnit || '', 11, { font: 'label' });
     const rightW = o.temps ? Math.max(cv.textWidth('GEARBOX', 10, { font: 'bold', spacing: 0.3 }), ...[s.oil, s.coolant, s.gearbox].map((v) => cv.textWidth(isNum(v) ? fmt(s.T(v), 0) : '--', 24, { font: 'num' }) + 3 + tUw)) : 0;
     const cx = W / 2, half = cx - Math.max(lx + leftW, rightW ? 12 + rightW : 0) - 8;
     // middle: speed and the gold gear
-    const spT = isNum(s.speed) ? String(Math.round(s.speed)) : '--', gT = s.gear || '';
+    const spT = hold('hud.spd', isNum(s.speed) ? String(Math.round(s.speed)) : '--'), gT = s.gear || '';     // (the gear is never held)
     let ms = 64;
     // (a clear gap with a slim rule between them: the wide M digits would otherwise run speed and gear together)
     const GAP = 30, mw = (z) => cv.textWidth(spT, z, { font: 'num' }) + GAP * z / 64 + cv.textWidth(gT, z, { font: 'gear' });
@@ -587,7 +591,9 @@ function drawHud(cv, s, o, flash) {
         const bw2 = cv.text(bTxt, lx, y0 + 82, fitSize(cv, bTxt, 30, Math.max(lmax, 60) - uw0), isNum(s.boost) && s.boost > (s.boostMax || 37) * 0.89 ? '#ff5a4e' : CREAM, { font: 'num' });
         cv.text(s.pUnit || 'psi', lx + bw2 + 4, y0 + 82, 12, '#c8d2dd', { font: 'bold' });
     }
-    if (s.ghost && isNum(s.ghost.delta)) cv.text('GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', cx, y0 + 86, 15, s.ghost.delta <= 0 ? '#3ddc84' : '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.2 });
+    // (for 3 s after a full-throttle upshift: its call in its colour)
+    if (s.shiftCall) cv.text(s.shiftCall.word + ' · ' + fmt(s.shiftCall.rpm, 0), cx, y0 + 86, 14, SHIFT_TONE[s.shiftCall.tone] || CREAM, { align: 'center', font: 'bold', spacing: 0.25 });
+    else if (s.ghost && isNum(s.ghost.delta)) cv.text('GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', cx, y0 + 86, 15, s.ghost.delta <= 0 ? '#3ddc84' : '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.2 });
     else cv.text((s.vUnit || 'km/h').toUpperCase() + ' · GEAR', cx, y0 + 84, 11, '#c8d2dd', { align: 'center', font: 'bold', spacing: 0.4 });
     // right: temperatures
     if (o.temps) {
@@ -595,7 +601,7 @@ function drawHud(cv, s, o, flash) {
             const y = y0 + 8 + i * 42;          // under the bars, clear of them
             cv.text(n, rx, y - 16, 10, '#c8d2dd', { align: 'right', font: 'bold', spacing: 0.3 });
             const uw = cv.text('°C' === s.tUnit ? '°C' : s.tUnit, rx, y + 10, 11, '#c8d2dd', { align: 'right' });
-            cv.text(isNum(v) ? fmt(s.T(v), 0) : '--', rx - uw - 3, y + 10, 24, CREAM, { align: 'right', font: 'num' });
+            cv.text(hold('hud.t.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), rx - uw - 3, y + 10, 24, CREAM, { align: 'right', font: 'num' });
         });
     }
     // bottom: the QM wordmark with the flag
@@ -643,7 +649,7 @@ function drawGuide(cv, s, o, flash) {
     if (!full) return;
     // boost: the number big in the middle, its bar under it with the peak marked
     const b = s.boost, hot = isNum(b) && b > max * 0.89;
-    const num = isNum(b) ? b.toFixed(1) : '--', ns = 66;
+    const num = hold('cl.bbig', isNum(b) ? b.toFixed(1) : '--'), ns = 66;
     const nw = cv.textWidth(num, ns, { font: 'num' });
     cv.text(num, W / 2 - 14, 140, ns, hot ? '#ff5a4e' : CREAM, { font: 'num', align: 'center' });
     cv.text((s.pUnit || 'psi').toUpperCase(), W / 2 - 14 + nw / 2 + 6, 140, 15, GOLD, { font: 'bold', spacing: 0.2 });
@@ -654,7 +660,7 @@ function drawGuide(cv, s, o, flash) {
     // oil left, intake air right
     const side = (x, align, lbl, v, warn) => {
         cv.text(lbl, x, 92, 13, DIM, { font: 'bold', spacing: 0.3, align });
-        cv.text(isNum(v) ? fmt(s.T ? s.T(v) : v, 0) : '--', x, 132, 38, warn ? '#ff5a4e' : CREAM, { font: 'num', align });
+        cv.text(hold('cl.side.' + lbl, isNum(v) ? fmt(s.T ? s.T(v) : v, 0) : '--'), x, 132, 38, warn ? '#ff5a4e' : CREAM, { font: 'num', align });
         cv.text(s.tUnit || '°C', x, 150, 12, DIM, { font: 'bold', align });
     };
     side(70, 'left', 'OIL', s.oil, isNum(s.oil) && s.oil >= 125);

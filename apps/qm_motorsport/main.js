@@ -26,6 +26,7 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const QMSave = require('./qm_save');      // files kept whole through a power cut
 const QM = require('./qm_dash');
+const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms (bars stay live)
 const QMCluster = require('./qm_cluster');
 const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
@@ -984,6 +985,7 @@ mgu.run({
                 G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
                 red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
                 gearText, peakBoost: settings.get('peaks') ? pk.boost : null, xd: xdriveSplit(d), demo: usingDemo(),
+                shiftCall: pulls && settings.get('pullCoach') !== false ? pulls.call() : null,      // the upshift call, 3 s
                 torque: TQ(d.torque), torqueU: tqU(), power: PW(power(d).kw), powerU: pwU(),
                 full: settings.get('dashFull') !== false, left: side ? side.w : 0, dy: QMMotion.dy(),
             });
@@ -1101,7 +1103,8 @@ mgu.run({
             try {
                 const d = data(), now = Date.now(), gr = gearText(d);
                 logger.feed(d, gr, now);
-                if (settings.get('pullCoach') !== false && !usingDemo()) pulls.feed(d, gr && gr.num != null ? Number(gr.num) : null, now);
+                // (the red line and, while the oil is cold, the cold zone's start: the upshift call's measure)
+                if (settings.get('pullCoach') !== false && !usingDemo()) { const red = engine.redline(); pulls.feed(d, gr && gr.num != null ? Number(gr.num) : null, now, { red, cold: coldZone(d.oil, red) }); }
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
@@ -1305,7 +1308,7 @@ mgu.run({
             const uw1 = cv.textWidth(' ' + pU(), 26), nw = cv.textWidth(G.fmt(P(b1), dec), 64, { font: 'num' });
             let rx = x + w - 24 - uw1 - nw - 44;
             rx -= cv.text(' ' + pU(), rx, y + 60, 22, t.dim, { align: 'right' });
-            rx -= cv.text(G.fmt(P(v), dec), rx, y + 60, 34, v === null ? t.dim : apart ? t.warn : t.text, { align: 'right', font: 'num' });
+            rx -= cv.text(hold('m.bank2', G.fmt(P(v), dec)), rx, y + 60, 34, v === null ? t.dim : apart ? t.warn : t.text, { align: 'right', font: 'num' });
             cv.text('Bank 2', rx - 12, y + 60, 22, t.dim, { align: 'right', font: 'bold' });
         }
         /** Why boost is missing (Auto: tells which sources were tried). */
@@ -1409,7 +1412,7 @@ mgu.run({
             const gap = has && G.isNum(tg) ? a - tg : null, judged = G.isNum(gap) && tg > g.idle;
             const col = !has ? t.dim : !judged || Math.abs(gap) < g.tol ? t.text : gap > 0 ? t.crit : t.warn;
             // target, top right; the big value (and its unit) keeps clear of it, smaller when it would run in
-            const r = x + w - 18, ts = h > 200 ? 40 : 30, tStr = G.isNum(tg) ? G.fmt(tg, g.decimals) : '--', aStr = has ? G.fmt(a, g.decimals) : '--';
+            const r = x + w - 18, ts = h > 200 ? 40 : 30, tStr = hold('pt.t.' + g.label, G.isNum(tg) ? G.fmt(tg, g.decimals) : '--'), aStr = hold('pt.a.' + g.label, has ? G.fmt(a, g.decimals) : '--');
             const tw = Math.max(cv.textWidth(tStr, ts, { font: 'num' }), cv.textWidth(g.targetLabel, 18, { font: 'bold', spacing: 0.3 }));
             const avail = r - tw - 20 - (x + 18), need = cv.textWidth(aStr, big0, { font: 'num' }) + (has ? 8 + cv.textWidth(g.unit, 26) : 0);
             const big = need > avail ? Math.max(28, Math.floor(big0 * avail / need)) : big0;
@@ -1583,7 +1586,7 @@ mgu.run({
                 cv.roundRect(tx0, ty, tyw, tyh, 10, tc);
                 for (let i = 1; i < 4; i++) cv.fillRect(tx0 + 6, ty + i * tyh / 4, tyw - 12, 2, withAlpha(t.bg, 0.35));
                 const al = side < 0 ? 'right' : 'left', lx = side < 0 ? tx0 - 26 : tx0 + tyw + 26;
-                const ps = G.fmt(pr, dec), size = (big ? 72 : 56) + (temps ? 0 : 16), py = ty + (temps ? 52 : 62);
+                const ps = hold('tyre.' + side + '.' + Math.round(ty), G.fmt(pr, dec)), size = (big ? 72 : 56) + (temps ? 0 : 16), py = ty + (temps ? 52 : 62);
                 const pw = cv.text(ps, lx + (side < 0 ? -cv.textWidth(' ' + unitP, 24) : 0), py, size, pc, { align: al, font: 'num' });
                 cv.text(' ' + unitP, side < 0 ? lx : lx + pw, py, 24, t.dim, { align: al });
                 cv.text(G.isNum(tgt) ? 'target ' + G.fmt(tgt, dec) : 'no target', lx, py + 30, 22, t.dim, { align: al });
@@ -1688,6 +1691,7 @@ mgu.run({
                     // the report pops up once you're off the throttle (not mid-run when the gearbox shifts into the next gear)
                     report: pulls && pulls.report() && !pulls.active() && !(G.isNum(d.throttle) && d.throttle > 40) ? Object.assign({}, pulls.report(), { peakP: P(pulls.report().peak), pUnit: pU(), tUnit: tU(), iatDelta: G.isNum(pulls.report().iatRise) ? (tU() === '°F' ? pulls.report().iatRise * 1.8 : pulls.report().iatRise) : null }) : null, boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(), iat: d.iat, throttle: d.throttle, lambda: d.lambda, brake: !usingDemo() && Date.now() - brakeAt < 2000 ? !!live.brakeOn : false,
+                    shiftCall: pulls && settings.get('pullCoach') !== false ? pulls.call() : null,
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(), ambient: d.ambient, torque: d.torque, driveName: require('./auto').modeName(driveNow),
                 };
             },

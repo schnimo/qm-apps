@@ -32,6 +32,7 @@ let OFFX = 0;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 // bars glide to a new value instead of jumping (the kit's spring, quick)
 const SM = (k, v) => require('./kit/gauges').smooth(k, v, 12);
+const hold = require('./qm_hold').txt;      // steady numbers: digits change at most every 200 ms (bars stay live)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
 
@@ -71,7 +72,7 @@ function card(cv, x, y, w, h, o) {
         vs = Math.max(34, Math.min(62, vy - (y + 40)));
         if (o.sub) cv.text(o.sub, x + 20, subY, 15, o.subColor || DIM);
     }
-    const vw = cv.text(o.value, x + 20, vy, vs, o.color || CREAM, { font: 'num' });
+    const vw = cv.text(hold('lv.' + o.label + '.' + Math.round(x) + '.' + Math.round(y), o.value), x + 20, vy, vs, o.color || CREAM, { font: 'num' });
     if (o.unit) cv.text(o.unit, x + 26 + vw, vy, Math.min(20, vs * 0.42), DIM, { font: 'bold' });
     if (o.side) cv.text(o.side, x + w - 20, vy, Math.min(26, vs * 0.6), o.sideColor || CREAM, { align: 'right', font: 'num' });
     if (hasBar) {
@@ -126,7 +127,8 @@ function tabs(cv, st, x, y) {
 }
 /** A leader: a small QM tag (the cards' cut corner and coloured strip) placed near its point on the picture,
  * (dx, dy) from it, kept inside the box, with a line from the tag's nearest side to the point. */
-function leader(cv, ax, ay, dx, dy, lab, val, c, box, bend) {
+function leader(cv, ax, ay, dx, dy, lab, val0, c, box, bend) {
+    const val = hold('lv.tag.' + lab, val0);
     const w = Math.max(cv.textWidth(lab, 12, { font: 'bold', spacing: 0.2 }) + 14, cv.textWidth(val, 22, { font: 'num' })) + 28, h = 50, k = 10;
     const x = clamp(ax + dx, box.x + 2, box.x + box.w - w - 2), y = clamp(ay + dy, box.y + 2, box.y + box.h - h - 2);
     // the line leaves from the side facing the point
@@ -522,7 +524,7 @@ function drawLive(cv, t, d, st, G, L, o) {     // t: seconds (the animations' cl
         const ph = phaseOf(d);
         let x = cx + 24 + lw + 28;
         x += cv.text('RPM', x, top + 34, 15, DIM, { font: 'bold', spacing: 0.3 }) + 8;
-        x += cv.text(isNum(d.rpm) ? String(Math.round(d.rpm / 10) * 10) : '--', x, top + 36, 26, CREAM, { font: 'num' }) + 18;
+        x += cv.text(hold('lv.rpm', isNum(d.rpm) ? String(Math.round(d.rpm / 10) * 10) : '--'), x, top + 36, 26, CREAM, { font: 'num' }) + 18;
         const pw = cv.textWidth(ph[0], 13, { font: 'bold', spacing: 0.2 }) + 20;
         chip(cv, ph[0], x + pw, top + 16, ph[1] === DIM ? GOLD : ph[1]);
     }
