@@ -514,7 +514,11 @@ function drawPort(cv, t, d, st, o, box, cols) {
     const nz = Math.max(10, Math.min(14, Math.floor(14 * (c2.w - 40) / Math.max(1, cv.textWidth(note, 14)))));     // (fitted to the panel)
     cv.text(note, c2.x + 20, c2.y + hk - 12, nz, !pd ? DIM : faults.length ? RED : GREEN);
     card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'PORT DUTY', value: pd ? String(Math.round(duty)) : '--', unit: '%', bar: pd ? duty / 100 : null, barColor: CYAN, color: pd && duty > 85 ? ORANGE : CREAM, sub: pd ? '' : 'not readable yet' });
-    card(cv, c2.x, c2.y + hk + rh + 2 * gap, c2.w, rh, { label: 'ETHANOL', value: pd && isNum(pd.ethanol) ? String(Math.round(pd.ethanol)) : '--', unit: '% E', bar: pd && isNum(pd.ethanol) ? pd.ethanol / 85 : null, barColor: GREEN, sub: pd ? '' : 'not readable yet' });
+    // ethanol: the port controller's when there is one, else the engine unit's own value (550D / PID 52), which the tune
+    // fills only if it feeds the sensor into the DME's ethanol value: 0 there means the tune keeps E% to itself
+    const eth = pd && isNum(pd.ethanol) ? pd.ethanol : isNum(d.ethanol) && d.ethanol > 0.5 ? d.ethanol : null;
+    card(cv, c2.x, c2.y + hk + rh + 2 * gap, c2.w, rh, { label: 'ETHANOL', value: isNum(eth) ? String(Math.round(eth)) : '--', unit: '% E', bar: isNum(eth) ? eth / 85 : null, barColor: GREEN,
+        sub: isNum(eth) ? (pd ? '' : 'from the engine unit') : isNum(d.ethanol) ? 'engine unit says 0 %' : o.etWhy || 'not readable yet' });
 }
 
 function drawLive(cv, t, d, st, G, L, o) {     // t: seconds (the animations' clock)
