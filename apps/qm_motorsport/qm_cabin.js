@@ -185,6 +185,8 @@ class Cabin {
      * Shown on the settings page, so an owner can tell us what their car has (an XM's roof lights, a code QM has no
      * name for yet).
      */
+    /** What the body module answered this start (amb_lights probeLines), for the Lights found card. */
+    probeLines() { return this.lights && this.lights.probeLines ? this.lights.probeLines() : []; }
     foundList() {
         const live = this.lights && this.lights.lights;
         if (live && live.length) return live;

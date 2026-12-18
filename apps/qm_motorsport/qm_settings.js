@@ -249,7 +249,10 @@ function drawSettings(cv, t, G, ui, lay) {
             cv.fillRect(x, y, 3, h, unk ? NEW : DIM);
             cv.text('LIGHTS FOUND · ' + L.length, x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
             cv.text(fit(cv, unk ? unk + ' not named yet (blue): a photo of this card helps us name them' : 'line · code · place', 13, w / 2, {}), x + w - 18, y + 22, 13, unk ? NEW : DIM, { align: 'right' });
-            const cols = 4, colW = (w - 36) / cols, lh = 17, rows = Math.max(1, Math.floor((h - 40) / lh)), max = cols * rows;
+            // a car whose lights can't be listed (one colour per line): what the body module answered, under the list
+            const pl = L.some((l) => l.blind) && ui.cabin.probe ? ui.cabin.probe() : [];
+            pl.forEach((t, i) => cv.text(fit(cv, t, 12, w - 36, {}), x + 18, y + h - 12 - (pl.length - 1 - i) * 16, 12, DIM));
+            const cols = 4, colW = (w - 36) / cols, lh = 17, rows = Math.max(1, Math.floor((h - 40 - pl.length * 16) / lh)), max = cols * rows;
             const show = items.length > max ? items.slice(0, max - 1) : items;
             show.forEach((l, i) => {
                 const lx = x + 18 + Math.floor(i / rows) * colW, ly = y + 46 + (i % rows) * lh;
