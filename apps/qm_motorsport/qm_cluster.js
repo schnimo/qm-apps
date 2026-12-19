@@ -883,6 +883,7 @@ function start(ctx, src) {
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
             o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1 });
+            o.target = target;
             o.madeAt = mono(); o.madeShown = !!(targetState[target] && targetState[target].state === 'shown');
             if (o === out.widget) o.hid = covered();
             o.first = true; o.key = '';
@@ -908,6 +909,8 @@ function start(ctx, src) {
         if (!th.on) return;
         TH_PARTS.forEach((k) => { if (cr) drop(th[k]); else th[k].layer = 0; th[k].cur = null; th[k].prev = null; });
         TH_FX.forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
+        // a popup shown over the design goes with it: on its own it kept the panel (the whole cluster) for its seconds
+        [out.popup, out.xPop].forEach((o) => { if (o && o.layer && o.target === 'panel') { if (cr) drop(o); else o.layer = 0; } });
         th.on = false; th.faceKey = ''; th.style = '';
         log.info('cluster: QM cluster theme off');
     }
@@ -1089,7 +1092,8 @@ function start(ctx, src) {
         if (o.layer) drop(o);
         const cv = new Canvas(WIDGET.w, WIDGET.h), G = popG();
         drawPopup(cv, p);
-        o.layer = cr.image({ target: popT(), klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
+        o.target = popT();
+        o.layer = cr.image({ target: o.target, klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
         cr.pixels(o.layer, null, asBuffer(cv.d));
         o.until = Date.now() + ms; o.kind = p.kind + (p.title ? ':' + p.title : '');
         log.info('cluster: popup ' + o.kind);

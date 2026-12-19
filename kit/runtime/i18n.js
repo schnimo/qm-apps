@@ -39,11 +39,13 @@ const phrases = Object.keys(dict).filter((s) => s.length >= 4 && s.indexOf('|') 
 // "HARDEST STOP" by "Hardest stop" stays uppercase, "Dial" by "dial" starts with a capital, "shifts" in
 // a sentence by "Shifts" starts small (unless the translation starts with an acronym such as HUD).
 // Other catalogs keep their own case.
+const isLowerCh = (c) => !!c && c !== c.toUpperCase() && c === c.toLowerCase();
 function caseLike(word, text) {
     if (language !== 'es' || !text) return text;
     if (/[A-Z]/.test(word) && word === word.toUpperCase()) return text.toUpperCase();
     if (/^[A-Z]/.test(word)) return text.charAt(0).toUpperCase() + text.slice(1);
-    if (/^[a-z]/.test(word) && /^.\p{Ll}/u.test(text)) return text.charAt(0).toLowerCase() + text.slice(1);
+    // (QM 1.1.12: a small second letter found without \p{Ll}, which a plain Node 8 refuses as it reads the file)
+    if (/^[a-z]/.test(word) && isLowerCh(text.charAt(1))) return text.charAt(0).toLowerCase() + text.slice(1);
     return text;
 }
 const pattern = new RegExp('(^|[^A-Za-z0-9_./])(' + phrases.map(escape).join('|') + ')(?=$|[^A-Za-z0-9_./])', 'gi');

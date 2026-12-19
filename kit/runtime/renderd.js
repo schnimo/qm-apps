@@ -159,7 +159,10 @@ class RenderClient extends EventEmitter {
             const was = this.ready;
             this.connected = this.ready = this.native = false; this.sock = null; this.waiting = false; this.onScreen = null;
             if (was) { this.log.warn('renderd: connection closed'); this.emit('close'); }
-            if (!this.closed) this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.soon ? 0 : 3000);
+            // (QM 1.1.12: every 0.5 s in the first minute when it was never there: at the car's start the renderer
+            // comes up a little after the apps, and 3 s apart the app's page came up to 3 s after it could)
+            const early = !this.everReady && process.uptime() < 60;
+            if (!this.closed) this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.soon ? 0 : early ? 500 : 3000);
             this.soon = false;
         });
         return this;
@@ -256,7 +259,7 @@ class RenderClient extends EventEmitter {
                 // the app area (where the HMI leaves room for apps, in screen px): after the embed box
                 this.area = p.length >= 44 ? { x: p.readInt32LE(28), y: p.readInt32LE(32), w: p.readInt32LE(36), h: p.readInt32LE(40) } : null;
             } else if (type === E.READY) {
-                this.ready = true; this.errLogged = false;
+                this.ready = true; this.everReady = true; this.errLogged = false;
                 this.screen = { w: p.readUInt32LE(4), h: p.readUInt32LE(8) };
                 this.touch = p.length >= 16 && p.readUInt32LE(12) !== 0;
                 this.log.info('renderd: connected, screen ' + this.screen.w + 'x' + this.screen.h +

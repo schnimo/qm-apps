@@ -6,6 +6,9 @@ Re-sync with tools/sync_kit.py, then re-apply QM's local changes (3-way merge ag
 - runtime/display.js: touch-target marks (slant, glow, self, touch; 'touch' targets left out of the controller ring)
 - runtime/record.js: target(x, y, w, h, run, key, r, slant, mark)
 - runtime/mgu.js: loop(stateName, fps, fn, opts) with opts.gpuFps
+- runtime/mgu.js (QM 1.1.12): the start no longer waits for the menu screens' rows and the settings screen when the main screen is a canvas (wireSettings(ctx, rowsSent): handlers at once, values once the rows are sent); a tile tap before initialized() is kept and opened after it
+- runtime/renderd.js (QM 1.1.12): the renderer looked for every 0.5 s in the first minute while it was never there (else 3 s)
+- runtime/i18n.js (QM 1.1.12): caseLike's small second letter found without \p{Ll} (a plain Node 8 refuses the file)
 - runtime/mgu.js: ctx.panic (the Stop all flag, for an app's own Stop all button) and ctx.panicQuiet() (no red Stop all strip on the app's own screens while it holds Stop all for a reason it shows itself)
 - runtime/renderd.js: pixel images on a native (mgu-render/1, iterio) connection: message 10 IMAGE (at most 1024 a side) and each frame's op 18 rewritten to `x y w h r id` (nativeImageOps); before, they were dropped there with a warning
 - tools/build.py: app.json "internet": true becomes package.json "mguInternet": true (the Store gives the app internet through mgu-uplink)

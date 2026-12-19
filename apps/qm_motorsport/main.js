@@ -1005,6 +1005,7 @@ mgu.run({
                 shiftCall: pulls && settings.get('pullCoach') !== false ? pulls.call() : null,      // the upshift call, 3 s
                 torque: TQ(d.torque), torqueU: tqU(), power: PW(power(d).kw), powerU: pwU(),
                 full: settings.get('dashFull') !== false, left: side ? side.w : 0, dy: QMMotion.dy(),
+                layout: settings.get('dashLayout'),
             });
         }
 

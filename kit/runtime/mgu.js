@@ -627,7 +627,9 @@ class Widget {
 /* ---------------- generic settings screen ---------------- */
 // the app's own rows at the bottom of the settings where the kit draws them (ctx.settingsRow)
 const settingsRows = [];
-function wireSettings(ctx) {
+/** The settings screen: its handlers at once, its values to the HMI once rowsSent (a promise) is done: the HMI
+ *  has no rows before (QM 1.1.12: the app's start no longer waits for either, see runInner) */
+function wireSettings(ctx, rowsSent) {
     const { ui, settings } = ctx;
     // hidden settings (kept by the app itself, never on a screen) have no component to look up
     const schema = settings.schema.filter((s) => !s.hidden);
@@ -674,7 +676,7 @@ function wireSettings(ctx) {
             return refresh().then(() => ui.open('SETTINGS'));
         });
     }
-    return refresh();
+    return Promise.resolve(rowsSent).then(refresh);
 }
 
 // widget text cells: ASCII only, as before the Chinese text support. A widget has its own string
@@ -976,11 +978,20 @@ async function runInner(impl) {
             });
         return opening;
     };
+    // a tap while the app still starts (before MainApp's initialized()) is kept and opened once it is ready: the HMI
+    // refuses the state that early, and the tap was lost (the driver tapped again, or waited at the home screen)
+    let ready = false, keptTap = null;
+    const tapEntry = (uuid) => {
+        if (ready) return openEntry(uuid);
+        if (!keptTap) log.info('entry: a tap while starting, opened once ready (' + upMs() + ' ms)');
+        keptTap = uuid;
+        return null;
+    };
     // a tap on the home-screen widget opens the app
-    widget.onTap(() => { if (entryUuids[0]) openEntry(entryUuids[0]); });
+    widget.onTap(() => { if (entryUuids[0]) tapEntry(entryUuids[0]); });
     app.on('entryPointExecute', (uuid, reason, name) => {
         log.info('entry point ' + name + ' (' + reason + ')');
-        openEntry(uuid);
+        tapEntry(uuid);
     });
 
     // safe mode: the kit's page in the app's place (the first canvas screen), its actions also at the settings' top
@@ -1031,11 +1042,17 @@ async function runInner(impl) {
     // and lists render empty
     // (menu screens only: doing it on a canvas screen before its first image
     // makes every later createResourceHandles fail with INVALID_VALUE)
-    await step('screen resources', Promise.all((SPEC.screens || []).filter((s) => s.kind !== 'canvas')
+    // (QM 1.1.12) Beside the app's start, not before it, when the app's main screen is drawn (a canvas): these are
+    // the rows of menu screens and of a settings screen nobody has opened yet, and on a slow HMI they held the app's
+    // start up to 4 s and then 3 s more, all of it "Loading app" for the driver. In order still: the settings'
+    // values go once the rows are there.
+    const rowsSent = step('screen resources', Promise.all((SPEC.screens || []).filter((s) => s.kind !== 'canvas')
         .concat(settingsScreen ? [{ name: 'SETTINGS' }] : [])
         .map((s) => ui.comp(s.name)).filter((st) => st && st.updateResources)
         .map((st) => st.updateResources())), 4000);
-    await step('settings screen', wireSettings(ctx), 3000);
+    const wired = step('settings screen', wireSettings(ctx, rowsSent), 7000);
+    const mainSpec = (SPEC.screens || [])[0];
+    if (!mainSpec || mainSpec.kind !== 'canvas') await wired;
     // MainApp shows "Loading app" until initialized(): an app that can draw (its first ctx.loop) is ready for it then,
     // what its start still waits for (a car's units found, a first read) goes on while its page shows (#240)
     const startApp = () => {
@@ -1051,10 +1068,13 @@ async function runInner(impl) {
     else { await startApp(); startedOk(); }
     await app.initialized();
     log.info('initialized (start reason ' + app.startReason + ', ' + upMs() + ' ms)');
-    // launched by a tile tap / bookmark: the execute event came before we
+    // a tap kept while starting; else, launched by a tile tap / bookmark, the execute event came before we
     // listened, so open the screen ourselves (M Laptimer does the same)
+    ready = true;
     const lastEntry = app.getLastExecutedEntryPointUuid && app.getLastExecutedEntryPointUuid();
-    if (lastEntry && ['ENTRY_POINT', 'BOOKMARK', 'LUM'].indexOf(String(app.startReason)) >= 0) openEntry(lastEntry, 6);
+    if (keptTap) openEntry(keptTap, 6);
+    else if (lastEntry && ['ENTRY_POINT', 'BOOKMARK', 'LUM'].indexOf(String(app.startReason)) >= 0) openEntry(lastEntry, 6);
+    keptTap = null;
     process.on('unhandledRejection', (e) => log.error('unhandled', e));
     return ctx;
 }

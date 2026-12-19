@@ -207,7 +207,7 @@ function drawXdriveCard(cv, G, t, d, o, x, y, w, h) {
 }
 
 function drawQm(cv, t, d, o) {
-    if (MS()) return drawQmM(cv, t, d, o);   // M Sport: its own layout
+    if (MS()) return (LAYOUTS[o.layout] || drawQmM)(cv, t, d, o);   // M Sport: the M dash, or a layout picked in Settings
     const G = o.G, T0 = G.TOP;
     /*
      * Full screen: the kit centres a 1600-wide page and leaves the screen's sides empty on iDrive 8. Where it
@@ -809,6 +809,251 @@ function drawQmM(cv, t, d, o) {
     }
     if (full) cv.xf();
 }
+
+/* =====================================================================================================
+ * More Dash layouts (1.1.12, Settings > Dash layout), the same glass, ladders, gauges and tiles as the M dash:
+ *   'revs'  Rev band: a rev ladder across the whole width, then speed and gear | boost, power, torque | four tiles
+ *   'tacho' Centre tacho: a big rev dial (slanted segments round it) with speed and gear inside, data either side
+ *   'clean' Clean: a slim rev line, speed and gear as big as they go, four tiles along the foot
+ * ===================================================================================================== */
+/** the page frame every M layout shares: the transform for the full screen, black, the frame lines, the M stripe */
+function mFrame(cv, o) {
+    const G = o.G, T0 = G.TOP, pl = cv.place, ext = o.full === false ? 0 : Math.max(0, Math.min(200, cv.extra || 0));
+    let W = 1600;
+    const full = o.full !== false && pl && pl.full && pl.scale > 0;
+    if (full) {
+        const left = Math.max(0, o.left || 0);
+        W = Math.max(1600, Math.floor(pl.w / pl.scale) - left);
+        cv.xf(pl.scale, left * pl.scale, pl.oy + (o.dy || 0) * pl.scale);
+    }
+    const B = G.BOTTOM + ext, top = T0 + 22, bot = B - 14, X0 = 34, X3 = W - 30;
+    cv.fillRect(0, T0, W, B - T0 + 8, '#020409');
+    glowLine(cv, [[X0 - 10, top + 6], [X0 - 10, bot - 6]], MZ.blue, 3);
+    glowLine(cv, [[X3 + 10, top + 6], [X3 + 10, bot - 6]], MZ.red, 3);
+    rightRect = null;                 // (only the M dash has the G-force / xDrive card to tap)
+    return { G, W, top, bot, H: bot - top, X0, X3, full, SW: QMMotion.sweep(), stripe: (cx) => MSTRIPE.forEach((c, i) => para(cv, cx - 36 + i * 24, top - 6, 18, 8, c)) };
+}
+const flashOn = () => Math.floor(Date.now() / 120) % 2 === 0;
+/** the rev ladder: slanted segments from xa to xb (their feet at y1), blue to violet, red from the red line; all red
+ *  flashing at it; the 1000s under it; o: { rpm, max, red, sweep } */
+function revLadder(cv, G, xa, xb, y0, y1, o) {
+    const h = y1 - y0, N = Math.max(16, Math.min(40, Math.round(o.max / 250))), gap = N > 28 ? 5 : 7, segw = (xb - xa - gap * (N - 1)) / N;
+    const rpm = G.isNum(o.rpm) ? G.smooth('qm.lay.rpm', o.rpm) : null;
+    const f = Math.max(G.isNum(rpm) ? G.clamp(rpm / o.max, 0, 1) : 0, o.sweep || 0), lit = Math.round(f * N), redF = o.red / o.max;
+    const shift = G.isNum(o.rpm) && o.rpm >= o.red, fl = shift && flashOn();
+    for (let i = 0; i < N; i++) {
+        const t = (i + 0.5) / N, on = i < lit, red = t >= redF, x = xa + i * (segw + gap);
+        const c = fl ? rgbA(MZ.red, 255) : on ? (red ? rgbA(MZ.red, 255) : rampM(t / redF * 0.8)) : red ? [62, 14, 26, 255] : [24, 36, 66, 255];
+        if (on || fl) para(cv, x - 3, y1 + 3, segw + 6, h + 6, c.slice(0, 3).concat(55));
+        para(cv, x, y1, segw, h, c);
+    }
+    const ny = y1 + 34, size = Math.max(20, Math.min(28, Math.round(h * 0.45)));
+    for (let v = 0; v * 1000 <= o.max + 1; v++) {
+        const x = xa + (v * 1000 / o.max) * (xb - xa) - (ny - 10 - y1) * MSL;
+        cv.text(String(v), x, ny, size, v * 1000 >= o.red ? '#ff6b78' : MZ.dim, { align: 'center', font: 'mslant' });
+    }
+    return { rpm, shift, fl };
+}
+/** the speed and gear block in a panel b: speed big at the left, gear at the right with GEAR or the upshift call */
+function speedGear(cv, G, b, d, o, base, size) {
+    const spd0 = o.V(d.speed), spd = G.isNum(spd0) ? G.smooth('qm.m.spd', spd0, 12) : spd0, gr = o.gearText(d), gs = gr ? String(gr.num || gr.letter) : '-';
+    put(cv, b, 'SPEED', b.y + 38, 20, MZ.dim, { spacing: 0.25 });
+    const gearX = b.R(base) - Math.round(size * 0.62);
+    const sv = put(cv, b, hold('d.spd', spd == null ? '--' : G.fmt(spd, 0)), base, size, MZ.white, { font: 'num', maxX: gearX - size * 0.55 });
+    cv.text(o.vU.toUpperCase(), sv[2] + 4, base + 28, 19, MZ.dim, { font: 'bold', spacing: 0.25 });
+    cv.text(gs, gearX, base, Math.round(size * 0.8), MZ.white, { align: 'center', font: 'gear' });
+    shiftCaption(cv, o.shiftCall, gearX, base + 28, 16, 150, MZ.dim);
+}
+/** throttle: a strip of slanted segments along y (feet), from xa to xb, with its label and value above */
+function throttleStrip(cv, G, b, d, y, SW) {
+    const thr = G.isNum(d.throttle) ? G.clamp(G.smooth('qm.thr', d.throttle) / 100, 0, 1) : null;
+    const tp = put(cv, b, hold('d.thr', thr == null ? '--' : G.fmt(thr * 100, 0) + '%'), y - 22, 24, MZ.white, { font: 'num', align: 'right' });
+    put(cv, b, 'THROTTLE', y - 22, 17, MZ.dim, { spacing: 0.25, maxX: tp[2] - tp[0] - 14 });
+    const n = 14, shh = 14, sx0 = b.L(y) + 22, sx1 = b.R(y) - 22 - shh * MSL, sg = 6, segw = (sx1 - sx0 - sg * (n - 1)) / n;
+    for (let i = 0; i < n; i++) {
+        const on = i < Math.round(Math.max(thr || 0, SW) * n), c = rampM((i + 0.5) / n, on ? 255 : 36);
+        para(cv, sx0 + i * (segw + sg), y, segw, shh, c);
+    }
+}
+/** the temperature and lambda tiles' settings: oil, coolant, intake air, lambda (as the M dash) */
+function tileSpec(G, d, o, name, SW) {
+    if (name === 'LAMBDA') {
+        const lam = d.lambda, lamS = G.isNum(lam) ? G.smooth('qm.lamM', lam) : lam;
+        return { label: 'LAMBDA', value: G.isNum(lamS) ? G.fmt(lamS, 2) : '--', sweep: SW,
+            state: !G.isNum(lam) ? 'NO DATA' : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
+            stateColour: !G.isNum(lam) ? MZ.dim : lam > 1.05 && G.isNum(d.boost) && d.boost > 0.5 ? MZ.red : MZ.green,
+            level: G.isNum(lamS) ? (lamS - 0.65) / 0.6 : null, barColour: MZ.cyan, marker: true };
+    }
+    if (name === 'BOOST') {
+        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null;
+        return { label: 'BOOST', value: G.isNum(bs) ? G.fmt(bs, o.pDec) : '--', unit: o.pU, sweep: SW, level: G.isNum(bs) ? bs / o.boostMax : null,
+            colour: G.isNum(bs) && bs > o.boostMax * 0.9 ? MZ.red : MZ.white, state: G.isNum(o.peakBoost) && o.peakBoost > 0 ? 'PEAK ' + G.fmt(o.P(o.peakBoost), o.pDec) : null, stateColour: MZ.dim };
+    }
+    const T = { OIL: [d.oil, 120, 150, 0], COOLANT: [d.coolant, 110, 125, 1], IAT: [d.iat, 60, 80, 2] }[name];
+    const v0 = T[0], v = G.isNum(v0) ? G.smooth('qm.m.t' + T[3], v0, 8) : v0, ok = G.isNum(v);
+    const st = !ok ? 'NO DATA' : v >= T[1] ? 'HOT' : v < 50 && name !== 'IAT' ? 'COLD' : 'OK';
+    return { label: name, value: ok ? G.fmt(o.T(v), 0) : '--', unit: o.tU, state: st,
+        stateColour: !ok ? MZ.dim : v >= T[1] ? MZ.red : st === 'COLD' ? MZ.cyan : MZ.green,
+        colour: ok && v >= T[1] ? MZ.red : MZ.white, level: ok ? v / T[2] : null, sweep: SW,
+        barColour: !ok ? null : v >= T[1] ? MZ.red : st === 'COLD' ? MZ.cyan : MZ.blue };
+}
+/** a row of n tiles between x0 and x1, y0 to y1, inner edges at the slant (outer edges as given) */
+function tileRow(cv, G, d, o, names, x0, x1, y0, y1, L0, R1, SW, acc) {
+    const g = 14, n = names.length, tw = (x1 - x0 - g * (n - 1)) / n;
+    names.forEach((nm, i) => {
+        const Lf = i === 0 ? L0 : line(x0 + i * (tw + g), y0), Rf = i === n - 1 ? R1 : line(x0 + i * (tw + g) + tw, y0);
+        tileM(cv, G, gpanel(cv, Lf, Rf, y0, y1, acc && acc(i)), tileSpec(G, d, o, nm, SW));
+    });
+}
+/** boost, power, torque band gauges centred in panel cp between y0 and y1 */
+function threeBands(cv, G, d, o, cp, y0, y1, SW) {
+    const xl = cp.L(y1) + 30, xr = cp.R(y1) - (y1 - y0) * MSL - 10, pitch = (xr - xl) / 3 + 18, lw = Math.max(56, Math.min(120, Math.round(pitch - 96)));
+    const pu = String(o.powerU || 'kW'), tu = String(o.torqueU || 'Nm');
+    const pmax = /hp|ps/i.test(pu) ? 500 : 375, tmax = /lb/i.test(tu) ? 450 : /kgm/i.test(tu) ? 60 : 600;
+    const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null;
+    const pv = G.isNum(o.power) ? G.smooth('qm.pwM', o.power) : null, tv = G.isNum(o.torque) ? G.smooth('qm.tqM', o.torque) : null;
+    [
+        { name: 'BOOST', v: bs, max: o.boostMax, unit: o.pU, dec: o.pDec, key: 'b', col: [80, 196, 255] },
+        { name: 'POWER', v: pv, max: pmax, unit: pu, key: 'p', col: [36, 96, 232] },
+        { name: 'TORQUE', v: tv, max: tmax, unit: tu, dec: /kgm/i.test(tu) ? 1 : 0, key: 't', col: [232, 30, 52] },
+    ].forEach((gg, i) => {
+        gg.sweep = SW;
+        const span = 2 * pitch + lw + (y1 - y0) * MSL + 50, x0 = (cp.L(y1) + cp.R(y0)) / 2 - span / 2 + 8;
+        gg.peak = peakHold(gg.key, gg.v); bandGauge(cv, G, x0 + i * pitch, y0, y1, lw, gg);
+    });
+}
+
+/** Rev band: the rev ladder across the whole width; speed and gear | boost, power, torque | oil, coolant, IAT, lambda */
+function drawRevs(cv, t, d, o) {
+    const F = mFrame(cv, o), G = F.G, { top, bot, H, X0, X3, W, SW } = F, g = 14, gv = 14;
+    const yR = top + Math.max(150, Math.round(H * 0.32)), yR2 = yR + gv;
+    const rp = gpanel(cv, upright(X0), upright(X3), top, yR, null, 'field');
+    F.stripe(W / 2);
+    const ry1 = yR - 52, ry0 = Math.max(top + 54, ry1 - Math.max(44, Math.round((yR - top) * 0.36)));
+    const rl = revLadder(cv, G, X0 + 34, X3 - 34 - (ry1 - ry0) * MSL, ry0, ry1, { rpm: d.rpm, max: o.max, red: o.red, sweep: SW });
+    put(cv, rp, 'RPM', top + 38, 20, MZ.dim, { spacing: 0.25 });
+    const rv = hold('d.rpm', G.isNum(rl.rpm) ? G.fmt(Math.round(rl.rpm / 50) * 50, 0) : '--');
+    cv.text(rv, X0 + 34 + cv.textWidth('RPM', 20, { font: 'bold', spacing: 0.25 }) + 22, top + 40, 30, rl.fl ? MZ.red : MZ.white, { font: 'num' });
+    if (o.demo) put(cv, rp, 'DEMO', top + 38, 18, MZ.red, { align: 'right', spacing: 0.2 });
+    // the second row: three columns, outer edges upright, inner edges at the slant
+    const xA = X0 + Math.round(W * 0.3), xB = X3 - Math.round(W * 0.3);
+    const aL = line(xA, yR2), aR = line(xA + g, yR2), bL = line(xB - g, yR2), bR = line(xB, yR2);
+    const sp = gpanel(cv, upright(X0), aL, yR2, bot, MZ.blue);
+    const base = Math.round(yR2 + (bot - yR2) * 0.6);
+    speedGear(cv, G, sp, d, o, base, Math.min(124, Math.round((bot - yR2) * 0.5)));
+    throttleStrip(cv, G, sp, d, bot - 14, SW);
+    const cp = gpanel(cv, aR, bL, yR2, bot, null, 'field');
+    threeBands(cv, G, d, o, cp, yR2 + 70, bot - 50, SW);
+    // right: 2 x 2 tiles
+    const x0 = bR(yR2), ym = Math.round((yR2 + bot) / 2), tw = (X3 - x0 - g) / 2;
+    [[['OIL', 'COOLANT'], yR2, ym - gv / 2], [['IAT', 'LAMBDA'], ym + gv / 2, bot]].forEach(([names, y0, y1]) => {
+        const L0 = y0 === yR2 ? bR : line(bR(y0), y0);
+        tileRow(cv, G, d, o, names, L0(y0), X3, y0, y1, L0, upright(X3), SW, () => MZ.red);
+        void tw;
+    });
+    if (F.full) cv.xf();
+}
+
+/** Centre tacho: a big rev dial with speed and gear inside; boost | power, torque, throttle on the left; tiles right */
+function drawTacho(cv, t, d, o) {
+    const F = mFrame(cv, o), G = F.G, { top, bot, H, X0, X3, W, SW } = F, g = 14, gv = 14;
+    const cw = Math.round(Math.min(W * 0.42, H * 1.28)), xA = Math.round(W / 2 - cw / 2), xB = Math.round(W / 2 + cw / 2);
+    const cx = W / 2, R = Math.round(Math.min(cw / 2 - 30, H / 2 - 18)), cy = top + Math.round(H / 2) + 4;
+    F.stripe(cx);
+    // the dial: N slanted ring segments over 270 degrees (12 o'clock at 0), lit to the revs
+    {
+        const N = Math.max(24, Math.min(40, Math.round(o.max / 250))), a0 = -135, span = 270, step = span / N, r1 = R, r0 = R - Math.max(26, Math.round(R * 0.15));
+        const rpm = G.isNum(d.rpm) ? G.smooth('qm.lay.rpm', d.rpm) : null, f = Math.max(G.isNum(rpm) ? G.clamp(rpm / o.max, 0, 1) : 0, SW), lit = Math.round(f * N);
+        const redF = o.red / o.max, fl = G.isNum(d.rpm) && d.rpm >= o.red && flashOn();
+        cv.arc(cx, cy, r1 + 10, r1 + 12, a0, a0 + span, [120, 165, 235, 60]);
+        cv.arc(cx, cy, r0 - 14, r0 - 12, a0, a0 + span, [120, 165, 235, 40]);
+        for (let i = 0; i < N; i++) {
+            const tt = (i + 0.5) / N, on = i < lit, red = tt >= redF, s0 = a0 + i * step + 0.8, s1 = a0 + (i + 1) * step - 0.8;
+            const c = fl ? rgbA(MZ.red, 255) : on ? (red ? rgbA(MZ.red, 255) : rampM(tt / redF * 0.8)) : red ? [62, 14, 26, 255] : [24, 36, 66, 255];
+            if (on || fl) cv.arc(cx, cy, r0 - 4, r1 + 5, s0 - 0.6, s1 + 0.6, c.slice(0, 3).concat(50));
+            cv.arc(cx, cy, r0, r1, s0, s1, c);
+        }
+        // the 1000s inside the ring
+        const nr = r0 - Math.max(30, Math.round(R * 0.14)), ns = Math.max(20, Math.min(30, Math.round(R * 0.11)));
+        for (let v = 0; v * 1000 <= o.max + 1; v++) {
+            const a = (a0 + span * (v * 1000 / o.max)) * Math.PI / 180;
+            cv.text(String(v), cx + Math.sin(a) * nr, cy - Math.cos(a) * nr + ns * 0.36, ns, v * 1000 >= o.red ? '#ff6b78' : MZ.dim, { align: 'center', font: 'mslant' });
+        }
+        // speed in the middle, the revs over it, the gear in the dial's opening at the foot
+        const spd0 = o.V(d.speed), spd = G.isNum(spd0) ? G.smooth('qm.m.spd', spd0, 12) : spd0, gr = o.gearText(d), gs = gr ? String(gr.num || gr.letter) : '-';
+        const ss = Math.round(R * 0.44);
+        cv.text(hold('d.rpm', G.isNum(rpm) ? G.fmt(Math.round(rpm / 50) * 50, 0) : '--') + ' RPM', cx, cy - ss * 0.95, Math.max(18, Math.round(R * 0.085)), fl ? MZ.red : MZ.dim, { align: 'center', font: 'bold', spacing: 0.2 });
+        cv.text(hold('d.spd', spd == null ? '--' : G.fmt(spd, 0)), cx, cy + ss * 0.36, ss, MZ.white, { align: 'center', font: 'num' });
+        cv.text(o.vU.toUpperCase(), cx, cy + ss * 0.36 + 34, 19, MZ.dim, { align: 'center', font: 'bold', spacing: 0.25 });
+        const gsz = Math.round(R * 0.3), gy = Math.min(bot - 30, cy + R * 0.68);
+        cv.text(gs, cx, gy, gsz, fl ? MZ.red : MZ.white, { align: 'center', font: 'gear' });
+        shiftCaption(cv, o.shiftCall, cx, gy + 28, 16, 180, MZ.dim);
+        if (o.demo) cv.text('DEMO', cx, cy + ss * 0.36 + 60, 16, MZ.red, { align: 'center', font: 'bold', spacing: 0.2 });
+    }
+    // left: boost on top, power / torque / throttle below
+    const aL = line(xA - g, cy), ym = top + Math.round(H * 0.5);
+    const bp = gpanel(cv, upright(X0), aL, top, ym - gv / 2, MZ.blue);
+    {
+        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null, hot = G.isNum(bs) && bs > o.boostMax * 0.9;
+        put(cv, bp, 'BOOST · ' + String(o.pU).toUpperCase(), top + 38, 20, MZ.dim, { spacing: 0.25 });
+        if (G.isNum(o.peakBoost) && o.peakBoost > 0) put(cv, bp, 'PEAK ' + G.fmt(o.P(o.peakBoost), o.pDec), top + 38, 18, MZ.dim, { align: 'right', spacing: 0.2 });
+        const vb = Math.round(top + (ym - top) * 0.62);
+        put(cv, bp, hold('d.bst', G.isNum(bs) ? G.fmt(bs, o.pDec) : '--'), vb, Math.min(96, Math.round((ym - top) * 0.42)), hot ? MZ.red : MZ.white, { font: 'num' });
+        const n = 18, sy = ym - gv / 2 - 18, shh = 16, sx0 = bp.L(sy) + 22, sx1 = bp.R(sy) - 22 - shh * MSL, sg = 5, segw = (sx1 - sx0 - sg * (n - 1)) / n;
+        const fb = Math.max(G.isNum(bs) ? G.clamp(bs / o.boostMax, 0, 1) : 0, SW);
+        for (let i = 0; i < n; i++) para(cv, sx0 + i * (segw + sg), sy, segw, shh, rampM((i + 0.5) / n, i < Math.round(fb * n) ? 255 : 36));
+    }
+    const lp = gpanel(cv, upright(X0), aL, ym + gv / 2, bot, MZ.blue);
+    {
+        const pu = String(o.powerU || 'kW'), tu = String(o.torqueU || 'Nm');
+        const pmax = /hp|ps/i.test(pu) ? 500 : 375, tmax = /lb/i.test(tu) ? 450 : /kgm/i.test(tu) ? 60 : 600;
+        const pv = G.isNum(o.power) ? G.smooth('qm.pwM', o.power) : null, tv = G.isNum(o.torque) ? G.smooth('qm.tqM', o.torque) : null;
+        const rows = [['POWER', pv, pmax, pu, 0], ['TORQUE', tv, tmax, tu, /kgm/i.test(tu) ? 1 : 0]], rh = (bot - ym - gv / 2 - 70) / 2;
+        rows.forEach(([nm, v, mx, u, dec], i) => {
+            const y = ym + gv / 2 + 40 + i * rh;
+            put(cv, lp, nm, y, 18, MZ.dim, { spacing: 0.25 });
+            const vw = put(cv, lp, hold('d.l.' + nm, G.isNum(v) ? G.fmt(v, dec) : '--') , y + 4, 32, MZ.white, { font: 'num', align: 'right', pad: 22 + cv.textWidth(u, 16, { font: 'bold' }) + 8 });
+            cv.text(u, vw[2] + 8, y + 4, 16, MZ.dim, { font: 'bold' });
+            const by = y + 20, bx0 = lp.L(by) + 22, bx1 = lp.R(by) - 22, fr = Math.max(G.isNum(v) ? G.clamp(v / mx, 0, 1) : 0, SW);
+            cv.stroke([[bx0, by], [bx1, by]], 5, [70, 82, 102, 150]);
+            if (fr > 0.01) cv.stroke([[bx0, by], [bx0 + (bx1 - bx0) * fr, by]], 5, i ? [232, 30, 52, 255] : [36, 96, 232, 255]);
+        });
+        throttleStrip(cv, G, lp, d, bot - 14, SW);
+    }
+    // right: oil, coolant | IAT, lambda
+    const bR = line(xB + g, cy);       // (as the left column's edge: the same gap to the dial at its middle)
+    [[['OIL', 'COOLANT'], top, ym - gv / 2], [['IAT', 'LAMBDA'], ym + gv / 2, bot]].forEach(([names, y0, y1]) => {
+        const L0 = line(bR(y0), y0);
+        tileRow(cv, G, d, o, names, L0(y0), X3, y0, y1, L0, upright(X3), SW, () => MZ.red);
+    });
+    if (F.full) cv.xf();
+}
+
+/** Clean: a slim rev line, speed and gear as big as they go, four tiles along the foot */
+function drawClean(cv, t, d, o) {
+    const F = mFrame(cv, o), G = F.G, { top, bot, H, X0, X3, W, SW } = F, gv = 14;
+    F.stripe(W / 2);
+    // the rev line: thin slanted segments right across, the revs at its right end
+    const ry1 = top + 34, rl = revLadder(cv, G, X0 + 6, X3 - 250, ry1 - 22, ry1, { rpm: d.rpm, max: o.max, red: o.red, sweep: SW });
+    cv.text(hold('d.rpm', G.isNum(rl.rpm) ? G.fmt(Math.round(rl.rpm / 50) * 50, 0) : '--'), X3 - 70, ry1 + 2, 36, rl.fl ? MZ.red : MZ.white, { align: 'right', font: 'num' });
+    cv.text('RPM', X3, ry1 + 2, 18, MZ.dim, { align: 'right', font: 'bold', spacing: 0.25 });
+    // speed and gear, big, no panel
+    const yt = bot - Math.max(150, Math.round(H * 0.3)), mid = ry1 + 50, size = Math.round(Math.min((yt - mid) * 0.82, W * 0.14));
+    const spd0 = o.V(d.speed), spd = G.isNum(spd0) ? G.smooth('qm.m.spd', spd0, 12) : spd0, gr = o.gearText(d), gs = gr ? String(gr.num || gr.letter) : '-';
+    const base = Math.round(mid + (yt - mid) * 0.5 + size * 0.38), sx = Math.round(W * 0.47);
+    cv.text(hold('d.spd', spd == null ? '--' : G.fmt(spd, 0)), sx, base, size, MZ.white, { align: 'right', font: 'num' });
+    cv.text(o.vU.toUpperCase(), sx + 14, base, 24, MZ.dim, { font: 'bold', spacing: 0.25 });
+    cv.text('SPEED', sx + 14, base - 30, 18, MZ.faint, { font: 'bold', spacing: 0.3 });
+    const gx = Math.round(W * 0.74), fl = G.isNum(d.rpm) && d.rpm >= o.red && flashOn();
+    cv.stroke([[gx - size * 0.7, base - size * 0.8], [gx - size * 0.7 - size * 0.9 * MSL, base + 10]], 2, [255, 255, 255, 30]);
+    cv.text(gs, gx, base, Math.round(size * 0.92), fl ? MZ.red : MZ.white, { align: 'center', font: 'gear' });
+    shiftCaption(cv, o.shiftCall, gx, base + 32, 18, 200, MZ.dim);
+    if (o.demo) cv.text('DEMO', X3, ry1 + 40, 18, MZ.red, { align: 'right', font: 'bold', spacing: 0.2 });
+    // the foot: boost, oil, coolant, IAT
+    tileRow(cv, G, d, o, ['BOOST', 'OIL', 'COOLANT', 'IAT'], X0, X3, yt + gv, bot, upright(X0), upright(X3), SW, (i) => (i < 2 ? MZ.blue : MZ.red));
+    if (F.full) cv.xf();
+}
+const LAYOUTS = { revs: drawRevs, tacho: drawTacho, clean: drawClean };
 
 /** M Sport G-force card inside the slab b: label / value / peak against the slanted edge, target meter at the right */
 function gCardM(cv, G, d, b) {
