@@ -121,6 +121,8 @@ const statusIndex = (kind, el) => KINDS[kind].first + el - 1;   // the output's 
 
 const hex = (b) => (b || []).map((x) => (x < 16 ? '0' : '') + x.toString(16).toUpperCase()).join(' ');
 
+/** a run's length for messages: '30 s', '20 min' */
+const dur = (ms) => (ms >= 120000 ? Math.round(ms / 60000) + ' min' : Math.round(ms / 1000) + ' s');
 class Strobe extends EventEmitter {
     constructor(o) {
         super();
@@ -441,7 +443,7 @@ class Strobe extends EventEmitter {
             while (!this._stop) {
                 const stopWhy = this.allowed(this.running);
                 if (stopWhy) { end = [what + ' stopped: ' + stopWhy, 'warn']; break; }
-                if (this.now() - t0 > ms) { end = [what + ' done (' + Math.round(ms / 1000) + ' s)', 'dim']; break; }
+                if (this.now() - t0 > ms) { end = [what + ' done (' + dur(ms) + ')', 'dim']; break; }
                 const at = this.now(), name = seq[step % seq.length];
                 if (name === 'pause') { step++; await this.sleep(Math.max(200, flash.gap)); continue; }
                 const res = await this._fn(name, flash.on);
@@ -510,7 +512,7 @@ class Strobe extends EventEmitter {
                     if (this._stop) break;
                     const stopWhy = this.allowed(this.running);
                     if (stopWhy) { end = ['Strobe stopped: ' + stopWhy, 'warn']; break; }
-                    if (this.now() - t0 > ms) { end = ['Strobe done (' + Math.round(ms / 1000) + ' s)', 'dim']; break; }
+                    if (this.now() - t0 > ms) { end = ['Strobe done (' + dur(ms) + ')', 'dim']; break; }
                     const at = this.now();
                     const r = await this._fn('high', flash.on);
                     if (r !== true) { end = ['Strobe stopped: refused (' + r + ')', 'warn']; break; }
@@ -565,7 +567,9 @@ class Strobe extends EventEmitter {
         return null;
     }
 
-    /** The high beams flashing until stop(), MAX_MS, a refusal or allowed() saying no. */
+    /** (QM) a run's most: this.runMax (the long mode, parked: set by qm_lights.js) when the press asks for it (o.long) */
+    runFor(o, base) { return o && o.long && this.runMax > base ? this.runMax : base; }
+    /** The high beams flashing until stop(), MAX_MS (or runFor), a refusal or allowed() saying no. */
     start(o) { return this._held(() => this._start(o)); }
     async _start(o) {
         if (this.running) return;
@@ -577,8 +581,8 @@ class Strobe extends EventEmitter {
             const base = FLASH[o && o.rate] || FLASH.fast;
             // every: the time from one flash to the next (ms; 0 or less than a request takes: as fast as it goes)
             const flash = { on: o && o.flashMs ? flashTicks(o.flashMs) : base.on, gap: o && o.every != null ? Math.max(0, Math.min(2000, +o.every || 0)) : base.gap };
-            if ((!o || !o.pattern || o.pattern === 'police') && this.mask) return this._runPolice(flash, MAX_MS, o);
-            return this._runFn(pat[o && o.lights === 'high' ? 'high' : 'all'], flash, MAX_MS, 'Strobe');
+            if ((!o || !o.pattern || o.pattern === 'police') && this.mask) return this._runPolice(flash, this.runFor(o, MAX_MS), o);
+            return this._runFn(pat[o && o.lights === 'high' ? 'high' : 'all'], flash, this.runFor(o, MAX_MS), 'Strobe');
         }
         const head = !!this.head;
         // police: one headlight flashes, then the other, one write each (the fastest there is: ~200 ms a write)
@@ -621,7 +625,7 @@ class Strobe extends EventEmitter {
             while (!this._stop) {
                 const stopWhy = this.allowed(this.running);
                 if (stopWhy) { end = ['Strobe stopped: ' + stopWhy, 'warn']; break; }
-                if (this.now() - t0 > MAX_MS) { end = ['Strobe done (' + MAX_MS / 1000 + ' s)', 'dim']; break; }
+                if (this.now() - t0 > this.runFor(o, MAX_MS)) { end = ['Strobe done (' + dur(this.runFor(o, MAX_MS)) + ')', 'dim']; break; }
                 const on = step % 2 === 0, at = this.now();
                 // both: both on, both off; alternate: left on right off, then the other way round
                 const want = (i) => (pattern === 'both' ? on : (i === 0) === on);
@@ -695,9 +699,9 @@ class Strobe extends EventEmitter {
         if (this.kind === 'fn') {
             this.running = 'show'; this._stop = false; this._say('Light show starting...');
             const flash = o && o.rate === 'fast' ? { on: 10, gap: 0 } : { on: 15, gap: 150 };
-            return this._runFn(SHOW_ORDER, flash, Math.min(SHOW_MS, o && o.ms || SHOW_MS), 'Light show');
+            return this._runFn(SHOW_ORDER, flash, o && o.long ? this.runFor(o, SHOW_MS) : Math.min(SHOW_MS, o && o.ms || SHOW_MS), 'Light show');
         }
-        const ms = Math.min(SHOW_MS, o && o.ms || SHOW_MS);
+        const ms = o && o.long ? this.runFor(o, SHOW_MS) : Math.min(SHOW_MS, o && o.ms || SHOW_MS);
         const head = !!this.head;
         const cycle = o && o.rate === 'fast' ? 0x03 : 0x04;            // BDC: 50 or 100 ms between the two PWM values
         this.running = 'show'; this._stop = false; this._say('Light show starting...');

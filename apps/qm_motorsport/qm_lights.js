@@ -7,7 +7,9 @@
  * lamps.js unchanged): the body controller's own light functions (LEUCHTEN_FUNKTION 2E D542, BDC / BDC_G11 / BDC_G05:
  * each flash at most 150 ms, switched off by the car itself, so nothing stays on if the app stops), else the LED
  * headlight units' channels (never above the car's own lamp test current, an LED temperature stop) or the body
- * controller's lamp outputs. At most 30 s a press, then a rest, at most 2 minutes in any 10.
+ * controller's lamp outputs. At most 30 s a press, then a rest, at most 2 minutes in any 10. Long runs (lightsLong, off
+ * unless turned on, 1.1.12): a show press plays up to LONG_MS, then rests LONG_REST_MS; still parked only (asked every
+ * step, so it stops as the car moves), Stop all, the headlights' temperature stop, each flash switched off by the car.
  *
  *   Police · Strobe · In turn : the strobe patterns      Light show : every outside light in turn, 15 s
  *   Stealth : the LED headlights dark while parked (FLM01 / FLE headlights), handed back at the end or on Stop
@@ -30,6 +32,7 @@ const QMGuard = require('./qm_guard');
 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', ORANGE = '#ff7a1a', GREEN = '#3ddc84';
 const BDC = 0x40, HEADS = [0x43, 0x44];
+const LONG_MS = 20 * 60000, LONG_REST_MS = 5 * 60000;      // the long mode: a press, and the rest after it
 
 /** Exactly the writes the lamp control sends; anything else stays refused (qm_guard). */
 function LIGHT_WRITES(target, sid, data) {
@@ -104,6 +107,10 @@ class Lights {
         this.stop();
     }
     enabled() { return this.settings.get('lightsEnable') === true; }
+    /** long runs while parked (Settings: Light show: long runs) */
+    long() { return this.settings.get('lightsLong') === true; }
+    /** for a press: the limits put on the lamp control first (the long mode's 20 min with it), then long() */
+    lg() { this._limits(); return this.long(); }
     /** null: may run; else why not (strobe.js asks before and during each run) */
     gate() {
         if (!this.enabled()) return 'switched off in Settings';
@@ -145,18 +152,18 @@ class Lights {
      * held and no emergency-stop signal, which some body controllers refuse. Strobe stays as it was (it works).
      * A car without the light functions (kind not 'fn') keeps the kit's headlight-channel strobe and show.
      */
-    _seq(seq, beatMs, loops) { this.lamps.play(seq, { beatMs, loops }).catch((e) => this.log.warn('lights: ' + e)); }
+    _seq(seq, beatMs, loops) { this.lamps.play(seq, { beatMs, loops, long: this.lg() }).catch((e) => this.log.warn('lights: ' + e)); }
     strobe(pattern) {
         if (!this.lamps || this.lamps.running) return;
         if (this.lamps.kind === 'fn' && pattern === 'police')
             return this._seq([['cornL'], [], ['cornL'], [], ['cornL'], [], ['cornR'], [], ['cornR'], [], ['cornR'], [], ['high'], [], ['high'], []], 150, 10);
         if (this.lamps.kind === 'fn' && pattern === 'alternate')
             return this._seq([['indL', 'cornL'], [], ['indR', 'cornR'], []], 250, 10);
-        this.lamps.start({ pattern, lights: 'all', rate: 'fast' }).catch((e) => this.log.warn('lights: ' + e));
+        this.lamps.start({ pattern, lights: 'all', rate: 'fast', long: this.lg() }).catch((e) => this.log.warn('lights: ' + e));
     }
     show() {
         if (!this.lamps || this.lamps.running) return;
-        if (this.lamps.kind !== 'fn') { this.lamps.show({ rate: 'normal' }).catch((e) => this.log.warn('lights: ' + e)); return; }
+        if (this.lamps.kind !== 'fn') { this.lamps.show({ rate: 'normal', long: this.lg() }).catch((e) => this.log.warn('lights: ' + e)); return; }
         const one = ['high', 'cornL', 'cornR', 'fog', 'indL', 'indR', 'parkL', 'parkR', 'brake', 'reverse', 'rearFog'];
         const seq = [];
         one.forEach((f) => seq.push([f]));                                                     // chase front to back
@@ -180,12 +187,12 @@ class Lights {
             else if (Math.random() < 0.75) seq.push(Math.random() < 0.35 ? [pick(), pick()].filter((v, k, a) => a.indexOf(v) === k) : [pick()]);
             else seq.push([]);
         }
-        this.lamps.play(seq, { beatMs: 180, loops: 5 }).catch((e) => this.log.warn('lights: ' + e));
+        this.lamps.play(seq, { beatMs: 180, loops: 5, long: this.lg() }).catch((e) => this.log.warn('lights: ' + e));
     }
     /** Slow hazard: the hazards blink once (400 ms), off 3 s, blink again, for the 30 s of a press. */
     slowHazard() {
         if (!this.lamps || this.lamps.running) return;
-        this.lamps.play([this.hazardStep(), [], [], []], { beatMs: 850, loops: 10, flashMs: 400 }).catch((e) => this.log.warn('lights: ' + e));
+        this.lamps.play([this.hazardStep(), [], [], []], { beatMs: 850, loops: 10, flashMs: 400, long: this.lg() }).catch((e) => this.log.warn('lights: ' + e));
     }
     stealth() { if (this.lamps && !this.lamps.running) this.lamps.stealth({}).catch((e) => this.log.warn('lights: ' + e)); }
     stop() { if (this.lamps) this.lamps.stop(); }
@@ -194,6 +201,13 @@ class Lights {
     _limits() {
         if (!this.lamps) return;
         const r = this.settings.get('lightsRest'), b = +this.settings.get('lightsBudget') || 2;
+        if (this.long()) {
+            // long runs: up to 20 min a press, then a rest as long as the run, at most 5 min; the 10-minute budget no
+            // longer counts (a run alone is longer than its window)
+            this.lamps.runMax = LONG_MS; this.lamps.restMax = LONG_REST_MS; this.lamps.budgetMs = LONG_MS + LONG_REST_MS;
+            return;
+        }
+        this.lamps.runMax = 0;
         this.lamps.restMax = r === 'short' ? 10000 : r === 'medium' ? 20000 : 0;
         this.lamps.budgetMs = Math.max(1, Math.min(5, b)) * 60000;
     }
@@ -203,7 +217,7 @@ class Lights {
         if (!r) return null;
         // short, to fit the panel: 'cooling down 22 s' after a run; 'cooling down 3 min' after 2 min of flashing in 10
         const sec = /rest (\d+) s more/.exec(r), min = /rest (\d+) min/.exec(r);
-        return 'cooling down ' + (sec ? sec[1] + ' s' : min ? min[1] + ' min' : '');
+        return 'cooling down ' + (sec ? (+sec[1] >= 120 ? Math.ceil(+sec[1] / 60) + ' min' : sec[1] + ' s') : min ? min[1] + ' min' : '');
     }
     /**
      * Test each light: every light the body controller switches, one at a time (a flash a second, a gap between),
@@ -249,7 +263,7 @@ function drawLights(cv, t, G, L, lay) {
     panel(cv, lx, top, lw, bot - top);
     cv.text('LIGHT SHOW', lx + 26, top + 44, 28, CREAM, { font: 'bold', spacing: 0.1 });
     cv.text('PRIVATE PROPERTY ONLY', lx + 26, top + 76, 16, ORANGE, { font: 'bold', spacing: 0.3 });
-    const lines = ['Illegal on public roads.', 'Parked only, someone in the car.', '30 s max a press, then a rest.', 'The car switches each light off itself:', 'nothing stays on.'];
+    const lines = ['Illegal on public roads.', 'Parked only, someone in the car.', L.long() ? 'Long runs: up to 20 min, then a rest.' : '30 s max a press, then a rest.', 'The car switches each light off itself:', 'nothing stays on.'];
     lines.forEach((l, i) => cv.text(l, lx + 26, top + 116 + i * 24, 17, '#cfcbc2'));
     const why = L.gate(), run = L.running, rest = L.resting(), testNow = L.testingNow(), probe = L.probingNow();
     let state, sc;
@@ -287,7 +301,7 @@ function drawLights(cv, t, G, L, lay) {
         button(cv, rx + 24 + i * (bw + 18), by, bw, bh, b[0], ok ? '#1e2126' : '#17191c', ok ? CREAM : '#4a4e55', b[3] && !fnOk0 ? null : go(b[1], b[2]), 'lt.' + b[1], 21);
     });
     const by2 = by + bh + 22, bw2 = (rw - 48 - 2 * 18) / 3;
-    button(cv, rx + 24, by2, bw2, bh, 'LIGHT SHOW · 15 S', can && !run ? GOLD : '#17191c', can && !run ? '#111111' : '#4a4e55', go('show', () => L.show()), 'lt.show', 22);
+    button(cv, rx + 24, by2, bw2, bh, L.long() ? 'LIGHT SHOW · 20 MIN' : 'LIGHT SHOW · 15 S', can && !run ? GOLD : '#17191c', can && !run ? '#111111' : '#4a4e55', go('show', () => L.show()), 'lt.show', 22);
     const fnOk = L.lamps && L.lamps.kind === 'fn';
     button(cv, rx + 24 + bw2 + 18, by2, bw2, bh, 'AEROPLANE', can && !run && fnOk ? '#1e2126' : '#17191c', can && !run && fnOk ? CREAM : '#4a4e55', fnOk ? go('plane', () => L.aeroplane()) : null, 'lt.plane', 22);
     const st = L.stealthOk();

@@ -64,7 +64,8 @@ class Lamps extends Strobe {
         // (QM: o.flashMs: a longer flash for a step of one light, up to 450 ms (the slow hazard's blink); the body
         // controller still switches it off by itself)
         const ticks1 = o.flashMs ? Math.max(3, Math.min(45, Math.round(Math.min(+o.flashMs, beatMs - 50) / 10))) : flashTicks(Math.min(150, beatMs));
-        const loops = Math.max(1, Math.min(10, +o.loops || 1));
+        // (QM: o.long, the long mode while parked: round and round until this.runMax, not 10 loops / 30 s)
+        const limit = this.runFor(o, PLAY_MS), loops = limit > PLAY_MS ? 1e6 : Math.max(1, Math.min(10, +o.loops || 1));
         this.running = 'sequence'; this._stop = false; this._say('Sequence starting...');
         this.refused = {};
         const t0 = this.now(), used = {};
@@ -76,7 +77,7 @@ class Lamps extends Strobe {
             for (let k = 0; k < loops * seq.length && !this._stop; k++) {
                 const stopWhy = this.allowed(this.running);
                 if (stopWhy) { end = ['Sequence stopped: ' + stopWhy, 'warn']; break; }
-                if (this.now() - t0 > PLAY_MS) { end = ['Sequence done (' + PLAY_MS / 1000 + ' s at most)', 'dim']; break; }
+                if (this.now() - t0 > limit) { end = ['Sequence done (' + (limit >= 120000 ? Math.round(limit / 60000) + ' min' : limit / 1000 + ' s') + ' at most)', 'dim']; break; }
                 const at = this.now();
                 const step = [].concat.apply([], (seq[k % seq.length] || []).map((nm) => (nm === 'hazard' && F.hazard === undefined ? ['indL', 'indR'] : [nm])))
                     .filter((nm, i, a) => F[nm] !== undefined && a.indexOf(nm) === i);

@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "1.1.12",
+  "version": "1.1.13",
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
@@ -1404,6 +1404,18 @@
           "5 min"
         ]
       ],
+      "group": "Exhaust & Tune",
+      "when": {
+        "lightsEnable": [
+          true
+        ]
+      }
+    },
+    {
+      "key": "lightsLong",
+      "label": "Light show: long runs while parked (up to 20 min a press, then up to 5 min rest)",
+      "type": "bool",
+      "default": false,
       "group": "Exhaust & Tune",
       "when": {
         "lightsEnable": [

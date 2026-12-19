@@ -69,7 +69,7 @@ class Music {
         if (!L.lamps || L.running) return;
         const ms = this.stepMs(), beatMs = Math.max(150, Math.min(1000, ms));
         const loops = Math.max(1, Math.min(10, Math.ceil(30000 / (P.BEATS * beatMs))));
-        L.lamps.play(P.expand(this.slot.beats, !!F.hazard), { beatMs, loops }).catch((e) => this.log.warn('music: ' + e));
+        L.lamps.play(P.expand(this.slot.beats, !!F.hazard), { beatMs, loops, long: L.lg() }).catch((e) => this.log.warn('music: ' + e));
     }
 }
 
