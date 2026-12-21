@@ -32,7 +32,7 @@
  *   l.at(light) -> what the light shows now ({ rgb, bright })     l.rate -> writes a second
  */
 const EventEmitter = require('events');
-const { BDC, BUSES, BDC_G11, parseStatus, writeFrame, releaseFrame } = require('./amb_lin');
+const { BDC, BUSES, BDC_G11, place, parseStatus, writeFrame, releaseFrame } = require('./amb_lin');
 const S = require('./amb_scenes');
 
 const HOLD_S = 60, RENEW_MS = 40000, MOVE_HOLD_S = 5, MOVE_RENEW_MS = 3000;
@@ -63,7 +63,7 @@ class Lights extends EventEmitter {
         this._release = [];            // [{ bus } (every light of it) | { light }] to give back to the car
         // what the body module answered this start (for the settings page's Lights found card, so an owner's photo
         // says why a car's lights aren't all reached: the XM took a colour on line 2 only)
-        this.probe = { read: {}, write: {}, self: null };
+        this.probe = { read: {}, write: {}, self: null, config: {} };
         this._sentNow = new Set();     // the lights written since the scene came on (sent once more)
         this._gave = [];               // the buses last given back (given back once more)
         this._checkAt = 0; this._checks = 0; this._checkOff = false;
@@ -158,7 +158,40 @@ class Lights extends EventEmitter {
         if (rd.length) L.push('Light list read: ' + rd.map((k) => 'line ' + k + ' ' + p.read[k]).join(' · ') + (p.self ? ' · module ' + p.self : ''));
         const wr = Object.keys(p.write);
         if (wr.length) L.push('Colour test: ' + wr.map((k) => k + ' ' + p.write[k]).join(' · '));
+        const cf = Object.keys(p.config);
+        if (cf.length) L.push('Configured, not in the list: ' + cf.map((k) => 'line ' + k + ' ' + p.config[k]).join(' · '));
         return L;
+    }
+
+    /**
+     * BCP_SP21 (body module index 0F28B0: the XM and other 2023+ cars) can have lights in its configuration that its
+     * colour list leaves out (the roof's hubs, #337 in the kit's Ambient config). Once a start: each line's
+     * configuration (22 E3D3 / E3D4: 26 slots of check byte, location; FF = empty), read only, and the configured
+     * locations missing from the list go to the log and the Lights found card. Never a light to write: the list's own
+     * records give a light its address.
+     */
+    async _inventory(found) {
+        this._inv = this._inv || {};
+        for (let bus = 0; bus < BUSES.length; bus++) {
+            if (this._stopped || this._holds.size || this._inv[bus]) continue;
+            const rows = found.filter((l) => l.bus === bus);
+            if (!rows.length) continue;
+            this._inv[bus] = true;
+            const did = [0xe3, 0xd3 + bus];
+            let r = null;
+            try { r = await this.diag.physical(this.bdc, 0x22, did, 3000, echo(0x22, did), { maxRetries: 0 }); } catch (e) { this.log.info('lights: line ' + (bus + 1) + ' configuration: ' + (e && e.message || e)); return; }
+            if (!r || r[0] !== 0x62 || r[1] !== did[0] || r[2] !== did[1] || r.length < 5) { this.log.info('lights: line ' + (bus + 1) + ' configuration: ' + hexs(r)); continue; }
+            const have = new Set(rows.map((l) => l.loc)), conf = [], extra = [];
+            for (let i = 3; i + 1 < r.length; i += 2) {
+                const loc = r[i + 1];
+                if (loc === 0xff) continue;
+                conf.push(loc);
+                if (!have.has(loc)) extra.push(loc);
+            }
+            const hx = (n) => (n < 16 ? '0' : '') + n.toString(16).toUpperCase();
+            this.log.info('lights: line ' + (bus + 1) + ' configured ' + conf.map(hx).join(' ') + (extra.length ? ' · not in the list: ' + extra.map(hx).join(' ') : ''));
+            if (extra.length) this.probe.config[bus + 1] = extra.map((c) => hx(c) + ' ' + place(c, this.kind).name).join(', ');
+        }
     }
 
     /** Reads which lights the car has (the ones known so far stay while it reads, and when nothing answers). */
@@ -207,6 +240,7 @@ class Lights extends EventEmitter {
                 this.log.info('lights: bus ' + (bus + 1) + ' no answer after ' + Math.round((this.now() - t0) / 1000) + ' s: ' + how + (this.error ? ' (' + this.error + ')' : ''));
             }
         }
+        if (this.kind === '0F28B0' && found.length) { try { await this._inventory(found); } catch (e) { this.log.warn('lights: configuration: ' + (e && e.message)); } }
         // every bus silent: is the body module there at all? One read every module answers (its session, 22 F186),
         // once a start, says whether the light reads alone go unanswered or nothing reaches it (#197)
         if (!found.length && silent.length === BUSES.length && !this._probed) {

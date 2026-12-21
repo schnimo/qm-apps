@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "1.1.13",
+  "version": "1.1.14",
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
@@ -92,6 +92,12 @@
       "_optional": "the boost light (the ambient light following boost)",
       "statusAmbientLightInteriorColour": "rs",
       "ambientLightInteriorColour": "w"
+    },
+    "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
+      "_optional": "the steering wheel's menu button and right roller, for QM's menu on the HUD (kit/runtime/wheel.js)",
+      "statusSpecialFunctionButton": "rs",
+      "statusRotarySteps": "rs",
+      "statusRotaryPress": "rs"
     }
   },
   "screens": [
@@ -1081,6 +1087,10 @@
           "On · sent again every 15 s"
         ],
         [
+          "fast",
+          "On · sent again every 5 s (opens again sooner after auto start-stop)"
+        ],
+        [
           "off",
           "Off · the car takes over after ~20 s"
         ]
@@ -1251,6 +1261,10 @@
         [
           "hud",
           "Head-up display on / off"
+        ],
+        [
+          "hudMenu",
+          "QM menu on the HUD (roll the right roller, press to do)"
         ]
       ],
       "group": "Steering wheel",
@@ -1285,6 +1299,28 @@
         "wheelHold": [
           "on",
           "learn"
+        ]
+      }
+    },
+    {
+      "key": "wheelRoller",
+      "label": "Roller direction in the HUD menu",
+      "type": "choice",
+      "default": "normal",
+      "options": [
+        [
+          "normal",
+          "Normal"
+        ],
+        [
+          "reverse",
+          "Reversed (if it runs the wrong way)"
+        ]
+      ],
+      "group": "Steering wheel",
+      "when": {
+        "wheelAction": [
+          "hudMenu"
         ]
       }
     },
@@ -1548,7 +1584,7 @@
         ],
         [
           "menu",
-          "When picked in the cluster's widget menu"
+          "When picked in the cluster's widget menu · stays picked"
         ]
       ],
       "group": "Cluster & HUD",
@@ -3164,6 +3200,30 @@
           "min": 0,
           "max": 100,
           "note": "OBD service 01 PID 0x52 (ethanol fuel %)"
+        }
+      ],
+      "wg": [
+        {
+          "did": "5927",
+          "bytes": 1,
+          "at": 0,
+          "factor": 0.390625,
+          "offset": 0,
+          "min": 0,
+          "max": 99.4,
+          "note": "B58 / MG1 engine unit (DME8FF_R): electric wastegate position, 100/256 % per bit, 0 = shut (I_EWG_POS); FF = no value (above max)"
+        }
+      ],
+      "wgDuty": [
+        {
+          "did": "4AAB",
+          "bytes": 2,
+          "at": 0,
+          "factor": 0.001525878906,
+          "offset": 0,
+          "min": 0,
+          "max": 100,
+          "note": "B58 / MG1 engine unit (DME8FF_R): the wastegate actuator's output stage duty, 100/65536 % per bit (LDS_TV_ENDSTUFE)"
         }
       ]
     }

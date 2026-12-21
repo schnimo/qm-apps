@@ -25,11 +25,13 @@
  *   const out = require('./qm_cluster').start(ctx, src)
  *     src.data() -> { rpm, boost (psi or the unit shown), boostMax, pUnit, oil, coolant, gearbox, tUnit,
  *                     T(c), gear (string), red (rpm), demo }
+ *     src.hudMenu() -> null, or QM's HUD menu while it is open (qm_hudmenu.js view(): it takes the HUD)
  *   out.status() -> a short line for the log;  out.stop()
  */
 const fs = require('fs');
 const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
+const QMHudMenu = require('./qm_hudmenu');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
 const XMAS = require('./qm_xmas');
@@ -37,6 +39,7 @@ const hold = require('./qm_hold').txt;     // steady numbers: digits change at m
 const SHIFT_TONE = { green: '#3ddc84', blue: '#5aa9ff', amber: '#f5b814', red: '#ff3b4e' };     // the upshift call's colours
 const TH = require('./qm_theme7');
 const MSTYLE = require('./qm_mstyle');
+const QMGlass = require('./qm_mglass');
 const BRAND = () => (MSTYLE.on() ? '#ff2b3d' : GOLD);
 /** The size (<= size) at which txt fits maxW px: wider fonts (M Sport's Michroma) shrink instead of running into the next part. */
 function fitSize(cv, txt, size, maxW, font) { const w = cv.textWidth(String(txt), size, { font: font || 'num' }); return w > maxW && w > 0 ? Math.max(Math.round(size * 0.55), Math.floor(size * maxW / w)) : size; }     // the wordmark's MOTORSPORT: gold, or M red in M Sport
@@ -75,6 +78,32 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const asBuffer = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.length);
 const SK = 0.58;
 function seg(cv, x, y, w, h, c) { const s = h * SK; cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], c); }
+/*
+ * The app's own look on the cluster (as its pages, qm_mglass.js): a panel's corners cut at the top right and the
+ * bottom left, deep-blue glass with the hexagon lines, and the M stripe (blue, violet, red) at its top left.
+ */
+const M3 = [[47, 116, 255, 255], [122, 72, 214, 255], [255, 43, 61, 255]];
+/** the cut for a panel of w x h (the app's cards: about a fifteenth of their height) */
+const cutK = (w, h) => Math.max(10, Math.round(Math.min(w, h) * 0.064));
+/** a cut-corner outline: corners cut top right and bottom left; closed: the first corner again at the end */
+function cutPts(x, y, w, h, k, closed) {
+    const p = [[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]];
+    return closed ? p.concat([p[0]]) : p;
+}
+/** the M stripe: three slanted pieces from x along the top edge y, len the blue one's length, h its height */
+function mStripe(cv, x, y, len, h, only) {
+    const piece = (x0, l, c) => cv.quad([[x0 + h * 0.7, y], [x0 + l + h * 0.7, y], [x0 + l, y + h], [x0, y + h]], c);
+    if (only) { piece(x, len * 1.6, only); return; }
+    piece(x, len, M3[0]); piece(x + len + 5, Math.round(len * 0.26), M3[1]); piece(x + len * 1.26 + 10, Math.round(len * 0.36), M3[2]);
+}
+/** a window as the app's panel (glass, the cut shape, the M stripe; acc: a stripe of that one colour); false when
+ *  the M look is off (the old rounded window then) */
+function mPanel(cv, w, h, acc) {
+    if (!MSTYLE.on()) return false;
+    QMGlass.glass(cv, 0, 0, w, h, cutK(w, h), false);
+    mStripe(cv, Math.round(w * 0.04), 0, Math.max(34, Math.round(w * 0.09)), Math.max(4, Math.round(h * 0.011)), acc || null);
+    return true;
+}
 function led(f) { return f > 0.85 ? RED : f > 0.7 ? ORANGE : f > 0.35 ? GOLD : CREAM; }
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
 
@@ -127,9 +156,9 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
  * The glow, the flash and the shake are separate layers / offsets (no pixels per frame).
  */
 /*
- * The window's background (dark rounded panel, the warm glow from below, the gold line round it) is the same every
- * frame and was most of a frame's drawing time (about two thirds: big alpha-blended circles in JS): drawn once per
- * size into a cache and copied in (a buffer copy) on each frame.
+ * The window's background is the same every frame and was most of a frame's drawing time (about two thirds: big
+ * alpha-blended shapes in JS): drawn once per size into a cache and copied in (a buffer copy) on each frame. The M
+ * look: the app's own panel (mPanel); the old one: a dark rounded panel, a warm glow from below, a gold line round it.
  */
 const BG = {};
 function background(cv, r, a, glowR, glowStep, glowA, cy) {
@@ -138,16 +167,13 @@ function background(cv, r, a, glowR, glowStep, glowA, cy) {
     if (!c) {
         c = BG[k] = new Canvas(cv.w, cv.h);
         c.clear([0, 0, 0, 0]);
+    }
+    if (ms && !c.made) { c.made = mPanel(c, cv.w, cv.h); }      // M look: the app's panel (glass, cut corners, M stripe)
+    else if (!c.made) {
+        c.made = true;
         c.roundRect(0, 0, cv.w, cv.h, r, [11, 12, 14, a]);
         for (let i = 0; i < 8; i++) c.circle(cv.w / 2, cv.h + cy, glowR - i * glowStep, [42, 34, 8, glowA]);
-        if (ms) {
-            // M Sport: the M cluster's frame, blue down the left, red down the right, a faint white line between
-            c.strokeRoundRect(1, 1, cv.w - 2, cv.h - 2, r - 1, 1.5, [255, 255, 255, 34]);
-            for (let i = 0; i < 3; i++) {
-                c.fillRect(3 + i * 2, r, 3, cv.h - 2 * r, [47, 116, 255, 110 - i * 35]);
-                c.fillRect(cv.w - 6 - i * 2, r, 3, cv.h - 2 * r, [255, 43, 61, 110 - i * 35]);
-            }
-        } else c.strokeRoundRect(1, 1, cv.w - 2, cv.h - 2, r - 1, 2, [245, 184, 20, 70]);
+        c.strokeRoundRect(1, 1, cv.w - 2, cv.h - 2, r - 1, 2, [245, 184, 20, 70]);
     }
     cv.d.set(c.d);
 }
@@ -363,7 +389,8 @@ function drawWide(cv, s, fx) {
     const tx = bx + bw + 62, tw = W - 24 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
     cv.text('LAST 12 S', tx, 150, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(1), W - 30, 150, 15, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
-    cv.roundRect(tx, ty, tw, th, 10, '#121418');
+    if (MSTYLE.on()) { cv.fill(cutPts(tx, ty, tw, th, 12), [6, 12, 26, 220]); cv.stroke(cutPts(tx, ty, tw, th, 12, true), 1.2, [120, 165, 235, 60]); }
+    else cv.roundRect(tx, ty, tw, th, 10, '#121418');
     const lo = Math.min(-12, -max * 0.35), yv = (v) => ty + th - 6 - clamp((v - lo) / (max - lo), 0, 1) * (th - 12);
     cv.fillRect(tx + 6, Math.round(yv(0)), tw - 12, 1, '#2a2d33');
     const pts = (s.trace || []).filter((q) => now - q[0] <= span).map((q) => [tx + 6 + (1 - (now - q[0]) / span) * (tw - 12), yv(q[1])]);
@@ -411,16 +438,20 @@ const GRADE_COL = { A: '#3ddc84', B: GOLD, C: ORANGE, D: '#ff5a4e', F: RED };
  */
 function drawPullReport(cv, r) {
     const W = cv.w, H = cv.h, ms = MSTYLE.on(), gc0 = GRADE_COL[r.grade] || CREAM, gc = ms && gc0 === ORANGE ? '#ff3b4e' : gc0;   // M Sport: no orange
-    cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 3, [245, 184, 20, 140]);
-    cv.fillRect(28, 4, 110, 4, GOLD);
+    if (!ms) { cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 3, [245, 184, 20, 140]); cv.fillRect(28, 4, 110, 4, GOLD); }
     cv.text('PULL REPORT', 34, 52, 22, CREAM, { font: 'bold', spacing: 0.35 });
     // the run's last upshift: its call, top right
     if (r.shift && r.shift.word) cv.text('SHIFT ' + r.shift.from + '-' + r.shift.to + ' · ' + r.shift.word, W - 34, 52, 17, SHIFT_TONE[r.shift.tone] || CREAM, { align: 'right', font: 'bold', spacing: 0.25 });
     cv.text('GEAR ' + r.gear + ' · ' + fmt(r.rpm0, 0) + '–' + fmt(r.rpm1, 0) + ' RPM · ' + r.secs.toFixed(1) + ' S', 34, 80, 15, '#bdb9b0', { font: 'bold', spacing: 0.2 });
     // the grade
     const gr = require('./kit/canvas').rgba(gc);
-    cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
-    cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
+    if (ms) {       // the grade on a card of its own, cut as the app's cards, in the grade's colour
+        cv.fill(cutPts(42, 108, 176, 226, 22), [gr[0], gr[1], gr[2], 34]);
+        cv.stroke(cutPts(44, 110, 172, 222, 21, true), 4, gc);
+    } else {
+        cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
+        cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
+    }
     cv.text(r.grade, 130, 270, 150, gc, { align: 'center', font: 'num' });     // (an indicator: the M face, whose number atlases hold A to F)
     cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
     // the numbers
@@ -483,9 +514,19 @@ function topRow(cv, s, W, bw, segs) {
 function drawGlow(cv, k) {
     const W = cv.w, H = cv.h, n = Math.max(6, Math.round(14 * (k || 1)));
     cv.clear([0, 0, 0, 0]);
-    for (let i = 0; i < n; i++) cv.strokeRoundRect(i * 2, i * 2, W - i * 4, H - i * 4, Math.max(2, 26 * (k || 1) - i), 2, [245, 184, 20, Math.round(150 * (1 - i / n))]);
+    // (the M look: round the window's cut shape; the widget's glow layer is drawn at k of its size)
+    const K = cutK(W / (k || 1), H / (k || 1)) * (k || 1);
+    for (let i = 0; i < n; i++) {
+        const c = [245, 184, 20, Math.round(150 * (1 - i / n))];
+        if (MSTYLE.on()) cv.stroke(cutPts(i * 2 + 1, i * 2 + 1, W - i * 4 - 2, H - i * 4 - 2, Math.max(2, K - i), true), 2, c);
+        else cv.strokeRoundRect(i * 2, i * 2, W - i * 4, H - i * 4, Math.max(2, 26 * (k || 1) - i), 2, c);
+    }
 }
-function drawFlash(cv, k) { cv.clear([0, 0, 0, 0]); cv.roundRect(0, 0, cv.w, cv.h, Math.max(2, 26 * (k || 1)), [244, 240, 230, 255]); }
+function drawFlash(cv, k) {
+    cv.clear([0, 0, 0, 0]);
+    if (MSTYLE.on()) cv.fill(cutPts(0, 0, cv.w, cv.h, cutK(cv.w / (k || 1), cv.h / (k || 1)) * (k || 1)), [244, 240, 230, 255]);
+    else cv.roundRect(0, 0, cv.w, cv.h, Math.max(2, 26 * (k || 1)), [244, 240, 230, 255]);
+}
 
 /** The QM badge (qm_logo.js), decoded once: { w, h, d } as the canvas blits it. */
 let LOGO = null;
@@ -503,21 +544,24 @@ function logo() {
 function drawPopup(cv, p) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
+    const ms = MSTYLE.on(), warnC = ms && p.colour === ORANGE ? RED : (p.colour || RED);
+    // the app's panel (M look): a warning's stripe in its colour; else the old rounded window
+    if (!(ms && mPanel(cv, W, H, p.kind === 'warn' ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
     if (p.kind === 'start') {
-        for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
+        if (!ms) for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
         const L = logo();
         if (L) cv.blit(L, Math.round((W - L.w) / 2), 34);
         else { cv.text('QUEENSLAND', W / 2, 200, 56, CREAM, { align: 'center', font: 'bold' }); cv.text('MOTORSPORT', W / 2, 270, 56, BRAND(), { align: 'center', font: 'bold' }); }
-        cv.fillRect(W / 2 - 120, 360, 240, 3, GOLD);
+        if (ms) mStripe(cv, W / 2 - 118, 358, 150, 5);       // the M stripe under the badge, as the app's header
+        else cv.fillRect(W / 2 - 120, 360, 240, 3, GOLD);
         cv.text('READY TO RACE', W / 2, 414, 26, CREAM, { align: 'center', font: 'bold', spacing: 0.4 });
-        cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 2, [245, 184, 20, 110]);
+        if (!ms) cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 2, [245, 184, 20, 110]);
         return;
     }
     if (p.kind === 'pull') return drawPullReport(cv, p.r);
-    const c = MSTYLE.on() && p.colour === ORANGE ? RED : (p.colour || RED);     // M Sport: every warning in M red
-    cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 4, c);
-    cv.fillRect(28, 4, 110, 4, GOLD);
+    const c = warnC;     // M Sport: every warning in M red
+    if (ms) cv.stroke(cutPts(2, 2, W - 4, H - 4, cutK(W, H) - 1, true), 4, c);       // its outline in the warning's colour
+    else { cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 4, c); cv.fillRect(28, 4, 110, 4, GOLD); }
     // wordmark, small
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, 22, 18);
@@ -547,7 +591,8 @@ function drawHud(cv, s, o, flash) {
         cv.text('QUEENSLAND', W / 2, cy - 6, size, '#f7f4ec', { align: 'center', font: 'bold', spacing: 0.06 });
         cv.text('MOTORSPORT', W / 2, cy + size * 0.95, size, BRAND(), { align: 'center', font: 'bold', spacing: 0.06 });
         const uw = cv.textWidth('MOTORSPORT', size, { font: 'bold', spacing: 0.06 });
-        seg(cv, W / 2 - uw / 2 + 8, cy + size * 0.95 + 8, uw - 8, 5, GOLD);
+        if (MSTYLE.on()) mStripe(cv, W / 2 - uw / 2 + 8, cy + size * 0.95 + 8, Math.round((uw - 30) * 0.62), 5);     // the M stripe, as the app's
+        else seg(cv, W / 2 - uw / 2 + 8, cy + size * 0.95 + 8, uw - 8, 5, GOLD);
         return;
     }
     // two bars across the top: RPM (to the redline, flashing red there) and boost (to the boost limit)
@@ -611,6 +656,7 @@ function drawHud(cv, s, o, flash) {
         const qw = cv.textWidth('QUEENSLAND ', fs, { font: 'bold', spacing: 0.2 }), mw = cv.textWidth('MOTORSPORT', fs, { font: 'bold', spacing: 0.2 }), x0 = Math.round((W - qw - mw) / 2);
         cv.text('QUEENSLAND ', x0, y, fs, '#f7f4ec', { font: 'bold', spacing: 0.2 });
         cv.text('MOTORSPORT', x0 + qw, y, fs, BRAND(), { font: 'bold', spacing: 0.2 });
+        if (MSTYLE.on()) mStripe(cv, x0, y - fs - 8, 34, 3);       // the M stripe over the wordmark's start, as on the app's cards
     }
 }
 
@@ -630,9 +676,18 @@ function drawGuide(cv, s, o, flash) {
     const full = o.mode === 'full';
     if (!full && !lit) return;
     if (full) {
-        // the plate: slanted ends, a gold edge underneath
-        const k = 30;
-        cv.fill([[k, 36], [W - k, 36], [W - 4, H - 4], [4, H - 4]], [10, 11, 14, 225]);
+        // the plate: slanted ends, a gold edge underneath (the M look: the app's navy glass, lit at the top, a faint
+        // edge and the M stripe at its top left, the edge underneath in M blue)
+        const k = 30, plate = [[k, 36], [W - k, 36], [W - 4, H - 4], [4, H - 4]];
+        if (MSTYLE.on()) {
+            const N = 12, xl = (y) => k + (4 - k) * (y - 36) / (H - 40), xr = (y) => W - xl(y);
+            for (let i = 0; i < N; i++) {
+                const ya = 36 + (H - 40) * i / N, yb = 36 + (H - 40) * (i + 1) / N + 1, t = Math.pow(1 - (i + 0.5) / N, 1.6);
+                cv.quad([[xl(ya), ya], [xr(ya), ya], [xr(yb), yb], [xl(yb), yb]], [Math.round(7 + 14 * t), Math.round(11 + 25 * t), Math.round(22 + 48 * t), 232]);
+            }
+            cv.stroke(plate.concat([plate[0]]), 1.2, [120, 165, 235, 40]);
+            mStripe(cv, k + 14, 36, 44, 4);
+        } else cv.fill(plate, [10, 11, 14, 225]);
         cv.fill([[4 + 10, H - 8], [W - 4 - 10, H - 8], [W - 4 - 8, H - 4], [4 + 8, H - 4]], GOLD);
     }
     // shift lights: 8 a side from the outer edges in, leaning; cream, gold, orange, red; all red blinking at the redline
@@ -724,8 +779,10 @@ function start(ctx, src) {
     /*
      * Where the widget goes (setting clusterMode): 'always' draws it on the cluster's popup target, which asks the
      * cluster to show it by itself (focus) on a black middle, so it comes back by itself after a drive mode / layout
-     * change; 'menu' on the widget target, shown once picked in the cluster's widget menu (the cluster forgets the
-     * pick on a layout change). Warnings and the pull report still pop up over it.
+     * change; 'menu' on the widget target, shown once picked in the cluster's widget menu. The cluster itself forgets
+     * that pick on a layout change, so QM's layer asks cluster-render to remember it (`remember`, 0.9.13 and later;
+     * an older service ignores the field): the widget comes back after a wake, a layout change, a warning or a pop-up,
+     * until the driver picks another widget. Warnings and the pull report still pop up over it.
      */
     // (Cluster background, a test: the QM cluster backgrounds tool, tools/qm-cluster-bg, adds widget targets with the
     // cluster's own artwork blacked out behind them; used when the cluster-render service names them)
@@ -781,9 +838,11 @@ function start(ctx, src) {
     let splashUntil = 0, lastReport = null, welcomed = false, connectedAt = 0;
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
+    // QM's menu on the HUD (qm_hudmenu.js) while it is open: it takes the HUD, on or off in Settings
+    const menuView = () => (typeof src.hudMenu === 'function' ? src.hudMenu() : null);
     const want = () => ({
         widget: settings.get('clusterWidget') === 'on',
-        hud: settings.get('hud') || 'off',
+        hud: menuView() ? 'menu' : settings.get('hud') || 'off',
         // (iDrive 7 only: the whole cluster in QM's design; handed back to the car while Stop all is on)
         theme: (settings.get('clusterTheme7') || 'car') !== 'car' && !(ctx.panic && ctx.panic.on),
         popups: settings.get('popups') !== false,
@@ -882,7 +941,9 @@ function start(ctx, src) {
         if (!o.layer) {
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
-            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1 });
+            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1,
+                // (the iDrive 8 widget picked in the cluster's menu: kept picked; static-focus targets ignore it)
+                remember: o === out.widget && !id7 ? 1 : undefined });
             o.target = target;
             o.madeAt = mono(); o.madeShown = !!(targetState[target] && targetState[target].state === 'shown');
             if (o === out.widget) o.hid = covered();
@@ -1216,12 +1277,18 @@ function start(ctx, src) {
             if (o.remake && o.layer && m - (o.remadeAt || 0) > 8000) { log.info('cluster: hud layer made fresh (' + o.remake + ', ' + Math.round((m - startMono) / 1000) + ' s after the start)'); o.remadeAt = m; drop(o); }
             o.remake = '';
             const hk = JSON.stringify(hg.place);
-            if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== w.hud || o.hk !== hk) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = w.hud; o.hk = hk; }
+            // (the menu over the HUD keeps its layer: no new layer as it opens and closes, only a new picture)
+            const hm = w.hud === 'test' ? 'test' : 'on';
+            if (!o.cur || o.cur.w !== sz.w || o.cur.h !== sz.h || o.mode !== hm || o.hk !== hk) { drop(o); o.cur = new Canvas(sz.w, sz.h); o.prev = new Canvas(sz.w, sz.h); o.mode = hm; o.hk = hk; }
             const grow = settings.get('hudGrow') !== false && isNum(s.boost) ? clamp(s.boost / (s.boostMax || 37), 0, 1) : 0;
             const opts = { logoSize: Math.round((15 + 7 * grow) * 2) / 2, splash: now < splashUntil, shift: settings.get('hudShift') !== false, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]], hg.place);
-            else {
+            else if (w.hud === 'menu') {
+                const mv = menuView();
+                const key = 'menu|' + (mv ? [mv.sel, mv.result || '', mv.busy, mv.items.map((it) => it.label + (it.on ? '*' : '')).join(',')].join('|') : '');
+                push(o, 'hud', (cv) => QMHudMenu.drawHudMenu(cv, mv), key, [[0, sz.h]], hg.place);
+            } else {
                 const key = [s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]], hg.place);
             }

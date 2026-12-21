@@ -28,6 +28,7 @@ const QMSave = require('./qm_save');      // files kept whole through a power cu
 const QM = require('./qm_dash');
 const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms (bars stay live)
 const QMCluster = require('./qm_cluster');
+const QMHudMenu = require('./qm_hudmenu');
 const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
@@ -52,6 +53,7 @@ function xmasStrip(i, p) {
 }
 let tuneBusy = () => false;
 let stopAllOn = false;
+let hudMenu = null;          // QM's menu on the HUD (qm_hudmenu.js), once the wheel is set up
 let wheelView = null;             // (the steering-wheel shortcut's state for Settings: qm_wheel.js)
 let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
@@ -767,13 +769,15 @@ mgu.run({
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
             // the Dash page: boost (when from the engine unit), intake air, lambda and throttle
             const qmKeys = now - qmSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle'].filter((k) => (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
-            // the Live view page: boost (when from the engine unit), boost target, intake air, lambda, throttle, fuel pressures
+            // the Live view page: boost (when from the engine unit), boost target, intake air, lambda, throttle, fuel pressures,
+            // the wastegate's own position (and its actuator's duty every other round) where the engine unit has them
             const liveKeys = now - liveSeen < 1500 ? engineKeys.concat(['iat', 'lambda', 'throttle', 'boostCtl', 'lpfp', 'hpfp'].filter((k) => want(k) && !(k === 'throttle' && now - pedalAt < 2000)),
+                (dme.wg || []).length > 0 ? ['wg'] : [], (dme.wgDuty || []).length > 0 && (pollFuel.n || 0) % 2 === 0 ? ['wgDuty'] : [],
                 // (with a port kit: the fuel's ethanol content too, as the engine unit has it)
                 settings.get('portInjection') === 'fitted' && (dme.ethanol || []).length > 0 ? ['ethanol'] : []) : null;
             const pulling = pulls && pulls.active();
             const logging = logger && (logger.rec || now - loggerSeen < 1500 || pulling);
-            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'egs'].filter((k) => (logger.channels().indexOf(k === 'egs' ? 'gearbox' : k) >= 0 || (pulling && ['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp'].indexOf(k) >= 0))
+            const logKeys = logging ? engineKeys.concat(['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'egs', 'wg'].filter((k) => (logger.channels().indexOf(k === 'egs' ? 'gearbox' : k) >= 0 || (pulling && ['iat', 'lambda', 'throttle', 'timing', 'hpfp', 'lpfp', 'wg'].indexOf(k) >= 0))
                 && (dme[k] || []).length > 0 && !(k === 'throttle' && now - pedalAt < 2000))) : null;
             if (logKeys && pulling && (dme.boostTarget || []).length && logKeys.indexOf('boostCtl') < 0) logKeys.push('boostCtl');
             if (logKeys && pulling && (dme.loadTarget || []).length && logKeys.indexOf('load') < 0) logKeys.push('load');
@@ -1060,11 +1064,20 @@ mgu.run({
             return driveNow !== before ? 'the car went to another mode' : 'the car did not change mode';
         }
         const FLAP_NEXT = { flap: { OPEN: 'OEM' }, flapClose: { CLOSED: 'OEM' }, flapCycle: { OEM: 'OPEN', OPEN: 'CLOSED', CLOSED: 'OEM' } };
-        const wheel = new (require('./qm_wheel').Wheel)(ctx, {
-            stopped: () => stopAllOn,
-            window: () => { if (usingDemo()) return false; const d = data(); return typeof d.speed === 'number' || typeof d.rpm === 'number'; },
-            fire: async (action) => {
+        const wheelFire = async (action) => {
                 if (stopAllOn) return null;
+                // (the HUD menu's own items: the exhaust set as picked, an MHD map by number)
+                if (/^flap:(OPEN|CLOSED|OEM)$/.test(action)) {
+                    const v = action.slice(5);
+                    await autoFlap.press(v);
+                    return 'exhaust ' + (v === 'OEM' ? 'to the car' : v.toLowerCase());
+                }
+                if (/^map:[1-4]$/.test(action)) {
+                    if (!tune.armed) return 'MHD is off in Settings';
+                    const n = +action.slice(4);
+                    await tune.setMap(n);
+                    return tune.map === n ? 'map ' + n : 'map ' + n + ': ' + (tune.note || 'not taken');
+                }
                 if (action === 'map') {
                     if (!tune.armed) return 'MHD is off in Settings';
                     const a = +settings.get('wheelMapA') || 1, b = +settings.get('wheelMapB') || 2, n = tune.map === a ? b : a;
@@ -1104,7 +1117,32 @@ mgu.run({
                 const next = T[cur] || (action === 'flapCycle' ? 'OPEN' : action === 'flapClose' ? 'CLOSED' : 'OPEN');
                 await autoFlap.press(next);
                 return 'exhaust ' + (next === 'OEM' ? 'to the car' : next.toLowerCase());
-            },
+        };
+        /* QM's menu on the HUD (qm_hudmenu.js): opened by the Cancel-key shortcut (wheelAction hudMenu), worked with the
+         * steering wheel's roller; what it offers follows what is set up (MHD only when armed, the log's mark while
+         * recording); 'on' marks what is on now */
+        const menuItems = () => {
+            const L = [], fl = autoFlap.desired || 'OEM';
+            L.push({ label: 'Exhaust open', act: 'flap:OPEN', on: fl === 'OPEN' }, { label: 'Exhaust closed', act: 'flap:CLOSED', on: fl === 'CLOSED' },
+                { label: 'Exhaust to the car', act: 'flap:OEM', on: fl === 'OEM' });
+            if (tune.armed) {
+                [1, 2, 3, 4].forEach((n) => L.push({ label: 'MHD map ' + n, act: 'map:' + n, on: tune.map === n }));
+                if (tune.tuner === 'mhd') L.push({ label: 'Max Cooling', act: 'cooling', on: tune.cooling === 'ON' });
+            }
+            if (logger) {
+                L.push({ label: logger.rec ? 'Stop the log' : 'Start a log', act: 'log', on: !!logger.rec });
+                if (logger.rec) L.push({ label: 'Mark the log', act: 'logMark' });
+            }
+            const cm = settings.get('cabinMode');
+            L.push({ label: 'Cabin light', act: 'cabin', on: !!cm && cm !== 'off' }, { label: 'Boost light', act: 'boostLight', on: settings.get('ambientBoost') === true });
+            L.push({ label: 'Close', act: 'close' });
+            return L;
+        };
+        hudMenu = new QMHudMenu.HudMenu({ wheel: ctx.wheel, log, settings, items: menuItems, fire: wheelFire, stopped: () => stopAllOn });
+        const wheel = new (require('./qm_wheel').Wheel)(ctx, {
+            stopped: () => stopAllOn,
+            window: () => { if (usingDemo()) return false; const d = data(); return typeof d.speed === 'number' || typeof d.rpm === 'number'; },
+            fire: (action) => (action === 'hudMenu' ? Promise.resolve(hudMenu.open()) : wheelFire(action)),
         });
         wheel.start();
         wheelView = () => wheel.view();
@@ -1247,7 +1285,8 @@ mgu.run({
                 const fk = GROUP[k] && PAIR[GROUP[k]] ? GROUP[k] : k;
                 return usingDemo() || (fuelT[fk] && Date.now() - fuelT[fk] < 15000) ? d[k] : null;
             };
-            const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat'), ethanol: fresh('ethanol') });
+            const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat'), ethanol: fresh('ethanol'),
+                wg: fresh('wg'), wgDuty: fresh('wgDuty') });
             const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', sensorFaults: engineCodes(),
                 lpWhy: !G.isNum(v.lpfp) && !usingDemo() ? fuelWhy('lpfp') : null, etWhy: !G.isNum(v.ethanol) && !usingDemo() ? fuelWhy('ethanol') : null };     // (why the low pressure fuel is missing, as on the Fuel page)
             const now = Date.now() / 1000;
@@ -1714,6 +1753,8 @@ mgu.run({
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(), ambient: d.ambient, torque: d.torque, driveName: require('./auto').modeName(driveNow),
                 };
             },
+            // QM's menu on the HUD while it is open (it takes the HUD)
+            hudMenu: () => (hudMenu ? hudMenu.view() : null),
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
         setTimeout(() => { xmasWarmOn = true; }, 45000).unref();      // (the wallpaper's strips made and sent ahead from then: xmasWarm)

@@ -30,6 +30,8 @@ const CHANNELS = [
     ['lpfp', 'LOW FUEL PRESS', 'lpfp_bar', 2], ['gearbox', 'GEARBOX TEMP', 'gearbox_c', 1], ['torque', 'TORQUE', 'torque_nm', 0],
     ['power', 'POWER', 'power_kw', 0], ['brake', 'BRAKE', 'brake_on', 0], ['ambient', 'OUTSIDE TEMP', 'ambient_c', 1],
     ['tyreP', 'TYRE PRESSURES', 'tyre_fl,tyre_fr,tyre_rl,tyre_rr', 2], ['tyreT', 'TYRE TEMPS', 'tyre_t_fl,tyre_t_fr,tyre_t_rl,tyre_t_rr', 0],
+    // the wastegate's position from the engine unit (B58 DME 5927; empty on engines without it)
+    ['wg', 'WASTEGATE', 'wastegate_pct', 1],
 ];
 const PRESETS = {
     pull: ['rpm', 'boost', 'lambda', 'iat', 'throttle', 'timing', 'gear'],

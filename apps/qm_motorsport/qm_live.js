@@ -8,14 +8,15 @@
  *   PORT   the intake manifold with the six port injectors firing in order (1-5-3-6-2-4), the injector check,
  *          low and high pressure fuel
  *
- * What the car gives is shown as it is. Three things are not read from the car and are marked so: the turbo's shaft
- * speed (CALC: from the pressure ratio), the wastegate position (EST: worked out from boost against target and the
- * throttle) and the port injection (duty, ethanol,
+ * What the car gives is shown as it is, the wastegate's position too where the engine unit has it (a B58's DME:
+ * 5927, with its actuator's drive from 4AAB). What is not read from the car is marked so: the turbo's shaft speed
+ * (CALC: from the pressure ratio), the wastegate position on other engines (EST: worked out from boost against
+ * target and the throttle) and the port injection (duty, ethanol,
  * the injector check), which needs the port-injection controller's data (MHD + ReFlex): until it is there, the
  * injectors stand still and the check reads NO DATA. Demo mode shows everything moving.
  *
  *   drawLive(cv, t, d, st, G, L, o)
- *     d   the car's values (boost, boostTarget, iat, lambda, rpm, throttle, lpfp, hpfp; null = none)
+ *     d   the car's values (boost, boostTarget, iat, lambda, rpm, throttle, lpfp, hpfp, wg, wgDuty; null = none)
  *     st  this page's state, kept by main.js between frames ({ tab: 'turbo' | 'port' })
  *     L   { W (width), bottom, offX } on the full-screen layout (as qm_exhaust.js)
  *     o   { P, pU, pDec, T, tU, baro, demo, port, portFitted } units, outside air (kPa), demo mode, the port injection
@@ -275,8 +276,10 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     // the flow's clock: faster with revs and boost
     st.flow = ((st.flow || 0) + dt * (d.rpm > 400 ? 0.18 + d.rpm / 9000 + (isNum(d.boost) ? Math.max(0, d.boost) : 0) * 0.5 : 0)) % 1;
     const heat = heatOf(d, st, dt), hl = Math.round(heat);
-    const wgT = wgEstimate(d);
-    st.wg = isNum(wgT) ? (isNum(st.wg) ? st.wg + (wgT - st.wg) * Math.min(1, dt * 5) : wgT) : null;
+    // the wastegate: the engine unit's own position when it gives one (followed closely), else the estimate (smoothed)
+    const wgReal = isNum(d.wg), wgT = wgReal ? clamp(d.wg, 0, 100) : wgEstimate(d);
+    st.wgReal = wgReal;
+    st.wg = isNum(wgT) ? (isNum(st.wg) ? st.wg + (wgT - st.wg) * Math.min(1, dt * (wgReal ? 12 : 5)) : wgT) : null;
     let F = null;
     if (art) {
         const T = art.turbo, base = T.base;
@@ -312,7 +315,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         L('boost', -150, -78, 'BOOST', fmt(o.P(d.boost), o.pDec) + ' ' + o.pU, [245, 184, 20]);
         L('mouth', -200, -24, 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
         L('inlet', -300, 40, 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
-        L('wg', 34, -40, 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26]);
+        L('wg', 34, -40, st.wgReal ? 'WASTEGATE' : 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26]);
         L('exhaust', 285, 52, 'EXHAUST · LAMBDA', fmt(d.lambda, 2), [229, 23, 47]);
         L('shaft', 190, 96, 'SHAFT · CALC', isNum(N) ? Math.round(N / 1000) + 'k rpm' : '--', [238, 232, 220]);
     }
@@ -325,9 +328,10 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     card(cv, c1.x, Y(2), c1.w, ch, { label: 'INTAKE AIR (IAT)', value: fmt(o.T(d.iat), 0), unit: o.tU, color: iatHot ? ORANGE : CREAM, sub: iatHot ? 'heat soak' : isNum(d.iat) && isNum(d.ambient) ? '+' + Math.round(d.iat - d.ambient) + '° over outside' : '', bar: isNum(d.iat) ? (d.iat + 10) / 80 : null, barColor: iatHot ? ORANGE : CYAN });
     const oilCold = isNum(d.oil) && d.oil < 70;
     card(cv, c1.x, Y(3), c1.w, ch, { label: 'TURBO OIL', value: fmt(o.T(d.oil), 0), unit: o.tU, color: oilCold ? CYAN : isNum(d.oil) && d.oil > 125 ? RED : CREAM, sub: oilCold ? 'cold: go easy' : 'engine oil feed', bar: isNum(d.oil) ? d.oil / 150 : null, barColor: oilCold ? CYAN : GOLD });
-    // right: the turbo and the exhaust side (shaft speed worked out, wastegate estimated, boost against target, lambda)
+    // right: the turbo and the exhaust side (shaft speed worked out, the wastegate read or estimated, boost against target, lambda)
     card(cv, c2.x, Y(0), c2.w, ch, { label: 'TURBO SPEED', tag: 'CALC', tagColor: CYAN, value: isNum(N) ? String(Math.round(N / 1000)) : '--', unit: 'k rpm', bar: isNum(N) ? N / 250000 : null, barColor: CYAN, sub: 'from boost' });
-    card(cv, c2.x, Y(1), c2.w, ch, { label: 'WASTEGATE', tag: 'EST', tagColor: ORANGE, value: isNum(st.wg) ? String(Math.round(st.wg)) : '--', unit: '% open', bar: isNum(st.wg) ? st.wg / 100 : null, barColor: ORANGE, sub: 'vs target' });
+    card(cv, c2.x, Y(1), c2.w, ch, { label: 'WASTEGATE', tag: st.wgReal ? null : 'EST', tagColor: ORANGE, value: isNum(st.wg) ? String(Math.round(st.wg)) : '--', unit: '% open', bar: isNum(st.wg) ? st.wg / 100 : null, barColor: ORANGE,
+        sub: st.wgReal ? (isNum(d.wgDuty) ? 'drive ' + Math.round(d.wgDuty) + ' % · engine unit' : 'from the engine unit') : 'vs target' });
     const onT = isNum(diff) && Math.abs(diff) <= 0.1;
     card(cv, c2.x, Y(2), c2.w, ch, { label: 'BOOST VS TARGET', value: isNum(diff) ? (diff >= 0 ? '+' : '-') + fmt(Math.abs(o.P(diff)), o.pDec) : '--', unit: isNum(diff) ? o.pU : '',
         color: isNum(diff) && !onT ? ORANGE : CREAM, center: isNum(diff) ? diff / 0.5 : null, barColor: onT ? GREEN : ORANGE,

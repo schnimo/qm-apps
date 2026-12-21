@@ -18,7 +18,8 @@
  *               DRIVE MODE    -> OEM, paused: Close comes back by itself once a live engine speed below the
  *               (Eco Pro)        limit - 500 rpm is back (no CLOSE button to press again in DRIVE MODE).
  *             Disarmed (simulated) or limit "Never": no rpm check at all.
- *   hold      the DME lets a tester's command go after ~20 s, so OPEN / CLOSED is sent again every 15 s.
+ *   hold      the DME lets a tester's command go after ~20 s, so OPEN / CLOSED is sent again every 15 s (setting
+ *             hold 'fast': every 5 s, so the flap opens again sooner after the engine restarts on its own strategy).
  *
  * Disarmed: the controller simulates (nothing reaches the car); auto only follows along, no repeats.
  * Nothing here talks to the car itself: every command goes through controller.setMode().
@@ -73,7 +74,7 @@ class AutoFlap {
         this.set = o.set || (() => {});
         this.rpm = o.rpm || (() => null);
         this.log = o.log;
-        this.holdMs = o.holdMs || 15000;
+        this.holdBase = o.holdMs || 15000;
         this.onChange = o.onChange || (() => {});
         this.desired = 'OEM';
         this.source = 'start';        // start | press | drive
@@ -89,6 +90,8 @@ class AutoFlap {
 
     get linkOn() { return this.get('driveLink') === 'on'; }
     get holdOn() { return this.get('hold') !== 'off'; }
+    /** how often a hold sends OPEN / CLOSED again: 15 s, or 5 s with 'fast' */
+    get holdMs() { return this.get('hold') === 'fast' ? Math.min(5000, this.holdBase) : this.holdBase; }
     get limit() { const v = Number(this.get('closeLimit')); return v > 0 ? v : null; }
     get armed() { return !!this.c.armedSetting; }
 

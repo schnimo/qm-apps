@@ -55,6 +55,9 @@ const PLACES = {
     // the door lines' second strip (G26: each door line in two parts, its own module), next to each line
     0x62: ['Driver front door line 2', 'upper', 0.07, 0.25, 0.07, 0.45], 0x63: ['Driver rear door line 2', 'upper', 0.07, 0.55, 0.07, 0.73],
     0x64: ['Passenger front door line 2', 'upper', 0.93, 0.25, 0.93, 0.45], 0x65: ['Passenger rear door line 2', 'upper', 0.93, 0.55, 0.93, 0.73],
+    // the panoramic roof's two hubs with its upper lights (BCP_SP21, the XM and other 2023+ cars: ILH_Pada_FA / BF;
+    // the kit's Ambient config 2.8.24, #337)
+    0x6f: ['Roof hub driver side', 'upper', 0.30, 0.34, 0.30, 0.66], 0x70: ['Roof hub passenger side', 'upper', 0.70, 0.34, 0.70, 0.66],
 };
 // the doors' backlit decor (0x3F-0x46) and the console's (0x47-0x4A)
 [[0x3f, D, 0.28], [0x40, D, 0.40], [0x41, D, 0.58], [0x42, D, 0.70], [0x43, P, 0.28], [0x44, P, 0.40], [0x45, P, 0.58], [0x46, P, 0.70]]

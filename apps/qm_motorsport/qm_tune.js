@@ -4,7 +4,8 @@
  *
  * Do a full-throttle pull (qm_pull.js catches it by itself); this page then goes through the whole pull and says,
  * in plain words, what it found: lambda (too lean / too rich), boost against the engine's own boost target
- * (under, over, spikes, spool), ignition timing drops (knock), intake air heat, fuel pressure (HPFP / LPFP), and
+ * (under, over, spikes, spool; with the wastegate's own position where the engine unit gives it, which of the leak, the
+ * turbo or the wastegate it is), ignition timing drops (knock), intake air heat, fuel pressure (HPFP / LPFP), and
  * whether the pull was long enough to tell. Each finding is OK / WATCH / CHECK with what to do about it, and a
  * chart over rpm shows boost against target, lambda and timing.
  *
@@ -17,7 +18,7 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', GREEN = '#3ddc84', BLUE = '#5aa9ff', ORANGE = '#ff7a1a';
 const SEV = { ok: [GREEN, 'OK'], watch: [ORANGE, 'WATCH'], check: [RED, 'CHECK'], info: [BLUE, 'INFO'] };
 const isNum = (x) => typeof x === 'number' && isFinite(x);
-const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10, oil: 11, cool: 12, lt: 13, la: 14 };
+const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10, oil: 11, cool: 12, lt: 13, la: 14, wg: 15 };
 
 function analyse(S) {
     const F = [], at = (i) => S.filter((s) => isNum(s[i]));
@@ -52,11 +53,26 @@ function analyse(S) {
         const over = pairs.reduce((a, s) => (s[I.boost] - s[I.bt] > a.d ? { d: s[I.boost] - s[I.bt], r: s[I.rpm] } : a), { d: -9, r: 0 });
         const spool = pairs.find((s) => s[I.boost] >= tmax * 0.9);
         stats.target = tmax; stats.boostErr = err; stats.spool = spool ? spool[I.rpm] : null;
-        if (err < -0.25) F.push({ sev: 'check', title: 'Boost under target', detail: 'About {u} below what the engine asks for. Look for a boost leak (smoke test), the wastegate, or the turbo at its limit.', u: -err });
-        else if (err < -0.12) F.push({ sev: 'watch', title: 'Boost a little under target', detail: 'About {u} short. A small leak or a hot day; worth a smoke test if it grows.', u: -err });
-        if (over.d > 0.25) F.push({ sev: 'watch', title: 'Boost spike at ' + rpmFmt(over.r) + ' rpm', detail: '{u} over target for a moment: wastegate control in the tune (or a sticking wastegate).', u: over.d });
+        // the wastegate's own position over the same part of the pull (engine unit, B58): shut means the engine is already
+        // asking the turbo for all it has, so a shortfall is a leak or the turbo; open while short is the control's doing
+        const wgS = steady.filter((s) => isNum(s[I.wg])), wgAvg = wgS.length >= 4 ? wgS.reduce((a, s) => a + s[I.wg], 0) / wgS.length : null;
+        const wgPct = isNum(wgAvg) ? Math.round(wgAvg) + ' %' : '';
+        if (isNum(wgAvg)) stats.wgFull = wgAvg;
+        if (err < -0.25) F.push({ sev: 'check', title: 'Boost under target', u: -err,
+            detail: !isNum(wgAvg) ? 'About {u} below what the engine asks for. Look for a boost leak (smoke test), the wastegate, or the turbo at its limit.'
+                : wgAvg < 8 ? 'About {u} below what the engine asks for, with the wastegate shut (' + wgPct + ' open): the turbo is giving all it has. A boost leak (smoke test) or the turbo at its limit, not the wastegate.'
+                    : 'About {u} below what the engine asks for while the wastegate stands ' + wgPct + ' open: the wastegate is letting boost go. Check its actuator and linkage, or the tune\'s wastegate control.' });
+        else if (err < -0.12) F.push({ sev: 'watch', title: 'Boost a little under target', u: -err,
+            detail: isNum(wgAvg) && wgAvg < 8 ? 'About {u} short with the wastegate already shut: a small leak or a hot day; worth a smoke test if it grows.' : 'About {u} short. A small leak or a hot day; worth a smoke test if it grows.' });
+        if (over.d > 0.25) {
+            const sp = pairs.find((s) => s[I.rpm] === over.r && isNum(s[I.wg]));
+            F.push({ sev: 'watch', title: 'Boost spike at ' + rpmFmt(over.r) + ' rpm', u: over.d,
+                detail: sp && sp[I.wg] < 8 ? '{u} over target for a moment with the wastegate still shut (' + Math.round(sp[I.wg]) + ' % open): it opened late. The tune\'s wastegate control, or a slow or sticking wastegate.'
+                    : '{u} over target for a moment: wastegate control in the tune (or a sticking wastegate).' });
+        }
         if (err >= -0.12 && over.d <= 0.25) F.push({ sev: 'ok', title: 'Boost on target', detail: 'Follows what the engine asks for, within {u}.', u: Math.max(Math.abs(err), 0.03) });
         if (spool) F.push({ sev: 'info', title: 'Full boost from ' + rpmFmt(spool[I.rpm]) + ' rpm', detail: '90 % of the target reached here (spool).' });
+        if (isNum(wgAvg) && err >= -0.12) F.push({ sev: 'info', title: 'Wastegate ' + wgPct + ' open at full boost', detail: wgAvg < 8 ? 'Shut to hold the target: the turbo is near what it can give at this boost.' : 'Room left: the turbo makes the target with the wastegate partly open (read from the engine unit).' });
     } else if (boosts.length) {
         const tail = boosts.slice(Math.floor(boosts.length * 0.8)).map((s) => s[I.boost]), avg = tail.reduce((a, b) => a + b, 0) / (tail.length || 1);
         if (peak > 0.3 && avg < peak * 0.8) F.push({ sev: 'watch', title: 'Boost fades at the top', detail: 'Drops to ' + Math.round(avg / peak * 100) + ' % of its peak near the redline (no boost target from this engine unit to compare).' });
