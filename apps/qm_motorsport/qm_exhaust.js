@@ -42,8 +42,12 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const top = T0 + 18, bot = (L.bottom || G.BOTTOM) - 8;
     OFFX = L.offX || 0;
 
+    // without MHD the map and Max Cooling can't be used: one MHD card on the right instead of their greyed
+    // panels, the flap's panel wider (bigger state word and buttons)
+    const mhd = tn.tuner === 'mhd', CARD = 640;
+
     /* ---- left: the exhaust flap ---- */
-    const lx = 24, lw = 700, lh = bot - top;
+    const lx = 24, lw = mhd ? 700 : W - 72 - CARD, lh = bot - top, wide = lw > 760;
     panel(cv, lx, top, lw, lh);
     label(cv, 'EXHAUST FLAP', lx + 24, top + 34);
     tag(cv, v.armed ? 'ARMED' : 'SIMULATED · ARM IN SETTINGS', lx + lw - 24, top + 14, v.armed ? GOLD : ORANGE);
@@ -59,7 +63,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const state = f.confirmed && f.confirmed !== 'UNKNOWN' ? f.confirmed : f.requested;
     const word = WORD[state] || String(state || '—');
     // the flap's state: an indicator, in the cluster's upright M face
-    const ww = cv.textWidth(word, 100, { font: 'num' }) || 1, ws = Math.max(40, Math.min(84, 100 * (lx + lw - 22 - wx) / ww));
+    const ww = cv.textWidth(word, 100, { font: 'num' }) || 1, ws = Math.max(40, Math.min(wide ? 108 : 84, 100 * (lx + lw - 22 - wx) / ww));
     cv.text(word, wx, top + 176, ws, state === 'OPEN' ? GOLD : CREAM, { font: 'num' });
     // a blocked control says so in plain words ('real control blocked: ...' is the controller's log wording)
     const err = f.error ? String(f.error).replace(/^real control blocked:\s*/, '') : '';
@@ -72,16 +76,16 @@ function drawExhaust(cv, t, v, acts, G, L) {
     if (lines.length > 3) { lines.length = 3; lines[2] = lines[2].replace(/\s*\S*$/, '') + '…'; }
     lines.forEach((l, i) => cv.text(l, WX + 4, top + 214 + i * (ss + 4), ss, err ? ORANGE : '#cfcbc2'));
     // modes: AUTO (hand back to the car), OPEN, CLOSED, DRIVE MODE (follows the driving mode)
-    const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4;
+    const sel = f.selected || 'OEM', bw = (lw - 48 - 3 * 14) / 4, bh = wide ? 68 : 60;
     [['AUTO', 'OEM', acts.oem], ['OPEN', 'OPEN', acts.open], ['CLOSED', 'CLOSED', acts.close], ['DRIVE MODE', 'DRIVE', acts.drive]].forEach(([txt, m, run], i) => {
-        button(cv, lx + 24 + i * (bw + 14), by, bw, 60, txt, sel === m, run, 'flap.' + m);
+        button(cv, lx + 24 + i * (bw + 14), by - (bh - 60), bw, bh, txt, sel === m, run, 'flap.' + m);
     });
     const note = f.note && f.note.text ? f.note.text : v.armed ? 'Closed · back to the car above the set rpm' : 'Nothing is sent to the car';
     cv.text(note, lx + 24, bot - 22, 17, f.note && f.note.warn ? ORANGE : DIM);
 
     /* ---- right: MHD map, Max Cooling ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx;
-    const mhd = tn.tuner === 'mhd';
+    if (!mhd) { drawMhdCard(cv, rx, top, rw, bot - top, tn, acts); return; }
     const mapH = 170;
     panel(cv, rx, top, rw, mapH);
     label(cv, 'MHD MAP', rx + 24, top + 34);
@@ -98,13 +102,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     label(cv, 'MAX COOLING', rx + 24, y2 + 34);
     const cOn = mhd && tn.cooling === true;
     // a fan (turning while on) beside the state: radiator fan and water pump flat out
-    const fx = rx + 70, fy = y2 + 104, fr = 34, spin = cOn ? Date.now() / 160 : 0.4, fc = cOn ? GOLD : mhd ? CREAM : '#4a4e55';
-    cv.arc(fx, fy, fr, fr + 3, 0, 360, fc);
-    for (let i = 0; i < 5; i++) {
-        const q = spin + i * Math.PI * 2 / 5, c = Math.cos(q), s2 = Math.sin(q), c2 = Math.cos(q + 0.75), s3 = Math.sin(q + 0.75);
-        cv.fill([[fx + c * 7, fy + s2 * 7], [fx + c * (fr - 5), fy + s2 * (fr - 5)], [fx + c2 * (fr - 7), fy + s3 * (fr - 7)]], fc);
-    }
-    cv.circle(fx, fy, 8, '#15171b'); cv.circle(fx, fy, 5, fc);
+    fan(cv, rx + 70, y2 + 104, 34, cOn ? Date.now() / 160 : 0.4, cOn ? GOLD : mhd ? CREAM : '#4a4e55');
     cv.text(mhd ? (cOn ? 'ON' : 'OFF') : 'NEEDS MHD', rx + 130, y2 + (mhd ? 122 : 112), mhd ? 52 : 28, cOn ? GOLD : mhd ? CREAM : '#6b6f76', { font: 'num' });      // (an indicator: the M face)
     cv.text(mhd ? 'Fan + water pump flat out · engine running' : 'Fan + water pump flat out', rx + 130, y2 + (mhd ? 146 : 138), 15, DIM);
     const engineOn = typeof tn.rpm === 'number' && tn.rpm > (tn.minCoolingRpm || 500);
@@ -112,6 +110,45 @@ function drawExhaust(cv, t, v, acts, G, L) {
     button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
 
     if (tn.note) cv.text(String(tn.note).slice(0, 70), rx + 24, top + mapH - 12, 15, tn.noteType === 'warn' ? ORANGE : DIM);
+}
+
+/** A fan (Max Cooling's mark): a ring and five blades, turned by spin (radians). */
+function fan(cv, fx, fy, fr, spin, fc) {
+    cv.arc(fx, fy, fr, fr + 3, 0, 360, fc);
+    for (let i = 0; i < 5; i++) {
+        const q = spin + i * Math.PI * 2 / 5, c = Math.cos(q), s2 = Math.sin(q), c2 = Math.cos(q + 0.75), s3 = Math.sin(q + 0.75);
+        cv.fill([[fx + c * (fr * 0.2), fy + s2 * (fr * 0.2)], [fx + c * (fr - 5), fy + s2 * (fr - 5)], [fx + c2 * (fr - 7), fy + s3 * (fr - 7)]], fc);
+    }
+    cv.circle(fx, fy, fr * 0.24, '#15171b'); cv.circle(fx, fy, fr * 0.15, fc);
+}
+
+/**
+ * Without MHD: one card for what it would add (map switch, Max Cooling) and SET UP MHD, which opens the
+ * Tuning software setting (acts.mhdSettings). Its title sits low enough to clear the page's tabs at the top right.
+ */
+function drawMhdCard(cv, x, y, w, h, tn, acts) {
+    panel(cv, x, y, w, h);
+    label(cv, 'MHD TOOLS', x + 24, y + 34);
+    cv.text('Off · nothing is sent to the car', x + 24, y + 86, 22, CREAM);
+    cv.text('For cars flashed with MHD: switch on in Settings', x + 24, y + 114, 16, DIM);
+    const rows = [['MAP SWITCH', 'Maps 1-4 from this page or the wheel'], ['MAX COOLING', 'Radiator fan and water pump flat out']];
+    const ry = y + 146, rh = Math.min(84, (h - 146 - 104) / 2);
+    rows.forEach((r, i) => {
+        const yy = ry + i * (rh + 10);
+        cv.fillRect(x + 24, yy, w - 48, rh, '#1a1d21');
+        const ix = x + 24 + 46, iy = yy + rh / 2;
+        if (i === 0) {     // four small map cells
+            for (let n = 0; n < 4; n++) {
+                const cx = ix - 30 + n * 16, s = 5;
+                cv.quad([[cx + s, iy - 12], [cx + 12 + s, iy - 12], [cx + 12, iy + 12], [cx, iy + 12]], n === 1 ? GOLD : '#4a4e55');
+            }
+        } else fan(cv, ix, iy, 22, 0.4, '#9ea2a9');
+        cv.text(r[0], x + 24 + 96, iy - 4, 18, CREAM, { font: 'bold', spacing: 0.2 });
+        cv.text(r[1], x + 24 + 96, iy + 20, 15, DIM);
+    });
+    const bw = w - 48 - 14, bh = 60, by = y + h - 24 - bh;
+    button(cv, x + 24, by, bw, bh, 'SET UP MHD', true, acts.mhdSettings || null, 'mhd.setup');
+    if (tn.note) cv.text(String(tn.note).slice(0, 60), x + 24, by - 14, 15, tn.noteType === 'warn' ? ORANGE : DIM);
 }
 
 /* ---- the exhaust tips (drawn, cel style: flat shades and ink edges, no image) ---- */

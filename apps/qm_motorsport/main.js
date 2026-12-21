@@ -68,6 +68,7 @@ const QMLog = require('./qm_logger');
 const QMSet = require('./qm_settings');
 const QMPull = require('./qm_pull');
 const QMTune = require('./qm_tune');
+const QMTrend = require('./qm_trend');
 const QMFaults = require('./qm_faults');
 const QMLights = require('./qm_lights');
 const QMMusic = require('./qm_music');
@@ -1031,6 +1032,8 @@ mgu.run({
         const exActs = {
             oem: flapPress('OEM'), open: flapPress('OPEN'), close: flapPress('CLOSED'), drive: flapPress('DRIVE'),
             map: (n) => tuneAct(() => tune.setMap(n)), cooling: (on) => tuneAct(() => tune.setCooling(on)),
+            // (no MHD: SET UP MHD opens Settings on the Tuning software choice)
+            mhdSettings: () => { showSet = true; setState.group = 'Quick settings'; setState.page = 0; setState.pick = 'tuner'; setState.pickPage = 0; return render(); },
         };
         /*
          * Steering-wheel shortcut (qm_wheel.js, Off unless turned on in Settings): hold the cruise Cancel key and QM
@@ -1199,13 +1202,27 @@ mgu.run({
                 cv.xf();
             } else QMTune.drawTune(cv, t, G, ui);
         }
+        /** A logged channel's value now as the graph's chips show it: in the app's units, [text, unit]. */
+        const TEMPS = ['iat', 'oil', 'coolant', 'gearbox', 'ambient'];
+        function logFmt(k, v) {
+            if (k === 'boost' || k === 'hpfp' || k === 'lpfp') return [G.fmt(P(v), k === 'boost' ? pressU()[2] : k === 'lpfp' ? pressU()[3] : 0), pU()];
+            if (TEMPS.indexOf(k) >= 0) return [G.fmt(T(v), 0), tU()];
+            if (k === 'speed') return [G.fmt(V(v), 0), settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h'];
+            if (k === 'lambda') return [G.fmt(v, 2), ''];
+            if (k === 'throttle' || k === 'wg') return [G.fmt(v, 0), '%'];
+            if (k === 'timing') return [G.fmt(v, 1), '°'];
+            if (k === 'g') return [G.fmt(v, 2), 'g'];
+            if (k === 'torque') return [G.fmt(TQ(v), 0), tqU()];
+            if (k === 'power') return [G.fmt(PW(v), 0), pwU()];
+            return [G.fmt(v, 0), ''];
+        }
         function drawLoggerPage(cv, t) {
             loggerSeen = Date.now();
             if (side) {
                 { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
-                QMLog.drawLogger(cv, t, logger, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
+                QMLog.drawLogger(cv, t, logger, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL, fmt: logFmt });
                 cv.xf();
-            } else QMLog.drawLogger(cv, t, logger, G);
+            } else QMLog.drawLogger(cv, t, logger, G, { fmt: logFmt });
         }
         /* ---- Lights (qm_lights.js): a tab on the Exhaust page, private property only ---- */
         lights = new QMLights.Lights({ signals: ctx.signals, log, settings,
@@ -1415,7 +1432,12 @@ mgu.run({
             grid(tiles.length).forEach((b, i) => {
                 const g = tiles[i];
                 if (g.draw) g.draw(cv, t, b.x, b.y, b.w, b.h);
-                else G.stat(cv, t, b.x, b.y, b.w, b.h, Object.assign({ size: b.h > 200 ? 100 : 64 }, g));
+                else {
+                    // the kit's tile with QM's trend in place of its trace (qm_trend.js: fill, state colours, a dot at now)
+                    const gg = Object.assign({ size: b.h > 200 ? 100 : 64 }, g, { history: null });
+                    G.stat(cv, t, b.x, b.y, b.w, b.h, gg);
+                    QMTrend.statTrend(cv, t, b.x, b.y, b.w, b.h, gg, g.history);
+                }
             });
         }
 
@@ -1489,15 +1511,10 @@ mgu.run({
             cv.text(tStr, r, y + 76 + (h > 200 ? 46 : 36), ts, G.isNum(tg) ? t.text : t.dim, { font: 'num', align: 'right' });
             if (h > 200) {
                 // both over the last 5 minutes, on one scale
-                const ha = g.histA || [], ht = g.histT || [], all = ha.concat(ht).filter(G.isNum);
-                if (all.length > 2) {
-                    const hx = x + 18, hw = w - 36, hy = yb - G.MARGIN - 28, hh = Math.min(56, h * 0.24, hy - (y + 122) - 8);   // (under the target's value)
-                    let lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
-                    if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
-                    const pts = (hs) => hs.map((p, i) => [hx + (i / Math.max(1, hs.length - 1)) * hw, G.isNum(p) ? hy - ((p - lo) / (hi - lo)) * hh : hy]);
-                    if (ha.filter(G.isNum).length > 2) { const pa = pts(ha); cv.fillUnder(pa, hy, withAlpha(t.accent, 0.16)); cv.polyline(pa, 2.5, withAlpha(t.accent, 0.85)); }
-                    if (ht.filter(G.isNum).length > 2) cv.polyline(pts(ht), 1.5, withAlpha(t.text, 0.55));
-                }
+                // (qm_trend.js: the actual with its fill and a dot at now, the target as a thin line, one scale)
+                const hx = x + 18, hw = w - 36 - 10, hy = yb - G.MARGIN - 28, hh = Math.min(56, h * 0.24, hy - (y + 122) - 8);   // (under the target's value)
+                const k = Math.pow(10, g.decimals || 0), now = has ? Math.round(a * k) / k : null;      // (as shown)
+                if (hh > 10) QMTrend.trend(cv, t, { x: hx, y: hy - hh, w: hw, h: hh }, g.histA || [], { now, target: g.histT || [] });
             }
             const sub = !G.isNum(tg) ? g.why : !has ? 'target only: the actual value does not answer'
                 : !judged ? 'on target' + (G.isNum(gap) ? ' (idle)' : '')

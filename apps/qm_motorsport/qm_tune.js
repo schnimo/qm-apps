@@ -191,15 +191,28 @@ function drawTune(cv, t, G, ui, lay) {
             const oilTxt = isNum(oil) ? ' · now ' + Math.round(ui.tU === '°F' ? oil * 1.8 + 32 : oil) + ' ' + (ui.tU || '°C') : '';
             const steps = ['Warm up: oil over ' + (ui.tU === '°F' ? '176 °F' : '80 °C') + (oilTxt || '.'), 'Track or closed road only', '3rd gear · 2,500 rpm · full throttle', 'Hold to the redline, then lift', 'Results here and on the cluster'];
             const at = warm ? 2 : 0;       // step 2 can't be seen from the car: it counts as done once warm
+            // a rail joining the steps' circles, green up to the step you're on
+            for (let i = 0; i < steps.length - 1; i++) cv.fillRect(lx + 44.5, top + 100 + i * 62 + 14, 3, 22, i < at ? GREEN : '#2a2d33');
             steps.forEach((s2, i) => {
                 const y = top + 100 + i * 62, done = i < at, now = i === at;
                 cv.circle(lx + 46, y - 6, 18, done ? GREEN : now ? GOLD : '#2a2d33');
                 if (done) cv.polyline([[lx + 38, y - 6], [lx + 44, y], [lx + 55, y - 13]], 3, '#111111');
                 else cv.text(String(i + 1), lx + 46, y + 1, 18, now ? '#111111' : CREAM, { align: 'center', font: 'bold' });
                 cv.text(s2, lx + 80, y + 1, 19, done ? DIM : now ? CREAM : '#cfcbc2', now ? { font: 'bold' } : undefined);
+                // warming up: the oil's way from 20 to 80 °C as a bar under the step, the 80 marked at its end
+                if (i === 0 && now && isNum(oil)) {
+                    const bx = lx + 80, bw = lw - 80 - 44, by = y + 16, f = Math.max(0, Math.min(1, (Math.round(oil) - 20) / 60));     // (by the whole degree shown)
+                    cv.roundRect(bx, by, bw, 8, 4, '#22252a');
+                    cv.roundRect(bx, by, Math.max(8, bw * f), 8, 4, BLUE);
+                    cv.fillRect(bx + bw - 1.5, by - 5, 3, 18, CREAM);
+                }
             });
-            // (no oil reading: waiting for the car, not warming up)
-            cv.text(warm ? 'Ready · full-throttle pull' : isNum(oil) ? 'Warming up...' : 'Waiting for the car\'s oil temperature', lx + 26, bot - 24, 16, warm ? GREEN : isNum(oil) ? ORANGE : DIM, { font: 'bold', spacing: 0.2 });
+            // the state, low in the panel: ready (green), warming up in the app's cold colour with what is still to go,
+            // or no oil reading yet (waiting for the car, not warming up)
+            const toGo = isNum(oil) ? Math.max(1, Math.ceil((80 - oil) * (ui.tU === '°F' ? 1.8 : 1))) + ' ' + (ui.tU || '°C') : '';
+            const sc = warm ? GREEN : isNum(oil) ? BLUE : DIM;
+            cv.circle(lx + 33, bot - 30, 6, sc);
+            cv.text(warm ? 'READY · FULL-THROTTLE PULL' : isNum(oil) ? 'WARMING UP · ' + toGo + ' TO GO' : 'WAITING FOR THE CAR\'S OIL TEMPERATURE', lx + 48, bot - 24, 17, sc, { font: 'bold', spacing: 0.2 });
         }
         infoTiles(cv, rx, top, rw, bot - top, 'WHAT A PULL IS CHECKED FOR', [
             ['FUELLING', 'Lean or rich under boost', GREEN], ['BOOST', 'Target, spikes, fade', GOLD],

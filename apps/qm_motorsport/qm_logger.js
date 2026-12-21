@@ -33,6 +33,24 @@ const CHANNELS = [
     // the wastegate's position from the engine unit (B58 DME 5927; empty on engines without it)
     ['wg', 'WASTEGATE', 'wastegate_pct', 1],
 ];
+/**
+ * What the page's graph can draw (up to 4 of the ticked channels): key -> [lo, hi] in the app's own units (bar, °C,
+ * km/h), or [span] for a scale that follows the values (at least that wide: a steady value draws a steady line).
+ */
+const PLOT = {
+    rpm: [0, 8000], boost: [-1, 2.5], lambda: [0.6, 1.4], iat: [20], oil: [20], coolant: [20], throttle: [0, 100], timing: [-10, 40],
+    speed: [40], gear: [0, 8], g: [0, 1.5], hpfp: [50], lpfp: [2], gearbox: [20], torque: [0, 800], power: [0, 500], ambient: [10], wg: [0, 100],
+};
+const PLOT_N = 4, LINE = ['#ff3b4e', CREAM, BLUE, '#b77ae6'];
+/** A channel's value for the graph (one number; G-force as the total of lateral and long). */
+function plotVal(k, d, gear) {
+    const n = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    if (k === 'gear') return gear && typeof gear.num === 'number' ? gear.num : null;
+    if (k === 'g') return n(d.gLat) !== null && n(d.gLong) !== null ? Math.sqrt(d.gLat * d.gLat + d.gLong * d.gLong) : null;
+    if (k === 'gearbox') return n(typeof d.gearbox === 'number' ? d.gearbox : d.egs);
+    if (k === 'power') return n(d.powerCalc);
+    return n(d[k]);
+}
 const PRESETS = {
     pull: ['rpm', 'boost', 'lambda', 'iat', 'throttle', 'timing', 'gear'],
     track: ['rpm', 'boost', 'lambda', 'oil', 'coolant', 'throttle', 'speed', 'gear', 'g'],
@@ -109,7 +127,9 @@ class Logger {
         if (now - this.lastRow < ROW_MS) return;
         this.lastRow = now;
         const g = gear ? (gear.num != null ? gear.num : gear.letter) : null;
-        this.hist.push([now, d.rpm, d.boost, d.lambda]);
+        const pv = {};
+        Object.keys(PLOT).forEach((k) => { const v = plotVal(k, d, gear); if (v !== null) pv[k] = v; });
+        this.hist.push([now, pv]);
         while (this.hist.length && this.hist[0][0] < now - GRAPH_S * 1000) this.hist.shift();
         const r = this.rec;
         if (!r) return;
@@ -256,27 +276,52 @@ function drawLogger(cv, t, L, G, lay) {
         cv.text(fmtT(L.elapsed()), rx + 184, top + 37, 28, '#ff5a4e', { font: 'bold' });
         if (rec.auto) cv.text('AUTO', rx + 300, top + 34, 15, ORANGE, { font: 'bold', spacing: 0.2 });
     } else cv.text('Ready', rx + 168, top + 34, 18, DIM);
-    // legend
-    [['RPM', '#ff3b4e'], ['BOOST', CREAM], ['LAMBDA', BLUE]].forEach((l, i) => {
-        const x = rx + rw - 330 + i * 110;
-        cv.fillRect(x, top + 25, 18, 4, l[1]);
-        cv.text(l[0], x + 26, top + 32, 14, '#cfcbc2', { font: 'bold', spacing: 0.15 });
+    // the ticked channels the graph draws (up to 4, in the list's order), each with its value now in the app's units
+    const shown = on.filter((k) => PLOT[k]).slice(0, PLOT_N), H = L.hist, lastRow = H.length ? H[H.length - 1][1] : {};
+    const fmtV = lay.fmt || ((k, v) => [G.fmt(v, k === 'lambda' ? 2 : k === 'boost' ? 2 : 0), '']);
+    const name = (k) => { const c = CHANNELS.find((x) => x[0] === k); return c[1].replace('PRESSURES', 'PRESS').replace('LOW FUEL PRESS', 'LP FUEL').replace('OUTSIDE TEMP', 'OUTSIDE').replace('GEARBOX TEMP', 'GEARBOX'); };
+    const cx0 = rx + (rec ? (rec.auto ? 372 : 316) : 250), cxw = Math.min(210, (rx + rw - 24 - cx0) / Math.max(1, shown.length));
+    shown.forEach((k, i) => {
+        const x = cx0 + i * cxw, v = lastRow[k], f = typeof v === 'number' ? fmtV(k, v) : ['--', ''];
+        cv.fillRect(x, top + 12, 4, 36, LINE[i]);
+        cv.text(name(k), x + 14, top + 25, 13, DIM, { font: 'bold', spacing: 0.15 });
+        const vw = cv.text(f[0], x + 14, top + 47, 20, typeof v === 'number' ? CREAM : DIM, { font: 'num' });
+        if (f[1]) cv.text(f[1], x + 20 + vw, top + 47, 13, DIM);
     });
-    // the graph: the last 30 s (rpm 0..8000, boost -1..2.5 bar, lambda 0.6..1.4)
-    const px = rx + 24, py = top + 52, pw = rw - 48, ph = rh - 52 - 92;
-    [0.25, 0.5, 0.75].forEach((f) => cv.fillRect(px, py + ph * f, pw, 1, '#22252a'));
-    const H = L.hist, xs = (tm) => px + pw * (1 - (now - tm) / (GRAPH_S * 1000));
-    const line = (i, lo, hi, c, wdt) => {
-        const pts = [];
-        H.forEach((h) => { if (typeof h[i] === 'number') pts.push([xs(h[0]), py + ph * (1 - G.clamp((h[i] - lo) / (hi - lo), 0, 1))]); });
-        if (pts.length > 1) cv.polyline(pts, wdt, c);
-        return pts;
+    // the graph: the last 30 s, the newest at the right; each line on its own scale
+    const px = rx + 24, py = top + 60, pw = rw - 48, ph = rh - 60 - 92;
+    [0, 0.5, 1].forEach((f) => cv.fillRect(px, Math.round(py + ph * f), pw, 1, f === 1 ? '#2a2d33' : '#22252a'));
+    const xs = (tm) => px + pw * (1 - (now - tm) / (GRAPH_S * 1000));
+    const step = Math.max(1, Math.ceil(H.length / (pw / 5)));         // (about one point every 5 px)
+    const rows = H.filter((h, i) => i % step === 0 || i === H.length - 1);
+    const scaleOf = (k) => {
+        const r = PLOT[k];
+        if (r.length === 2) return r;
+        let lo = Infinity, hi = -Infinity;
+        rows.forEach((h) => { const v = h[1][k]; if (typeof v === 'number') { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+        if (lo > hi) return [0, 1];
+        const span = Math.max(hi - lo, r[0]);
+        return [lo - (span - (hi - lo)) / 2, lo - (span - (hi - lo)) / 2 + span];
     };
-    const rp = line(1, 0, 8000, '#ff3b4e', 3.5);
-    if (rp.length > 1) cv.fill(rp.concat([[rp[rp.length - 1][0], py + ph], [rp[0][0], py + ph]]), [245, 184, 20, 40]);
-    line(2, -1, 2.5, CREAM, 2.5);
-    line(3, 0.6, 1.4, BLUE, 2.5);
-    if (!H.length) cv.text('Waiting for data', px + pw / 2, py + ph / 2, 18, DIM, { align: 'center' });
+    const lines = shown.map((k, i) => {
+        const sc = scaleOf(k), pts = [];
+        rows.forEach((h) => { const v = h[1][k]; if (typeof v === 'number') pts.push([xs(h[0]), py + ph * (0.94 - 0.88 * G.clamp((v - sc[0]) / (sc[1] - sc[0]), 0, 1))]); });     // (clear of the edges)
+        return { pts, c: LINE[i] };
+    });
+    // the first line with a soft fill under it, drawn last (on top); a dot where each ends (now)
+    const l0 = lines[0];
+    if (l0 && l0.pts.length > 1) cv.fillUnder(l0.pts, py + ph, G.withAlpha(l0.c, 0.12));
+    lines.slice().reverse().forEach((l) => { if (l.pts.length > 1) cv.polyline(l.pts, l === l0 ? 3.5 : 2.5, l.c); });
+    lines.forEach((l) => {
+        const e = l.pts[l.pts.length - 1];
+        if (!e || now - H[H.length - 1][0] > 1500) return;
+        cv.circle(e[0], e[1], 9, G.withAlpha(l.c, 0.25));
+        cv.circle(e[0], e[1], 5, l.c);
+    });
+    cv.text(GRAPH_S + ' s', px + 6, py + ph - 8, 12, DIM, { font: 'bold', spacing: 0.15 });
+    cv.text('NOW', px + pw - 20, py + ph - 8, 12, DIM, { font: 'bold', spacing: 0.15, align: 'right' });
+    if (!shown.length) cv.text('Tick a channel to see it here', px + pw / 2, py + ph / 2, 18, DIM, { align: 'center' });
+    else if (!H.length) cv.text('Waiting for data', px + pw / 2, py + ph / 2, 18, DIM, { align: 'center' });
     // START / STOP, MARK EVENT
     const by = top + rh - 78, bw = (rw - 48 - 16 - 14) / 2;
     button(cv, rx + 24, by, bw, 56, rec ? 'STOP' : 'START', rec ? RED : GOLD, rec ? '#ffffff' : '#111111', () => (L.rec ? L.stop() : L.start(false)), 'log.rec');
