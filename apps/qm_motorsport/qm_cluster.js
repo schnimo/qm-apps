@@ -32,6 +32,7 @@ const fs = require('fs');
 const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
 const QMHudMenu = require('./qm_hudmenu');
+const { mmss } = require('./qm_cooldown');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
 const XMAS = require('./qm_xmas');
@@ -546,7 +547,8 @@ function drawPopup(cv, p) {
     cv.clear([0, 0, 0, 0]);
     const ms = MSTYLE.on(), warnC = ms && p.colour === ORANGE ? RED : (p.colour || RED);
     // the app's panel (M look): a warning's stripe in its colour; else the old rounded window
-    if (!(ms && mPanel(cv, W, H, p.kind === 'warn' ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
+    const redW = p.kind === 'warn' && (!p.colour || p.colour === RED || p.colour === ORANGE);
+    if (!(ms && mPanel(cv, W, H, redW ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
     if (p.kind === 'start') {
         if (!ms) for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
         const L = logo();
@@ -565,16 +567,63 @@ function drawPopup(cv, p) {
     // wordmark, small
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, 22, 18);
-    // warning sign
-    cv.triangle([[W / 2, 92], [W / 2 + 46, 172], [W / 2 - 46, 172]], c);
-    cv.fillRect(W / 2 - 4, 112, 8, 36, [11, 12, 14, 255]);
-    cv.fillRect(W / 2 - 4, 154, 8, 9, [11, 12, 14, 255]);
+    if (p.icon === 'cool') coolDial(cv, W / 2, 136, 46, 9, p.dial || { state: 'done' });       // the cool-down's dial
+    else {     // warning sign
+        cv.triangle([[W / 2, 92], [W / 2 + 46, 172], [W / 2 - 46, 172]], c);
+        cv.fillRect(W / 2 - 4, 112, 8, 36, [11, 12, 14, 255]);
+        cv.fillRect(W / 2 - 4, 154, 8, 9, [11, 12, 14, 255]);
+    }
     cv.text(p.title, W / 2, 244, 58, c, { align: 'center', font: 'bold', spacing: 0.1 });
     const vw = cv.textWidth(p.value || '', 110, { font: 'num' }), uw = p.unit ? cv.textWidth(p.unit, 30, { font: 'bold' }) + 10 : 0;
     const vx = (W - vw - uw) / 2;
     cv.text(p.value || '', vx, 364, 110, CREAM, { font: 'num' });
     if (p.unit) cv.text(p.unit, vx + vw + 10, 364, 30, DIM, { font: 'bold' });
     if (p.note) cv.text(p.note, W / 2, 426, 24, DIM, { align: 'center', font: 'bold', spacing: 0.15 });
+}
+
+/*
+ * The turbo cool-down (qm_cooldown.js) while the car stands after hard driving: the idle time still owed.
+ * v: { state: 'counting', left, total } | { state: 'done' }.
+ */
+const COOL_C = '#5aa9ff', COOL_OK = '#3ddc84';
+/** a dial of the time owed: a 270-degree ring, what is left in blue (all of it green once done) */
+function coolDial(cv, cx, cy, r, w, v) {
+    cv.arc(cx, cy, r - w, r, -135, 135, [40, 52, 72, 255]);
+    const f = v.state === 'done' ? 1 : clamp(v.left / v.total, 0, 1);
+    if (f > 0.005) cv.arc(cx, cy, r - w, r, -135, -135 + 270 * f, v.state === 'done' ? COOL_OK : COOL_C, { round: true });
+}
+/** the cluster widget's face (in place of the gauges while the count runs) */
+function drawCoolWidget(cv, v) {
+    const W = cv.w, H = cv.h;
+    background(cv, 26, 240, 360, 30, 30, 120);
+    const done = v.state === 'done', cx = W / 2, sc = Math.min(W / 600, H / 470), cy = H * 0.5 + 6 * sc, r = 150 * sc;
+    cv.text('TURBO COOL-DOWN', 34 * sc, 52 * sc, 22 * sc, CREAM, { font: 'bold', spacing: 0.35 });
+    cv.text(done ? 'DONE' : 'IDLE', W - 34 * sc, 52 * sc, 18 * sc, done ? COOL_OK : COOL_C, { align: 'right', font: 'bold', spacing: 0.3 });
+    coolDial(cv, cx, cy, r, 16 * sc, v);
+    if (done) {
+        cv.text('OK', cx, cy + 22 * sc, 84 * sc, CREAM, { align: 'center', font: 'num' });
+        cv.text('TO SWITCH OFF', cx, cy + 62 * sc, 18 * sc, COOL_OK, { align: 'center', font: 'bold', spacing: 0.25 });
+    } else {
+        cv.text(mmss(v.left), cx, cy + 26 * sc, 84 * sc, CREAM, { align: 'center', font: 'num' });
+        cv.text('LEFT', cx, cy + 66 * sc, 16 * sc, DIM, { align: 'center', font: 'bold', spacing: 0.3 });
+    }
+    cv.text(done ? 'THE TURBO HAS COOLED' : 'LET IT IDLE BEFORE SWITCHING OFF', cx, H - 30 * sc, 19 * sc, DIM, { align: 'center', font: 'bold', spacing: 0.15 });
+}
+/** the HUD's face: the time big in the middle, a bar of what is left under it (dark is see-through) */
+function drawCoolHud(cv, v) {
+    const W = cv.w, H = cv.h, done = v.state === 'done', cx = W / 2;
+    cv.clear([0, 0, 0, 0]);
+    if (MSTYLE.on()) mStripe(cv, 12, 4, 24, 3);
+    cv.text('COOL DOWN', 12, 26, 13, done ? COOL_OK : COOL_C, { font: 'bold', spacing: 0.35 });
+    cv.text(done ? 'DONE' : 'IDLE', W - 12, 26, 13, DIM, { align: 'right', font: 'bold', spacing: 0.3 });
+    if (done) {
+        cv.text('OK TO', cx, 82, 22, CREAM, { align: 'center', font: 'bold', spacing: 0.2 });
+        cv.text('SWITCH OFF', cx, 128, 38, COOL_OK, { align: 'center', font: 'bold', spacing: 0.06 });
+    } else cv.text(mmss(v.left), cx, 122, 72, CREAM, { align: 'center', font: 'num' });
+    // what is left: slanted segments, as the HUD's other bars
+    const n = 16, x0 = 24, bw = W - 48, sw = bw / n, f = done ? 1 : clamp(v.left / v.total, 0, 1);
+    for (let i = 0; i < n; i++) seg(cv, x0 + i * sw, 150, sw - 4, 12, done ? COOL_OK : i < Math.round(f * n) ? COOL_C : [40, 52, 72, 255]);
+    cv.text(done ? 'THE TURBO HAS COOLED' : 'IDLE BEFORE SWITCHING OFF', cx, H - 12, 12, DIM, { align: 'center', font: 'bold', spacing: 0.2 });
 }
 
 /**
@@ -840,9 +889,11 @@ function start(ctx, src) {
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
     // QM's menu on the HUD (qm_hudmenu.js) while it is open: it takes the HUD, on or off in Settings
     const menuView = () => (typeof src.hudMenu === 'function' ? src.hudMenu() : null);
+    // the turbo cool-down (qm_cooldown.js) while it counts: on the HUD (when the HUD is on) and in the widget
+    const coolView = () => (typeof src.cool === 'function' ? src.cool() : null);
     const want = () => ({
         widget: settings.get('clusterWidget') === 'on',
-        hud: menuView() ? 'menu' : settings.get('hud') || 'off',
+        hud: menuView() ? 'menu' : (settings.get('hud') || 'off') !== 'off' && settings.get('hud') !== 'test' && coolView() ? 'cool' : settings.get('hud') || 'off',
         // (iDrive 7 only: the whole cluster in QM's design; handed back to the car while Stop all is on)
         theme: (settings.get('clusterTheme7') || 'car') !== 'car' && !(ctx.panic && ctx.panic.on),
         popups: settings.get('popups') !== false,
@@ -1171,6 +1222,10 @@ function start(ctx, src) {
         }
         if (!welcomed) return;                                 // the welcome first
         if (s.demo || o.layer) return;                        // never from demo data; one at a time
+        // the turbo cool-down: once as it starts (the time owed), once when it is done
+        const ce = typeof src.coolEvent === 'function' ? src.coolEvent() : null;
+        if (ce === 'start') { const cv0 = coolView(); showPopup({ kind: 'warn', icon: 'cool', dial: cv0, title: 'COOL DOWN', value: cv0 ? mmss(cv0.left) : '', unit: '', note: 'IDLE BEFORE SWITCHING OFF', colour: COOL_C }, 4000); return; }
+        if (ce === 'done') { showPopup({ kind: 'warn', icon: 'cool', dial: { state: 'done' }, title: 'COOLED DOWN', value: 'OK', unit: '', note: 'SAFE TO SWITCH OFF', colour: COOL_OK }, 4000); return; }
         if (s.report && s.report.id !== lastReport) {
             lastReport = s.report.id;
             if (settings.get('pullPopup') !== false) { showPopup({ kind: 'pull', r: s.report }, 7000); return; }
@@ -1256,7 +1311,9 @@ function start(ctx, src) {
             const hh = geoNow.h, rows = [];
             for (let y = 0; y < hh; y += 48) rows.push([y, Math.min(hh, y + 48)]);      // (the other looks: even bands)
             const bands = s.design !== 'classic' || big ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
-            push(o, targetNow, (cv) => drawWidget(cv, s, fx), wide || big ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) + (big ? '|' + [s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.torque) ? Math.round(s.torque / 5) : '', fmt(s.ambient, 0)].join(',') : '') : key, bands, geoNow);
+            const cw = coolView();
+            if (cw) push(o, targetNow, (cv) => drawCoolWidget(cv, cw), 'cool|' + cw.state + '|' + (cw.left || ''), rows);
+            else push(o, targetNow, (cv) => drawWidget(cv, s, fx), wide || big ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) + (big ? '|' + [s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.torque) ? Math.round(s.torque / 5) : '', fmt(s.ambient, 0)].join(',') : '') : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
             overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
@@ -1284,7 +1341,10 @@ function start(ctx, src) {
             const opts = { logoSize: Math.round((15 + 7 * grow) * 2) / 2, splash: now < splashUntil, shift: settings.get('hudShift') !== false, boost: settings.get('hudBoost') !== false, temps: settings.get('hudTemps') !== false, logo: settings.get('hudLogo') !== false };
             const flash = Math.floor(now / 100) % 2 === 0;
             if (w.hud === 'test') push(o, 'hud', drawHudTest, 'test', [[0, sz.h]], hg.place);
-            else if (w.hud === 'menu') {
+            else if (w.hud === 'cool') {
+                const cvw = coolView();
+                if (cvw) push(o, 'hud', (cv) => drawCoolHud(cv, cvw), 'cool|' + cvw.state + '|' + (cvw.left || ''), [[0, 40], [40, 160], [160, sz.h]], hg.place);
+            } else if (w.hud === 'menu') {
                 const mv = menuView();
                 const key = 'menu|' + (mv ? [mv.sel, mv.result || '', mv.busy, mv.items.map((it) => it.label + (it.on ? '*' : '')).join(',')].join('|') : '');
                 push(o, 'hud', (cv) => QMHudMenu.drawHudMenu(cv, mv), key, [[0, sz.h]], hg.place);
@@ -1348,4 +1408,4 @@ function start(ctx, src) {
     };
 }
 
-module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, drawGuide, WIDGET, WIDE };
+module.exports = { start, drawPullReport, drawWidget, drawGlow, drawFlash, drawPopup, drawHud, drawHudTest, drawGuide, drawCoolWidget, drawCoolHud, WIDGET, WIDE };

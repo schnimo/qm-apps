@@ -29,6 +29,7 @@ const QM = require('./qm_dash');
 const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms (bars stay live)
 const QMCluster = require('./qm_cluster');
 const QMHudMenu = require('./qm_hudmenu');
+const QMCool = require('./qm_cooldown');
 const QMStrip = require('./qm_strip');
 const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
@@ -54,6 +55,7 @@ function xmasStrip(i, p) {
 let tuneBusy = () => false;
 let stopAllOn = false;
 let hudMenu = null;          // QM's menu on the HUD (qm_hudmenu.js), once the wheel is set up
+let coolDown = null;         // the turbo cool-down timer (qm_cooldown.js)
 let wheelView = null;             // (the steering-wheel shortcut's state for Settings: qm_wheel.js)
 let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
@@ -1006,7 +1008,8 @@ mgu.run({
                 G, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), V, vU: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h',
                 red: engine.redline(), max: engine.scaleMax(), boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0],
                 gearText, peakBoost: settings.get('peaks') ? pk.boost : null, xd: xdriveSplit(d), demo: usingDemo(),
-                shiftCall: pulls && settings.get('pullCoach') !== false ? pulls.call() : null,      // the upshift call, 3 s
+                // the upshift call, 3 s; while the turbo cool-down counts, its time (and OK TO SWITCH OFF) in its place
+                shiftCall: (coolDown && coolDown.call()) || (pulls && settings.get('pullCoach') !== false ? pulls.call() : null),
                 torque: TQ(d.torque), torqueU: tqU(), power: PW(power(d).kw), powerU: pwU(),
                 full: settings.get('dashFull') !== false, left: side ? side.w : 0, dy: QMMotion.dy(),
                 layout: settings.get('dashLayout'),
@@ -1154,11 +1157,14 @@ mgu.run({
         // Pull Report + Ghost (qm_pull.js): full-throttle pulls graded, the best per gear run as a ghost
         pulls = new QMPull.PullCoach({ dir: ctx.dataDir, log });
         if (settings.get('pullReset') === true) { pulls.reset(); settings.set('pullReset', false); }
+        // the turbo cool-down: hard driving tallied, the idle time owed counted down once the car stands
+        coolDown = new QMCool.CoolDown({ settings, log });
         settings.onChange((k) => { if (k === 'pullReset' && settings.get('pullReset') === true) { pulls.reset(); settings.set('pullReset', false); log.info('pull: best pulls cleared'); } });
         setInterval(() => {
             try {
                 const d = data(), now = Date.now(), gr = gearText(d);
                 logger.feed(d, gr, now);
+                coolDown.feed(usingDemo() ? { demo: true } : d, now);
                 // (the red line and, while the oil is cold, the cold zone's start: the upshift call's measure)
                 if (settings.get('pullCoach') !== false && !usingDemo()) { const red = engine.redline(); pulls.feed(d, gr && gr.num != null ? Number(gr.num) : null, now, { red, cold: coldZone(d.oil, red) }); }
             } catch (e) { log.warn('logger: ' + e.message); }
@@ -1755,6 +1761,9 @@ mgu.run({
             },
             // QM's menu on the HUD while it is open (it takes the HUD)
             hudMenu: () => (hudMenu ? hudMenu.view() : null),
+            // the turbo cool-down while it counts (HUD and widget), and its start / done once each (pop-ups)
+            cool: () => (coolDown ? coolDown.view() : null),
+            coolEvent: () => (coolDown ? coolDown.take() : null),
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
         setTimeout(() => { xmasWarmOn = true; }, 45000).unref();      // (the wallpaper's strips made and sent ahead from then: xmasWarm)
