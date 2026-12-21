@@ -69,6 +69,7 @@ const QMSet = require('./qm_settings');
 const QMPull = require('./qm_pull');
 const QMTune = require('./qm_tune');
 const QMTrend = require('./qm_trend');
+const QMCylT = require('./qm_cyltiming');
 const QMFaults = require('./qm_faults');
 const QMLights = require('./qm_lights');
 const QMMusic = require('./qm_music');
@@ -645,6 +646,32 @@ mgu.run({
             misSlaveFails = 0;
             return out;
         }
+        /*
+         * Timing per cylinder (the Misfires tile's other side, qm_cyltiming.js): each cylinder's ignition angle and the knock
+         * control's mean retard (config.dme.ignCyl: DME8FF_R 4A49..4A4F, 554C), read only while that side shows on the Fuel
+         * page; cylinders past the engine's own count (the misfire monitors' list) are not asked.
+         */
+        const cylT = new QMCylT.CylTiming();
+        let cylView = 'mis', ignLogged = false;
+        const ignOn = () => !!(dme.ignCyl && Array.isArray(dme.ignCyl.dids) && dme.ignCyl.dids.length);
+        async function readIgnCyl() {
+            const c = dme.ignCyl, n = Math.min(c.dids.length, misCyl || c.dids.length), ang = [];
+            for (let i = 0; i < n; i++) {
+                ang.push(await rd.value('ign' + (i + 1), [{ did: c.dids[i], bytes: c.bytes || 2, at: 0, signed: c.signed !== false,
+                    factor: c.factor || 0.1, offset: 0, min: c.min, max: c.max }]));
+            }
+            const knock = c.knock ? await rd.value('ignKnock', [Object.assign({ at: 0, offset: 0 }, c.knock)]) : null;
+            return ang.some(G.isNum) ? { ang, knock } : null;
+        }
+        /** Why the timing side has nothing, in plain words (the reply codes are in the log). */
+        function ignWhy() {
+            if (!link.p) return 'no diagnostic link';
+            if (!link.available) return 'diagnostic link down';
+            const did = ignOn() ? dme.ignCyl.dids[0] : '', r = Object.keys(rd.raws).filter((x) => x.split(':')[1] === did).map((x) => rd.raws[x]);
+            if (!r.length) return 'reading...';
+            if (r.every((x) => /NRC 31|NRC 11|NRC 12/.test(x.why || ''))) return 'not available on this car';
+            return 'no answer from the engine unit';
+        }
         async function readMisfire() {
             const counts = await readMasterMisfire();
             if (!counts) return null;
@@ -795,23 +822,29 @@ mgu.run({
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
             pollFuel.n = (pollFuel.n || 0) + 1;
             const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 4 === 0));
+            // timing per cylinder: only while its side of the Misfires tile shows, every other fast round (7 identifiers)
+            const ignNow = onFuelPage && cylView === 'ign' && ignOn() && !sharing && pollFuel.n % 2 === 0;
             // the gearbox oil from the EGS, every 4th fast round too (~2 s) while the car's own field has none: the fast
             // rounds (Dash, Datalogger) used to leave it out altogether, so it never showed there
             const egsNow = fast && want('egs') && fast.indexOf('egs') < 0 && pollFuel.n % 4 === 0 && !(G.isNum(live.gearbox) && trusted('gearbox'));
             try {
                 if (link.available) {
-                    const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : [], egsNow ? ['egs'] : []);
+                    const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : [], egsNow ? ['egs'] : [], ignNow ? ['ignCyl'] : []);
                     for (const k of keys) {
                         if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
                         fuelTry[k] = Date.now();
                         if (k === 'lmv') { await readLmv(); continue; }
-                        const v = k === 'boost' ? await readBoost() : k === 'boost2' ? await readBoost2() : k === 'misfire' ? await readMisfire() : PAIR[k] ? await readPair(k) : await rd.value(k, dme[k]);
+                        const v = k === 'boost' ? await readBoost() : k === 'boost2' ? await readBoost2() : k === 'misfire' ? await readMisfire() : k === 'ignCyl' ? await readIgnCyl() : PAIR[k] ? await readPair(k) : await rd.value(k, dme[k]);
                         if (k === 'egs' || k === 'timing') { const c = dme[k][rd.pick[k] || 0], r = c && rd.raws[rd.key(c)]; if (r) logRaw(k === 'egs' ? 'EGS' : 'timing', r.bytes || r.why); }
                         // the first replies of the target / actual identifiers go to the log, to check their scaling
                         if (PAIR[k]) PAIR[k].forEach((x) => { const c = (dme[x] || [])[rd.pick[x] || 0], r = c && rd.raws[rd.key(c)]; if (r) logRaw(x + ' ' + DidReader.label(c), r.bytes || r.why); });
                         if (k === 'oil' && v !== null && Date.now() - oilCarT < 15000) continue;      // the car's own value came meanwhile
                         if (v === null) { fuelFail[k] = (fuelFail[k] || 0) + 1; continue; }
                         fuelT[k] = Date.now(); fuelFail[k] = 0;
+                        if (k === 'ignCyl') {
+                            if (!ignLogged) { ignLogged = true; logRaw('ignition per cylinder', v.ang.map((a) => (G.isNum(a) ? a.toFixed(1) : '-')).join(' ') + ' · knock retard ' + v.knock); }
+                            cylT.feed(v, data(), Date.now()); continue;
+                        }
                         if (k === 'misfire') { logRaw('misfires', v); live.misfire = v; lastCar = Date.now(); remember(['misfire']); }
                         else if (PAIR[k]) { put(PAIR[k][0], v.target); if (v.actual !== null) put(PAIR[k][1], v.actual); else delete live[PAIR[k][1]]; }
                         else put(k === 'boost' ? 'boostDme' : k, v);
@@ -1456,6 +1489,27 @@ mgu.run({
             ].filter(Boolean));
         }
 
+        /**
+         * The Misfires tile, with timing per cylinder on its other side (where the engine unit has it, config.dme.ignCyl):
+         * a tap anywhere on it flips it, as the Dash's G-force / xDrive card; two dots show which side is up. (Reset keeps
+         * its own tap: its target is registered first, and the first one under the finger wins.)
+         */
+        let ignDemoAt = 0;
+        function cylTile(cv, t, x, y, w, h, raw, d) {
+            const two = ignOn(), now = Date.now();
+            if (two && cylView === 'ign') {
+                if (usingDemo() && now - ignDemoAt > 200) { ignDemoAt = now; cylT.feed({ ang: d.ignCyl, knock: d.knockMean }, d, now); }
+                QMCylT.drawTiming(cv, t, G, x, y, w, h, cylT.view(now), usingDemo() ? 'no data' : ignWhy());
+            } else misfireTile(cv, t, x, y, w, h, raw);
+            if (!two) return;
+            // (in the title row, left of where Reset sits: the same place on both sides)
+            const dx = x + w - 18 - 132 - 34, dy = y + 34;
+            cv.circle(dx, dy, 4.5, cylView === 'mis' ? '#f5b814' : '#3a3d44');
+            cv.circle(dx + 18, dy, 4.5, cylView === 'ign' ? '#f5b814' : '#3a3d44');
+            if (typeof cv.target === 'function') {
+                cv.target(x, y, w, h, () => { cylView = cylView === 'mis' ? 'ign' : 'mis'; if (cylView === 'ign') kickFuel(); return render(); }, 'fuel.cyl', 6);
+            }
+        }
         /** Misfires this driving cycle, or since Reset: the total big, each cylinder below (from OBD service 06). */
         function misfireTile(cv, t, x, y, w, h, raw) {
             const p = G.panel(cv, t, x, y, w, h, 'Misfires'), yb = p.y + p.h;       // (a bottom tile's panel goes on down)
@@ -1465,7 +1519,9 @@ mgu.run({
             // a healthy engine counts a few each drive; the engine unit only flags misfires at ~1-2 % of revolutions,
             // so small counts are shown as normal (issue #191)
             const col = !ok ? t.dim : total === 0 ? GO : total < MIS_WARN ? t.text : total < MIS_CRIT ? t.warn : t.crit;
-            const tw = cv.text(ok ? String(total) : '--', x + 18, y + 52 + big * 0.78, big, col, { font: 'num' });
+            // (the caption placed by textWidth, which measures the face drawn: text()'s return is the kit font's narrower width)
+            const ts = ok ? String(total) : '--', tw = cv.textWidth(ts, big, { font: 'num' });
+            cv.text(ts, x + 18, y + 52 + big * 0.78, big, col, { font: 'num' });
             const at = since ? new Date(since) : null, pad = (n) => (n < 10 ? '0' : '') + n;
             cv.text(!ok ? '' : at ? translate('since reset') + ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes()) : 'this drive',
                 x + 28 + tw, y + 52 + big * 0.78, 24, t.dim);
@@ -1557,7 +1613,7 @@ mgu.run({
                     label: 'Air charge vs request', targetLabel: 'Requested', actual: val('loadActual'), target: val('loadTarget'),
                     unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'),
                     histA: hist.loadActual, histT: hist.loadTarget }) },
-                shown('misfire') && { draw: (c, th, x, y, w, h) => misfireTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && Date.now() - fuelT.misfire < 30000 ? live.misfire : null) },
+                shown('misfire') && { draw: (c, th, x, y, w, h) => cylTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && Date.now() - fuelT.misfire < 30000 ? live.misfire : null, d) },
             ].filter(Boolean));
         }
 

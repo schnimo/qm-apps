@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "QLD Motorsport",
   "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "1.1.18",
+  "version": "1.1.19",
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Queensland Motorsport",
   "loggingId": "QM01",
@@ -876,7 +876,7 @@
     },
     {
       "key": "showMisfire",
-      "label": "Misfire counter",
+      "label": "Misfires / cylinder timing (tap the tile to flip)",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -3078,6 +3078,16 @@
       "misfire": {
         "tid": "0C",
         "note": "set to {} to switch off; \"ecu\" to ask another unit"
+      },
+      "ignCyl": {
+        "dids": ["4A49", "4A4A", "4A4C", "4A4D", "4A4E", "4A4F"],
+        "bytes": 2,
+        "signed": true,
+        "factor": 0.1,
+        "min": -40,
+        "max": 70,
+        "knock": { "did": "554C", "bytes": 1, "signed": true, "factor": 0.375, "min": -48, "max": 48 },
+        "note": "DME8FF_R (B58 / B48 / B38, G series): STAT_ZUENDWINKEL_ZYL1..6_WERT, each cylinder's ignition angle (s16, 0.1 deg CA), and 554C STAT_MITTELW_ZYLIND_ZWSPAET_KR_HALBQUANT_WERT, the knock control's mean cylinder-individual retard (s8, 0.375 deg CA). Identifiers from the Live Data app's DME8FF_R catalog in cauliflowermossgrape/idrive7-apps (MIT), itself from the public EdiabasX SGBD reference. Set to {} to switch off."
       },
       "egs": [
         {

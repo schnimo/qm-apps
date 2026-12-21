@@ -22,6 +22,8 @@ class Demo {
             ambient: 17.5 + 0.5 * Math.sin(t / 90),
             iat: 24 + 14 * warm + 12 * pull, hpfp: 45 + 290 * pull + 10 * Math.sin(t), lpfp: 5.4 - 0.9 * pull + 0.05 * Math.sin(t * 2),
             timing: 14 + 18 * (1 - pull) - 6 * pull + Math.sin(t * 2),
+            // each cylinder's ignition angle (cylinder 3 pulled on boost, a little on 5) and the knock control's mean retard
+            ignCyl: [0, 0.1, -1.6 * pull, 0, -0.4 * pull, 0.1].map((o) => 14 + 18 * (1 - pull) - 6 * pull + o), knockMean: 0.35 * pull,
             boostTarget: Math.max(0, pull * 1.75 - 0.1), boostActual: Math.max(0, pull * 1.7 - 0.15 + 0.05 * Math.sin(t * 3)),
             // the wastegate (DME 5927): shut while boost builds, a little open holding it, wide open off boost; its drive (4AAB)
             wg: Math.max(0, Math.min(99, 68 - 62 * Math.min(1, pull * 1.6) + 3 * Math.sin(t * 2))), wgDuty: 18 + 54 * pull + 2 * Math.sin(t * 3),
