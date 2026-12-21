@@ -1164,7 +1164,8 @@ mgu.run({
             try {
                 const d = data(), now = Date.now(), gr = gearText(d);
                 logger.feed(d, gr, now);
-                coolDown.feed(usingDemo() ? { demo: true } : d, now);
+                // (only in Park: the selector's P; where the gear can't be read, standing still)
+                coolDown.feed(usingDemo() ? { demo: true } : d, now, d.stage === 'P' || (gr && gr.letter === 'P') ? true : d.stage || gr ? false : null);
                 // (the red line and, while the oil is cold, the cold zone's start: the upshift call's measure)
                 if (settings.get('pullCoach') !== false && !usingDemo()) { const red = engine.redline(); pulls.feed(d, gr && gr.num != null ? Number(gr.num) : null, now, { red, cold: coldZone(d.oil, red) }); }
             } catch (e) { log.warn('logger: ' + e.message); }

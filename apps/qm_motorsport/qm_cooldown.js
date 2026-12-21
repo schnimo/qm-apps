@@ -3,22 +3,24 @@
  * qm_cooldown.js - the turbo cool-down timer.
  *
  * QM keeps a tally of how hard the turbo has been worked: seconds on boost (over 0.7 bar; more for more boost) add
- * to it, gentle driving takes it back off. When the car stops with the engine running and the tally is high enough
- * (about two hard pulls' worth), the countdown starts: the idle time still owed, to the second, on the HUD, in the
+ * to it, gentle driving takes it back off. When the car is put in Park with the engine running and the tally is high
+ * enough (about two hard pulls' worth), the countdown starts: the idle time still owed, to the second, on the HUD, in the
  * cluster widget and under the Dash's gear, and once on the cluster as a pop-up. At zero: OK TO SWITCH OFF.
  *
  *   owed (s)    hard driving: + 2.5 s a second x boost / 1.2 bar (0.6 to 1.6); with no boost reading, full throttle
  *               over 4000 rpm counts as hard; gentle driving: - 0.5 s a second; stopped, idling: - 1 s a second;
  *               engine off: - 0.5 s a second (the car's own after-run cooling); at most 150 s
- *   starts      stopped (2 km/h or less) for 3 s, the engine running, owed 30 s or more; oil 115 C or hotter
- *               adds 20 s at that moment
- *   ends        owed down to 0 (OK TO SWITCH OFF for 10 s), the car moves off (the count kept: it comes back at
- *               the next stop while 10 s or more are owed), or the engine stops (auto start-stop or switched off)
+ *   starts      in Park for 3 s (stopped, 2 km/h or less, where the gear can't be read), the engine running, owed
+ *               30 s or more; oil 115 C or hotter adds 20 s at that moment. Standing in D (at the lights) shows
+ *               nothing, but the idling there still counts off what is owed
+ *   ends        owed down to 0 (OK TO SWITCH OFF for 10 s), out of Park or the car moves off (the count kept: it
+ *               comes back the next time in Park while 10 s or more are owed), or the engine stops
  *
  * Not from demo data. Settings: coolDown (true / false).
  *
  *   const C = new CoolDown({ settings, log });
- *   C.feed(d, now)     d: the car's values (speed km/h, rpm, boost bar, throttle %, oil C, demo)
+ *   C.feed(d, now, park)   d: the car's values (speed km/h, rpm, boost bar, throttle %, oil C, demo); park: true
+ *                          in P, false in any other gear, null when the gear can't be read
  *   C.view() -> null | { state: 'counting', left: s, total: s } | { state: 'done' }
  *   C.take() -> null | 'start' | 'done'    once each (the cluster's pop-ups); 'start' once in 2 minutes
  *   C.call() -> null | { word, tone }      the Dash's line under the gear
@@ -32,13 +34,13 @@ class CoolDown {
         this.settings = o.settings; this.log = o.log;
         this.owed = 0; this.state = 'idle'; this.total = 0;
         this.last = 0; this.stillSince = 0; this.offSince = 0; this.doneUntil = 0;
-        this.events = []; this.popAt = 0;
+        this.events = []; this.popAt = -Infinity;
         this.begun = false;           // a count has started and not run out: it comes back at the next stop
     }
 
     on() { return this.settings.get('coolDown') !== false; }
 
-    feed(d, now) {
+    feed(d, now, park) {
         const dt = this.last ? clamp((now - this.last) / 1000, 0, 1) : 0;
         this.last = now;
         if (!this.on() || !d || d.demo) { this.state = 'idle'; this.events = []; this.begun = false; return; }
@@ -56,6 +58,13 @@ class CoolDown {
         const hard = boost !== null ? boost >= HARD_BAR : (thr !== null && thr >= 80 && rpm >= 4000);
         if (hard) this.owed = Math.min(MAX_S, this.owed + dt * 2.5 * (boost !== null ? clamp(boost / 1.2, 0.6, 1.6) : 1));
         const stopped = spd !== null && spd <= 2;
+        // standing, but not in Park (at the lights in D): nothing shown, the idle still cools
+        if (stopped && park === false) {
+            this.stillSince = 0;
+            if (!hard) this.owed = Math.max(0, this.owed - dt);
+            if (this.state !== 'idle') this.state = 'idle';
+            return;
+        }
         if (!stopped) {
             this.stillSince = 0;
             if (!hard) this.owed = Math.max(0, this.owed - dt * 0.5);
