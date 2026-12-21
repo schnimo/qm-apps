@@ -590,9 +590,20 @@ function tileM(cv, G, b, o) {
     const pad = 20;
     let maxX;
     if (o.state) {
-        const sw = put(cv, b, o.state, b.y + 32, 17, o.stateColour, { align: 'right', pad });
-        cv.circle(sw[2] - sw[0] - 11, b.y + 26, 5, o.stateColour);
-        maxX = sw[2] - sw[0] - 24;
+        // the state's word beside the label where both fit at full size; in a narrow tile only its
+        // dot (NO DATA or COLD beside COOLANT ran into the label, or shrank it to a smudge)
+        // (the room the label would have left of the word, as put() works it out below)
+        const yb = b.y + 32, sw0 = cv.textWidth(o.state, 17, { font: 'bold' }), lw = cv.textWidth(o.label, 19, { font: 'bold', spacing: 0.2 });
+        const room = (b.R(yb) - pad - sw0 - 24) - (b.L(Math.min(yb - 19 * 0.78, b.y + 4)) + pad);
+        if (lw <= room) {
+            const sw = put(cv, b, o.state, yb, 17, o.stateColour, { align: 'right', pad });
+            cv.circle(sw[2] - sw[0] - 11, b.y + 26, 5, o.stateColour);
+            maxX = sw[2] - sw[0] - 24;
+        } else {
+            const dx = b.R(b.y + 26) - pad - 5;
+            cv.circle(dx, b.y + 26, 5, o.stateColour);
+            maxX = dx - 14;
+        }
     }
     put(cv, b, o.label, b.y + 32, 19, MZ.dim, { spacing: 0.2, pad, maxX });
     const vb = b.b - 34, unitW = o.unit ? cv.textWidth(o.unit, 20, { font: 'bold' }) + 8 : 0;

@@ -1398,9 +1398,10 @@ mgu.run({
             }
             return out;
         }
-        /** min / max of a history for a tile's last line. */
-        const mm = (h, f, dec, what) => {
-            const v = h.filter(G.isNum);
+        /** min / max of a history for a tile's last line (with the value shown now: the history is sampled, so a
+         *  new high or low read since its last sample is in the range too, never "4277, max 4021"). */
+        const mm = (h, f, dec, what, now) => {
+            const v = h.filter(G.isNum).concat(G.isNum(now) ? [now] : []);
             return v.length ? (what || 'last 5 min') + '  ·  min ' + G.fmt(f(Math.min.apply(null, v)), dec) + '  max ' + G.fmt(f(Math.max.apply(null, v)), dec) : (what || 'last 5 min');
         };
         /** Draw the tiles of a page; a page with nothing to show says so. */
@@ -1422,7 +1423,7 @@ mgu.run({
             const oilWarn = settings.get('oilWarn'), unit = tU();
             const tile = (k, label, zones, color, valueColor) => ({
                 label, value: T(d[k]), unit, zones, color, valueColor, history: hist[k].map(T),
-                sub: d[k] == null ? (usingDemo() ? 'no data' : k === 'egs' && !G.isNum(live.egs) ? fuelWhy('egs') : why(k)) : mm(hist[k], T, 0),
+                sub: d[k] == null ? (usingDemo() ? 'no data' : k === 'egs' && !G.isNum(live.egs) ? fuelWhy('egs') : why(k)) : mm(hist[k], T, 0, null, d[k]),
             });
             drawTiles(cv, t, [
                 tile('coolant', 'Coolant', [{ from: T(112), to: 999, color: 'crit' }, { from: -99, to: T(60), color: 'cold' }]),
@@ -1519,18 +1520,18 @@ mgu.run({
             drawTiles(cv, t, [
                 shown('iat') && { label: 'Intake air (IAT)', value: T(val('iat')), unit: tU(), decimals: 0, history: hist.iat.map(T),
                     zones: [{ from: T(50), to: T(65), color: 'warn' }, { from: T(65), to: 999, color: 'crit' }],
-                    sub: G.isNum(val('iat')) ? mm(hist.iat, T, 0) : fuelWhy('iat') },
+                    sub: G.isNum(val('iat')) ? mm(hist.iat, T, 0, null, val('iat')) : fuelWhy('iat') },
                 shown('hpfp') && { label: 'High pressure fuel', value: P(val('hpfp')), unit: pu, decimals: 0, history: hist.hpfp.map(P),
                     zones: running ? [{ from: -99, to: P(20), color: 'crit' }] : [],
-                    sub: G.isNum(val('hpfp')) ? mm(hist.hpfp, P, 0) + off : fuelWhy('hpfp') },
+                    sub: G.isNum(val('hpfp')) ? mm(hist.hpfp, P, 0, null, val('hpfp')) + off : fuelWhy('hpfp') },
                 shown('lpfp') && { label: 'Low pressure fuel', value: P(val('lpfp')), unit: pu, decimals: pd[3], history: hist.lpfp.map(P),
                     zones: running ? [{ from: -99, to: P(3), color: 'crit' }, { from: P(3), to: P(4), color: 'warn' }] : [],
-                    sub: G.isNum(val('lpfp')) ? mm(hist.lpfp, P, pu === 'kPa' ? 0 : 1) + off : fuelWhy('lpfp') },
+                    sub: G.isNum(val('lpfp')) ? mm(hist.lpfp, P, pd[3], null, val('lpfp')) + off : fuelWhy('lpfp') },
                 shown('iat') && { label: 'Intake air above outside', value: dT(iatRise), unit: tU(), decimals: 0, history: hist.iatRise.map(dT),
                     zones: [{ from: dT(25), to: dT(40), color: 'warn' }, { from: dT(40), to: 999, color: 'crit' }],
-                    sub: G.isNum(iatRise) ? mm(hist.iatRise, dT, 0, 'heat soak') : 'needs IAT + outside temperature' },
+                    sub: G.isNum(iatRise) ? mm(hist.iatRise, dT, 0, 'heat soak', iatRise) : 'needs IAT + outside temperature' },
                 shown('timing') && { label: 'Ignition timing (before TDC)', value: val('timing'), unit: '°', decimals: 1, history: hist.timing,
-                    sub: G.isNum(val('timing')) ? mm(hist.timing, (x) => x, 1) : fuelWhy('timing') },
+                    sub: G.isNum(val('timing')) ? mm(hist.timing, (x) => x, 1, null, val('timing')) : fuelWhy('timing') },
                 shown('boostCtl') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
                     label: 'Boost: target vs actual', targetLabel: 'Target', actual: P(val('boostActual')), target: P(val('boostTarget')),
                     unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: fuelWhy('boostCtl'),
@@ -1659,6 +1660,32 @@ mgu.run({
             }
         }
 
+        /*
+         * Pages warmed up ahead: a page's first view had to make its pictures sit on the glass (qm_mglass.js) and send
+         * them (the Live view's turbo and manifold, the Exhaust page's tips: up to a few MB), which made the first switch
+         * to it lag. A few seconds after the start, while the car stands, each of them is drawn once out of sight (clipped
+         * to nothing, one every 1.5 s, its buttons not kept, the reads it asks for put back), so its first view is as
+         * quick as the next.
+         */
+        const WARM = [[2, 'turbo'], [2, 'port'], [1, 'exhaust']], warm = { i: 0, at: 0 };
+        function warmPages(cv, t, d) {
+            if (warm.i >= WARM.length || showSet || !side) return;
+            const now = Date.now();
+            if (now - startT < 8000 || now - warm.at < 1500 || typeof cv.clip !== 'function' || typeof cv.image !== 'function') return;
+            if (!usingDemo() && G.isNum(d.speed) && d.speed > 5) return;     // (never while driving: it costs a frame)
+            const [pg, tab] = WARM[warm.i++];
+            warm.at = now;
+            if (pg === page && !showSet) return;                             // (on it already: warm by itself)
+            const st = pg === 2 ? liveSt : exTab, tab0 = st.tab, nT = cv.targets ? cv.targets.length : 0;
+            const keep = [liveSeen, engineSeen];
+            st.tab = tab;
+            cv.xf(); cv.clip(0, 0, 0, 0);
+            try { (pg === 2 ? drawLivePage : drawExhaustPage)(cv, t, d); } catch (e) { log.warn('warm: ' + (e && e.message)); } finally {
+                cv.xf(); cv.noclip();
+                if (cv.targets) cv.targets.length = nT;
+                st.tab = tab0; liveSeen = keep[0]; engineSeen = keep[1];
+            }
+        }
         async function render() {
             const t = ctx.theme(), d = data();
             const cv = ctx.canvas(W, H).clear(t.bg);
@@ -1679,6 +1706,7 @@ mgu.run({
             } finally { QMMotion.fade(); }
             drawSidePage(cv);
             header(cv, t);
+            warmPages(cv, t, d);
             // the egg's wallpaper made ahead: one strip a frame recorded and sent (blitted where nothing shows)
             if (xmasWarmOn && side && !xmasAt && typeof cv.blit === 'function' && G.layer) {
                 try {

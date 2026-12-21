@@ -198,7 +198,8 @@ function drawTune(cv, t, G, ui, lay) {
                 else cv.text(String(i + 1), lx + 46, y + 1, 18, now ? '#111111' : CREAM, { align: 'center', font: 'bold' });
                 cv.text(s2, lx + 80, y + 1, 19, done ? DIM : now ? CREAM : '#cfcbc2', now ? { font: 'bold' } : undefined);
             });
-            cv.text(warm ? 'Ready · full-throttle pull' : 'Warming up...', lx + 26, bot - 24, 16, warm ? GREEN : ORANGE, { font: 'bold', spacing: 0.2 });
+            // (no oil reading: waiting for the car, not warming up)
+            cv.text(warm ? 'Ready · full-throttle pull' : isNum(oil) ? 'Warming up...' : 'Waiting for the car\'s oil temperature', lx + 26, bot - 24, 16, warm ? GREEN : isNum(oil) ? ORANGE : DIM, { font: 'bold', spacing: 0.2 });
         }
         infoTiles(cv, rx, top, rw, bot - top, 'WHAT A PULL IS CHECKED FOR', [
             ['FUELLING', 'Lean or rich under boost', GREEN], ['BOOST', 'Target, spikes, fade', GOLD],

@@ -68,7 +68,9 @@ const NEW_OF = {
 const NEW_OF_KEY = {
     hud: 'HUD', hudShift: 'HUD', hudBoost: 'HUD', hudTemps: 'HUD', hudLogo: 'HUD', hudGrow: 'HUD',
     obdShare: 'Car & safety', obdStopOthers: 'Car & safety', statsShare: 'Car & safety',
-    lightsEnable: 'Light show', lightsRest: 'Light show', lightsBudget: 'Light show',
+    lightsEnable: 'Light show', lightsRest: 'Light show', lightsBudget: 'Light show', lightsLong: 'Light show',
+    // (the turbo cool-down shows on the cluster and the HUD: with the cluster's warnings)
+    coolDown: 'Cluster',
 };
 /** the everyday switches, in this order */
 const QUICK = ['dashLayout', 'clusterWidget', 'clusterTheme7', 'hud', 'arm', 'tuner', 'wheelHold', 'wheelAction', 'portInjection', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'speedUnit', 'demo'];

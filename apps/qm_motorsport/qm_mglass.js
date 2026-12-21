@@ -154,20 +154,24 @@ function backdrop(w, h, x, y, dw, dh, r) {
     const g = facetsOf(r.pts);
     const blend = (i, c, a) => { bg[i] += (c[0] - bg[i]) * a; bg[i + 1] += (c[1] - bg[i + 1]) * a; bg[i + 2] += (c[2] - bg[i + 2]) * a; };
     const toPx = (q) => [(q[0] - x) * sx - 0.5, (q[1] - y) * sy - 0.5];      // panel units -> pixel centres
+    // (a face is convex: on each row its inside is one run of pixels, found from its edges' half-planes; the same
+    // pixels as testing each pixel against every edge, in a fraction of the time - this ran on a page's first view)
     g.faces.forEach((f) => {
-        const P = f[0].map(toPx), a = f[1] / 255, sg = area(P) > 0 ? 1 : -1;
+        const P = f[0].map(toPx), a = f[1] / 255, sg = area(P) > 0 ? 1 : -1, nP = P.length;
         let x0 = w, x1 = -1, y0 = h, y1 = -1;
         P.forEach((q) => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
         const ya = Math.max(0, Math.floor(y0)), yb = Math.min(h - 1, Math.ceil(y1)), xa = Math.max(0, Math.floor(x0)), xb = Math.min(w - 1, Math.ceil(x1));
         for (let py = ya; py <= yb; py++) {
-            for (let px = xa; px <= xb; px++) {
-                let inside = true;
-                for (let j = 0; j < P.length && inside; j++) {
-                    const p0 = P[j], p1 = P[(j + 1) % P.length];
-                    if (sg * ((p1[0] - p0[0]) * (py - p0[1]) - (p1[1] - p0[1]) * (px - p0[0])) < 0) inside = false;
-                }
-                if (inside) blend((py * w + px) * 3, FACE, a);
+            // each edge: sg * (ex * (py - p0y) - ey * (px - p0x)) >= 0, linear in px: A * px + B >= 0
+            let lo = xa, hi = xb;
+            for (let j = 0; j < nP && lo <= hi; j++) {
+                const p0 = P[j], p1 = P[(j + 1) % nP], ex = p1[0] - p0[0], ey = p1[1] - p0[1];
+                const A = -sg * ey, B = sg * (ex * (py - p0[1]) + ey * p0[0]);
+                if (A > 0) lo = Math.max(lo, Math.ceil(-B / A - 1e-9));
+                else if (A < 0) hi = Math.min(hi, Math.floor(-B / A + 1e-9));
+                else if (B < 0) hi = lo - 1;
             }
+            for (let px = lo; px <= hi; px++) blend((py * w + px) * 3, FACE, a);
         }
     });
     g.lines.forEach((l) => {
@@ -175,8 +179,16 @@ function backdrop(w, h, x, y, dw, dh, r) {
         const dx = a1[0] - a0[0], dy = a1[1] - a0[1], len2 = dx * dx + dy * dy || 1;
         const xa = Math.max(0, Math.floor(Math.min(a0[0], a1[0]) - hw - 1)), xb = Math.min(w - 1, Math.ceil(Math.max(a0[0], a1[0]) + hw + 1));
         const ya = Math.max(0, Math.floor(Math.min(a0[1], a1[1]) - hw - 1)), yb = Math.min(h - 1, Math.ceil(Math.max(a0[1], a1[1]) + hw + 1));
+        // (on each row only the pixels within reach of the infinite line through it: a long diagonal line's box is
+        // mostly far from it; the coverage below is worked out exactly as before)
+        const R = hw + 0.5, len = Math.sqrt(len2), steep = Math.abs(dy) > 1e-6;
         for (let py = ya; py <= yb; py++) {
-            for (let px = xa; px <= xb; px++) {
+            let lo = xa, hi = xb;
+            if (steep) {
+                const xc = a0[0] + dx * (py - a0[1]) / dy, half = R * len / Math.abs(dy);
+                lo = Math.max(xa, Math.floor(xc - half) - 1); hi = Math.min(xb, Math.ceil(xc + half) + 1);
+            }
+            for (let px = lo; px <= hi; px++) {
                 const t = Math.max(0, Math.min(1, ((px - a0[0]) * dx + (py - a0[1]) * dy) / len2));
                 const d = Math.hypot(px - (a0[0] + dx * t), py - (a0[1] + dy * t));
                 const cov = Math.max(0, Math.min(1, hw + 0.5 - d));
@@ -184,6 +196,21 @@ function backdrop(w, h, x, y, dw, dh, r) {
             }
         }
     });
+    return bg;
+}
+/*
+ * The backdrop depends only on where a picture sits, not on the picture: an animation's frames (the turbo's wheel and
+ * arm, the exhaust tips' flap) share one. Kept per place, the last few (at most about 12 MB of them).
+ */
+const BACK = new Map();
+let backBytes = 0;
+function backdropAt(w, h, x, y, dw, dh, r) {
+    const key = [w, h, Math.round(x * 4), Math.round(y * 4), Math.round(dw * 4), Math.round(dh * 4), r.x, r.y, r.w, r.h, r.pts ? r.pts.join(';') : ''].join();
+    let bg = BACK.get(key);
+    if (bg) { BACK.delete(key); BACK.set(key, bg); return bg; }
+    bg = backdrop(w, h, x, y, dw, dh, r);
+    BACK.set(key, bg); backBytes += bg.length * 4;
+    while (backBytes > 12e6 && BACK.size > 1) { const k = BACK.keys().next().value; backBytes -= BACK.get(k).length * 4; BACK.delete(k); }
     return bg;
 }
 /**
@@ -197,7 +224,10 @@ function openOf(src, w, h) {
     const m = OPEN.get(src);
     if (m && m.w === w && m.h === h) return m.a;
     const n = w * h, near = new Uint8Array(n), seen = new Uint8Array(n), stack = new Int32Array(n);
-    for (let p = 0, i = 0; p < n; p++, i += 4) near[p] = Math.max(Math.abs(src[i] - BG[0]), Math.abs(src[i + 1] - BG[1]), Math.abs(src[i + 2] - BG[2])) <= 6 ? 1 : 0;
+    for (let p = 0, i = 0; p < n; p++, i += 4) {
+        const d0 = src[i] - BG[0], d1 = src[i + 1] - BG[1], d2 = src[i + 2] - BG[2];
+        near[p] = d0 <= 6 && d0 >= -6 && d1 <= 6 && d1 >= -6 && d2 <= 6 && d2 >= -6 ? 1 : 0;
+    }
     let sp = 0;
     const push = (p) => { if (near[p] && !seen[p]) { seen[p] = 1; stack[sp++] = p; } };
     for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
@@ -213,19 +243,25 @@ function openOf(src, w, h) {
     let a = new Float32Array(n), t = new Float32Array(n);
     for (let p = 0; p < n; p++) a[p] = seen[p];
     const R = 3;
+    // (a running sum along each row and column: the same box, one add and one subtract a pixel)
     for (let pass = 0; pass < 2; pass++) {
         for (let y = 0; y < h; y++) {
+            const o = y * w;
+            let sum = 0;
+            for (let xx = 0; xx < Math.min(R, w); xx++) sum += a[o + xx];
             for (let x = 0; x < w; x++) {
-                let sum = 0, c = 0;
-                for (let k = -R; k <= R; k++) { const xx = x + k; if (xx >= 0 && xx < w) { sum += a[y * w + xx]; c++; } }
-                t[y * w + x] = sum / c;
+                if (x + R < w) sum += a[o + x + R];
+                if (x - R - 1 >= 0) sum -= a[o + x - R - 1];
+                t[o + x] = sum / (Math.min(w - 1, x + R) - Math.max(0, x - R) + 1);
             }
         }
-        for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) {
-                let sum = 0, c = 0;
-                for (let k = -R; k <= R; k++) { const yy = y + k; if (yy >= 0 && yy < h) { sum += t[yy * w + x]; c++; } }
-                a[y * w + x] = sum / c;
+        for (let x = 0; x < w; x++) {
+            let sum = 0;
+            for (let yy = 0; yy < Math.min(R, h); yy++) sum += t[yy * w + x];
+            for (let y = 0; y < h; y++) {
+                if (y + R < h) sum += t[(y + R) * w + x];
+                if (y - R - 1 >= 0) sum -= t[(y - R - 1) * w + x];
+                a[y * w + x] = sum / (Math.min(h - 1, y + R) - Math.max(0, y - R) + 1);
             }
         }
     }
@@ -238,19 +274,27 @@ function openOf(src, w, h) {
  * behind it: the glass colour everywhere the drawing is background-dark, and the line pattern too where that is open
  * background, so the picture sits on the panel with no box and no lines run through the drawing. */
 function rekey(src, w, h, y, dh, r, x, dw) {
+    // (the picture copied whole first: its drawing, far from the old background, stays as it is; only the pixels near
+    // that colour are worked out, with the arithmetic unrolled - the same values as before, a page's first view sooner)
     const out = new Uint8Array(src.length);
-    const pat = backdrop(w, h, x == null ? r.x : x, y, dw == null ? r.w : dw, dh, r), open = openOf(src, w, h);
+    out.set(src);
+    const pat = backdropAt(w, h, x == null ? r.x : x, y, dw == null ? r.w : dw, dh, r), open = openOf(src, w, h);
+    const B0 = BG[0], B1 = BG[1], B2 = BG[2];
+    const c8 = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
     for (let row = 0; row < h; row++) {
-        const g = glassAt(r, y + (row + 0.5) * dh / h);
-        for (let col = 0; col < w; col++) {
-            const p = row * w + col, i = p * 4, b = p * 3, a = open[p];
-            const d = Math.max(Math.abs(src[i] - BG[0]), Math.abs(src[i + 1] - BG[1]), Math.abs(src[i + 2] - BG[2]));
-            const k = d <= 4 ? 1 : d >= 26 ? 0 : 1 - (d - 4) / 22;
-            for (let c = 0; c < 3; c++) {
-                const back = g[c] + (pat[b + c] - g[c]) * a;
-                out[i + c] = Math.max(0, Math.min(255, Math.round(src[i + c] + (back - BG[c]) * k)));
-            }
-            out[i + 3] = src[i + 3];
+        const g = glassAt(r, y + (row + 0.5) * dh / h), g0 = g[0], g1 = g[1], g2 = g[2];
+        for (let col = 0, p = row * w; col < w; col++, p++) {
+            const i = p * 4;
+            let d0 = src[i] - B0, d1 = src[i + 1] - B1, d2 = src[i + 2] - B2;
+            if (d0 < 0) d0 = -d0;
+            if (d1 < 0) d1 = -d1;
+            if (d2 < 0) d2 = -d2;
+            const d = d0 > d1 ? (d0 > d2 ? d0 : d2) : (d1 > d2 ? d1 : d2);
+            if (d >= 26) continue;                                      // (the drawing itself: unchanged)
+            const k = d <= 4 ? 1 : 1 - (d - 4) / 22, a = open[p], b = p * 3;
+            out[i] = c8(src[i] + (g0 + (pat[b] - g0) * a - B0) * k);
+            out[i + 1] = c8(src[i + 1] + (g1 + (pat[b + 1] - g1) * a - B1) * k);
+            out[i + 2] = c8(src[i + 2] + (g2 + (pat[b + 2] - g2) * a - B2) * k);
         }
     }
     return out;
