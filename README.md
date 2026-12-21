@@ -43,6 +43,13 @@ python3 kit/tools/build.py --preview-only qm_motorsport
 node kit/tools/preview.js dist/qm_motorsport preview/out wait=8 render --set demo=on
 ```
 
+## Licence
+From QM 1.1.14 on, Queensland Motorsport's own work here (the app's code, its drawings and its page, dash, cluster
+and HUD designs, and the Queensland Motorsport name and logo) is **all rights reserved**: install it in your own car
+from the MGU Store and use it there; don't copy, change, imitate or republish it, or put it in another app or Store
+source, without Queensland Motorsport's written permission. Versions up to 1.1.13 stay under the MIT licence they
+were published with. Third-party parts keep their own licences (below and `LICENSE`).
+
 ## Credits
 - Built on the MGU App Kit, `kit/` (cauliflowermossgrape/idrive7-apps, MIT, see `kit/LICENSE` and `kit/UPSTREAM.md`). The app starts from the kit's M Vitals app; the steering-wheel shortcut is adapted from its Live Adjustments app.
 - Light sequences from Exterior Lights by Paget96 and Light Show by NamelsMissing (MIT, through the kit).
