@@ -360,4 +360,4 @@ function frameX(cv, xl, xr, top, bot) {
         cv.quad([[x - 1.25, top + 24], [x + 1.25, top + 24], [x + 1.25, bot - 10], [x - 1.25, bot - 10]], c.concat(230));
     });
 }
-module.exports = { glass, facets, installImages, rekey, frame, frameX };
+module.exports = { glass, facets, facetsOf, installImages, rekey, frame, frameX, TOP, FOOT };

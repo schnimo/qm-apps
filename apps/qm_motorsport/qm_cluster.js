@@ -64,6 +64,74 @@ const WIDE = { x: 745, y: 220, w: 780, h: 480 };
 // y 185-700 under the camera notch). 840 wide, as much as either shows, placed for the layout the cluster is in
 // (setting clusterLayout: from the driving mode, or fixed)
 const BIG_N = { x: 740, y: 210, w: 840, h: 480 }, BIG_M = { x: 690, y: 210, w: 840, h: 480 };
+/*
+ * The full widget (clusterSize = full): BMW's own shape for the middle of the cluster (traced from a car photo of
+ * BMW's door view, normal layout, in this canvas's units): a band across the top from speed band to rev band, under
+ * the camera notch; between the speed and gear tabs below it; then a body narrowing to the cluster's lower bar. The
+ * tabs and the corners round the fuel and temperature gauges stay dark, as in BMW's view, so BMW's speed, gear and
+ * gauges keep their black ground. QM's readings sit in the middle (FULL, between the tabs: they end about x 692 / 626
+ * and start about x 1628 / 1562); the parts either side are glass only, in two still layers (WINGS), sent once.
+ */
+const SHAPE = [[403, 199], [1847, 199], [1952, 371], [1628, 371], [1562, 483], [1805, 483], [1650, 732], [606, 732], [448, 483], [626, 483], [692, 371], [319, 371]];
+const SHAPE_PARTS = [          // the shape as three convex parts (top band, between the tabs, the body)
+    [[403, 199], [1847, 199], [1952, 371], [319, 371]],
+    [[692, 371], [1628, 371], [1562, 483], [626, 483]],
+    [[448, 483], [1805, 483], [1650, 732], [606, 732]],
+];
+const FULL = { x: 696, y: 199, w: 840, h: 533, full: true };
+const WINGS = [{ x: 316, y: 197, w: 380, h: 537 }, { x: 1536, y: 197, w: 420, h: 537 }];
+/** A convex outline's left and right edge at height y (null outside it). */
+function span(P, y) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < P.length; i++) {
+        const a = P[i], b = P[(i + 1) % P.length];
+        if ((y < Math.min(a[1], b[1])) || (y > Math.max(a[1], b[1]))) continue;
+        const x = a[1] === b[1] ? null : a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
+        [x === null ? a[0] : x, x === null ? b[0] : x].forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+    }
+    return lo <= hi ? [lo, hi] : null;
+}
+/**
+ * The full widget's glass (the app's M look: the panel's gradient over the whole shape, the hexagon pattern, the
+ * outline, a top line and the M stripe) drawn into c, whose top left is (ox, oy) in the widget canvas: every piece is
+ * cut from the one shape, so the middle and the wings meet with no seam. QM Gold: a dark panel with a thin gold line.
+ */
+function hexPaint(c, ox, oy) {
+    c.clear([0, 0, 0, 0]);
+    const sh = (q) => [q[0] - ox, q[1] - oy];
+    if (!MSTYLE.on()) {
+        SHAPE_PARTS.forEach((P) => c.fill(P.map(sh), [11, 12, 14, 240]));
+        c.stroke(SHAPE.concat([SHAPE[0]]).map(sh), 2, [245, 184, 20, 70]);
+        return true;
+    }
+    const T0 = QMGlass.TOP, F0 = QMGlass.FOOT, y0 = SHAPE[0][1], y1 = SHAPE[6][1], h = y1 - y0;
+    SHAPE_PARTS.forEach((P) => {
+        c.fill(P.map(sh), F0.concat(240));
+        const top = Math.min.apply(null, P.map((q) => q[1])), bot = Math.max.apply(null, P.map((q) => q[1]));
+        const ys = [top, bot];
+        for (let i = 1; i < 48; i++) { const v = y0 + (h * i) / 48; if (v > top && v < bot) ys.push(v); }
+        P.forEach((q) => { if (q[1] > top && q[1] < bot) ys.push(q[1]); });
+        ys.sort((p, q) => p - q);
+        for (let i = 0; i < ys.length - 1; i++) {
+            const ya = Math.floor(ys[i]), yb = Math.min(bot, Math.ceil(ys[i + 1]) + 1);
+            if (yb <= ya || yb < oy || ya > oy + c.h) continue;
+            const a = span(P, Math.max(top, ya)), b = span(P, Math.min(bot, yb));
+            if (!a || !b) continue;
+            const t = Math.pow(1 - ((ya + yb) / 2 - y0) / h, 1.6);
+            const col = [0, 1, 2].map((j) => Math.round(F0[j] + (T0[j] - F0[j]) * t)).concat(255);
+            c.quad([[a[0], ya], [a[1], ya], [b[1], yb], [b[0], yb]].map(sh), col);
+        }
+        const g = QMGlass.facetsOf(P);
+        g.faces.forEach((f) => c.fill(f[0].map(sh), [60, 105, 200, f[1]]));
+        g.lines.forEach((l) => c.stroke(l[0].map(sh), l[2], [175, 200, 245, l[1]]));
+    });
+    c.stroke(SHAPE.concat([SHAPE[0]]).map(sh), 1.2, [120, 165, 235, 34]);
+    c.stroke([[SHAPE[0][0] + 1, y0 + 1], [SHAPE[1][0] - 1, y0 + 1]].map(sh), 1.5, [150, 195, 255, 60]);
+    const seg = (x, len, col) => c.quad([[x + 2, y0], [x + len + 2, y0], [x + len, y0 + 3], [x, y0 + 3]].map(sh), col);
+    const sx = SHAPE[0][0] + 16;
+    seg(sx, 40, [47, 116, 255, 255]); seg(sx + 44, 10, [122, 72, 214, 255]); seg(sx + 58, 14, [255, 43, 61, 255]);
+    return true;
+}
 const HUD_DEFAULT = { w: 352, h: 203 };
 /*
  * The HUD's picture is drawn a multiple of 16 pixels wide (352 of the iDrive 8 HUD's 353): an odd width (1412-byte
@@ -163,13 +231,15 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
  */
 const BG = {};
 function background(cv, r, a, glowR, glowStep, glowA, cy) {
-    const ms = MSTYLE.on(), k = cv.w + 'x' + cv.h + (ms ? 'm' : '');
+    // (cv.hex: the full widget's middle, at that place in the widget canvas: its slice of the whole shape)
+    const ms = MSTYLE.on(), hx = cv.hex, k = cv.w + 'x' + cv.h + (ms ? 'm' : '') + (hx ? '@' + hx.x + ',' + hx.y : '');
     let c = BG[k];
     if (!c) {
         c = BG[k] = new Canvas(cv.w, cv.h);
         c.clear([0, 0, 0, 0]);
     }
-    if (ms && !c.made) { c.made = mPanel(c, cv.w, cv.h); }      // M look: the app's panel (glass, cut corners, M stripe)
+    if (hx && !c.made) c.made = hexPaint(c, hx.x, hx.y);
+    else if (ms && !c.made) { c.made = mPanel(c, cv.w, cv.h); }      // M look: the app's panel (glass, cut corners, M stripe)
     else if (!c.made) {
         c.made = true;
         c.roundRect(0, 0, cv.w, cv.h, r, [11, 12, 14, a]);
@@ -401,17 +471,18 @@ function drawWide(cv, s, fx) {
         cv.circle(lp[0], lp[1], 5, CREAM);
     } else cv.text('WAITING FOR BOOST', tx + tw / 2, ty + th / 2 + 6, 15, '#5a5e66', { align: 'center', font: 'bold', spacing: 0.2 });
 
-    // five readings under a rule
-    cv.fillRect(30, 318, W - 60, 2, '#26292f');
+    // five readings under a rule (in a box taller than 480, the full widget's, moved down with it)
+    const dy = Math.max(0, Math.round((H - 480) * 0.6));
+    cv.fillRect(30, 318 + dy, W - 60, 2, '#26292f');
     const lam = s.lambda, lc = !isNum(lam) ? CREAM : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
     [['OIL', s.oil, 120, true], ['COOLANT', s.coolant, 110, true], ['GEARBOX', s.gearbox, 115, true], ['INTAKE AIR', s.iat, 60, true], ['LAMBDA', lam, null, false]].forEach(([n, v, warn, temp], i) => {
         const x = 28 + i * ((W - 56) / 5);
-        cv.text(n === 'INTAKE AIR' ? 'INTAKE' : n, x, 348, 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
-        if (!temp) { cv.text(hold('cl.lam', isNum(v) ? v.toFixed(2) : '--'), x, 398, 44, lc, { font: 'num' }); return; }
-        const w2 = cv.text(hold('cl.t5.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), x, 398, 44, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
-        cv.text(s.tUnit, x + w2 + 5, 398, 16, '#8c9097');
+        cv.text(n === 'INTAKE AIR' ? 'INTAKE' : n, x, 348 + dy, 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
+        if (!temp) { cv.text(hold('cl.lam', isNum(v) ? v.toFixed(2) : '--'), x, 398 + dy, 44, lc, { font: 'num' }); return; }
+        const w2 = cv.text(hold('cl.t5.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), x, 398 + dy, 44, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 5, 398 + dy, 16, '#8c9097');
     });
-    if (s.demo) cv.text('DEMO', W - 30, 348, 15, ORANGE, { align: 'right', font: 'bold' });
+    if (s.demo) cv.text('DEMO', W - 30, 348 + dy, 15, ORANGE, { align: 'right', font: 'bold' });
     // throttle along the bottom
     cv.fillRect(30, H - 56, W - 60, 1, '#1e2126');
     const y = H - 36, n2 = 28, g2 = 4, x0 = 118, x1 = W - 96, sw2 = (x1 - x0 - g2 * (n2 - 1)) / n2, thr = s.throttle;
@@ -790,6 +861,7 @@ function start(ctx, src) {
     let cr = null, timer = null, connected = false, sizes = {}, lastStatus = '';
     const out = {
         widget: { layer: 0, cur: null, prev: null, first: true, key: '' },
+        wings: WINGS.map(() => ({ layer: 0, cur: null, prev: null, first: true, key: '' })),     // the full widget's sides
         glow: { layer: 0, op: -1, sent: false },          // drawn once, shown by opacity
         flash: { layer: 0, op: -1, sent: false },
         shake: '',
@@ -813,7 +885,7 @@ function start(ctx, src) {
     const SPORT = /^(sport|boost)/i;
     const sportLayout = (s) => { const L = settings.get('clusterLayout') || 'auto'; if (L !== 'auto') return L === 'sport'; const m = s && s.driveName; return !!(m && SPORT.test(m)); };
     let lastS = null;
-    const geo = () => { const z = settings.get('clusterSize'); return z === 'big' ? (id7 ? WIDE7 : sportLayout(lastS) ? BIG_M : BIG_N) : z === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET); };
+    const geo = () => { const z = settings.get('clusterSize'); return z === 'full' ? (id7 ? WIDE7 : FULL) : z === 'big' ? (id7 ? WIDE7 : sportLayout(lastS) ? BIG_M : BIG_N) : z === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET); };
     // (the QM cluster theme on iDrive 7, qm_theme7.js: on the panel, over the middle column)
     let themeOn = false, known8 = false;
     const popT = () => (themeOn ? 'panel' : id7 ? 'map' : 'popup');
@@ -920,9 +992,9 @@ function start(ctx, src) {
             if (id7) { W7 = inMap(WIDGET); WIDE7 = inMap(WIDE); GUIDE7 = inMap(GUIDE_DEFAULT, true); }
             if (id7 !== was7) { geoNow = null; targetNow = null; out.widget.cur = null; out.hud.cur = null; out.guide.cur = null; log.info('cluster: ' + (id7 ? 'iDrive 7 targets: widget and popups in the map area' : 'iDrive 8 targets')); }
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
-            out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
+            out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
-        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
+        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
         cr.on('target', safe('target', (name, state, holder, reason) => {
             const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : '');
             if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); }
@@ -934,6 +1006,7 @@ function start(ctx, src) {
             targetState[name] = { state, since: was && was.state === state ? was.since : Date.now(), holder: holder || '', reason: reason || '' };
             if (state !== 'shown' && holder && holder !== 'qm_motorsport') log.warn('cluster: ' + name + ' held by ' + holder + (reason ? ' (' + reason + ')' : ''));
             if (o && state === 'shown') { o.first = true; o.key = ''; }
+            if (name === targetNow && state === 'shown') out.wings.forEach((ow) => { if (ow.layer) { ow.first = true; ow.key = ''; } });
             // the HUD up (at the car's start: QM's layer is usually made while the cluster still boots and the HUD is
             // parked): a layer made before it was shown is made fresh now, as switching the HUD off and on did by hand
             // (the picture could stay slanted and out of place until then)
@@ -954,7 +1027,7 @@ function start(ctx, src) {
         if (!cr) return;
         themeDrop();
         try { cr.removeAllListeners(); cr.close(); } catch (e) { /* closing */ }
-        cr = null; connected = false; out.widget.layer = 0; out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
+        cr = null; connected = false; out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
         claim.hold(false);
         log.info('cluster: off');
     }
@@ -1300,28 +1373,46 @@ function start(ctx, src) {
                 geoNow = G1; out.shake = ''; cr.set(o.layer, { x: G1.x, y: G1.y });
                 [out.glow, out.flash].forEach((g) => { if (g.layer) cr.set(g.layer, { x: G1.x, y: G1.y }); });
             }
-            if (G1 !== geoNow || T1 !== targetNow) { geoNow = G1; targetNow = T1; drop(o); drop(out.glow); drop(out.flash); o.cur = null; out.shake = ''; }
-            if (!o.cur) { o.cur = new Canvas(geoNow.w, geoNow.h); o.prev = new Canvas(geoNow.w, geoNow.h); }
+            if (G1 !== geoNow || T1 !== targetNow) { geoNow = G1; targetNow = T1; drop(o); drop(out.glow); drop(out.flash); o.cur = null; out.shake = ''; out.wings.forEach((ow) => drop(ow)); }
+            if (!o.cur) {
+                o.cur = new Canvas(geoNow.w, geoNow.h); o.prev = new Canvas(geoNow.w, geoNow.h);
+                if (geoNow.full) o.cur.hex = o.prev.hex = { x: geoNow.x, y: geoNow.y };     // (its glass: its slice of the whole shape)
+            }
             if (isNum(s.boost) && (!trace.length || now - trace[trace.length - 1][0] >= 100)) trace.push([now, s.boost]);
             while (trace.length && now - trace[0][0] > 13000) trace.shift();
             s.trace = trace;
             s.design = settings.get('clusterDesign') || 'classic';
             const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, 1)].join(',') : '', fmt(s.boost, 1), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, 1), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
-            const wide = geoNow.w >= WIDE.w, big = false;
+            const wide = geoNow.w >= WIDE.w, big = false, full = !!geoNow.full;
             const hh = geoNow.h, rows = [];
             for (let y = 0; y < hh; y += 48) rows.push([y, Math.min(hh, y + 48)]);      // (the other looks: even bands)
-            const bands = s.design !== 'classic' || big ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
+            // (the full widget's taller box: even bands)
+            const bands = s.design !== 'classic' || big || full ? rows : wide ? [[0, 112], [112, 134], [134, 310], [310, 326], [326, 420], [420, WIDE.h]] : [[0, 112], [112, 134], [134, 300], [300, 326], [326, 440], [440, WIDGET.h]];
             const cw = coolView();
             if (cw) push(o, targetNow, (cv) => drawCoolWidget(cv, cw), 'cool|' + cw.state + '|' + (cw.left || ''), rows);
             else push(o, targetNow, (cv) => drawWidget(cv, s, fx), wide || big ? key + '|' + (traceMoves() ? Math.floor(now / 1000) : '') + '|' + fmt(s.iat, 0) + (big ? '|' + [s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.torque) ? Math.round(s.torque / 5) : '', fmt(s.ambient, 0)].join(',') : '') : key, bands, geoNow);
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
-            overlay(out.glow, 1, drawGlow, fxOn ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
-            overlay(out.flash, 2, drawFlash, now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
-            const sh = peakNow ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
+            // (the full widget: no glow, flash or shake, which would frame and move its middle apart from the still wings;
+            // the boost number, MAX BOOST and the red bar still show it)
+            const boxFx = fxOn && !full;
+            overlay(out.glow, 1, drawGlow, boxFx ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
+            overlay(out.flash, 2, drawFlash, boxFx && now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
+            const sh = peakNow && !full ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
             if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
             watch(o, targetNow, now);
-        } else { drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; }
+            // the full widget's wings: glass only and still, made a moment after the middle (not all at once on the
+            // cluster's link), sent whole once; again when the cluster shows the widget again, or the watchdog remakes them
+            if (geoNow.full) {
+                WINGS.forEach((wg, i) => {
+                    const ow = out.wings[i];
+                    if (!ow.layer && Date.now() - widgetAt < 1500) return;
+                    if (!ow.cur) { ow.cur = new Canvas(wg.w, wg.h); ow.prev = new Canvas(wg.w, wg.h); }
+                    push(ow, targetNow, (cv) => hexPaint(cv, wg.x, wg.y), 'wing', [[0, wg.h]], wg);
+                    watch(ow, targetNow, now, true);
+                });
+            } else out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
+        } else { drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); }
 
         // HUD
         if (w.hud !== 'off') {
@@ -1375,7 +1466,11 @@ function start(ctx, src) {
 
     timer = setInterval(tick, FRAME_MS);
     if (timer.unref) timer.unref();
-    settings.onChange(safe('settings', (k) => { if (/^hud|^clusterWidget|^boostFx|^clusterGuide/.test(k)) { out.hud.key = out.widget.key = out.guide.key = ''; } }));
+    settings.onChange(safe('settings', (k) => {
+        if (/^hud|^clusterWidget|^boostFx|^clusterGuide/.test(k)) { out.hud.key = out.widget.key = out.guide.key = ''; }
+        // (each cluster setting's change in the log: a size that seemed not to change can be followed in it)
+        if (/^cluster|^hud$|^popup/.test(k)) log.info('cluster: setting ' + k + ' = ' + settings.get(k) + (k === 'clusterSize' ? ' (widget ' + geo().w + 'x' + geo().h + ')' : ''));
+    }));
     return {
         stop: () => { clearInterval(timer); disconnect(); },
         // the Christmas easter egg's cluster and HUD parts, from now
