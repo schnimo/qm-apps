@@ -644,7 +644,7 @@ def build(app_id, language='en', preview_only=False):
     # impl.background runs then, without screens
     if spec.get('autostart'):
         pkg['mguAppStartType'] = 'autostart'
-    # (QM patch) app.json "internet": true -> the Store's "mguInternet" (the app gets the uplink's internet)
+    # (Schnimo patch) app.json "internet": true -> the Store's "mguInternet" (the app gets the uplink's internet)
     if spec.get('internet'):
         pkg['mguInternet'] = True
     json.dump(pkg, open(os.path.join(src, 'package.json'), 'w', encoding='utf-8', newline='\n'), indent=2)

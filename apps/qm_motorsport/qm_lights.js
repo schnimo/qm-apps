@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_lights.js - the Queensland Motorsport LIGHTS page: the car's own outside lights flashed for meets and videos.
+ * qm_lights.js - the Schnimo LIGHTS page: the car's own outside lights flashed for meets and videos.
  * FOR PRIVATE PROPERTY ONLY: hidden behind its setting (lightsEnable, off by default) and only while parked.
  *
  * The lamp control is the MGU App Kit's Ambient config strobe (MIT, cauliflowermossgrape/idrive7-apps, strobe.js and

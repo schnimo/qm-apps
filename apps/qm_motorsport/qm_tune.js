@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_tune.js - the Queensland Motorsport Tune Analyser page.
+ * qm_tune.js - the Schnimo Tune Analyser page.
  *
  * Do a full-throttle pull (qm_pull.js catches it by itself); this page then goes through the whole pull and says,
  * in plain words, what it found: lambda (too lean / too rich), boost against the engine's own boost target

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_faults.js - the Queensland Motorsport Fault Codes page: read every control unit's fault memory and clear it.
+ * qm_faults.js - the Schnimo Fault Codes page: read every control unit's fault memory and clear it.
  *
  *   Scan : UDS 19 02 <mask> to every unit at once (0xDF, as BMW's own READ_PRIMARY_DTCS), and the engine unit's
  *          OBD-II codes (service 03, P-codes with plain-English names for the common ones).

@@ -11,5 +11,5 @@ its own picture in the shortcut slot that opens it:
 - A head unit icon picked for the slot in the Overlays app still wins.
 - `node overlays.js --test` passes with the patch.
 
-Queensland Motorsport (apps/qm_motorsport, qm_strip.js) uses it to show the QM badge, or boost, oil, coolant,
+Schnimo (apps/qm_motorsport, qm_strip.js) uses it to show the Schnimo badge, or boost, oil, coolant,
 intake air or rpm live, with a small LED bar.

@@ -1,12 +1,12 @@
 'use strict';
 /**
- * qm_safe.js - nothing that goes wrong in a timer ends QM.
+ * qm_safe.js - nothing that goes wrong in a timer ends Schnimo.
  *
  * The kit ends the app on an uncaught throw (kit/mgu.js: uncaughtException -> exit). On iDrive 8 the car's app
  * manager (MainApp) counts every such end, and three in a row make it uninstall the app and delete its data (the
  * Store's crash-wipe guard saves only the first of those wipes). Car data, settings changes, taps, the knob and the
  * draw loop are already caught by the kit; timers were not: a throw in any setInterval / setTimeout / setImmediate
- * callback (QM's or the kit's) went straight to uncaughtException. install() wraps those three, so such a throw is
+ * callback (Schnimo's or the kit's) went straight to uncaughtException. install() wraps those three, so such a throw is
  * logged (the same message at most once a minute) and the timer goes on. A promise a callback returns is caught too.
  * Node 8: no spread, no optional chaining.
  *
@@ -25,7 +25,7 @@ function report(where, e) {
     if (seen[key] && now - seen[key] < 60000) return;
     if (!seen[key] && ++seenN > 200) { Object.keys(seen).forEach((k) => { delete seen[k]; }); seenN = 1; }
     seen[key] = now;
-    const line = 'caught in ' + where + ', QM goes on: ' + msg;
+    const line = 'caught in ' + where + ', Schnimo goes on: ' + msg;
     try { if (log) log.error(line); else console.error(line); } catch (e2) { /* nothing to log with */ }
 }
 

@@ -159,7 +159,7 @@ class RenderClient extends EventEmitter {
             const was = this.ready;
             this.connected = this.ready = this.native = false; this.sock = null; this.waiting = false; this.onScreen = null;
             if (was) { this.log.warn('renderd: connection closed'); this.emit('close'); }
-            // (QM 1.1.12: every 0.5 s in the first minute when it was never there: at the car's start the renderer
+            // (Schnimo 1.1.12: every 0.5 s in the first minute when it was never there: at the car's start the renderer
             // comes up a little after the apps, and 3 s apart the app's page came up to 3 s after it could)
             const early = !this.everReady && process.uptime() < 60;
             if (!this.closed) this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.soon ? 0 : early ? 500 : 3000);

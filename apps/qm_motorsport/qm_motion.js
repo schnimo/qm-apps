@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_motion.js - how QM moves, the iDrive 8 way: nothing jumps.
+ * qm_motion.js - how Schnimo moves, the iDrive 8 way: nothing jumps.
  *
  *   - Page changes: the new page eases in, a short slide from the side of the page menu it came from and a fade
  *     (pageIn / dy / fade).
@@ -57,7 +57,7 @@ function pageIn(key, idx) {
 function dy() { const k = PAGE_MS > 0 ? since(pageAt) / PAGE_MS : 1; return k >= 1 ? 0 : pageDir * SLIDE * (1 - ease(k)); }
 function moving() { return PAGE_MS > 0 && since(pageAt) < PAGE_MS; }
 
-/* ---- press pulses for QM's own parts ---- */
+/* ---- press pulses for Schnimo's own parts ---- */
 const PULSE_MS = 420;
 const pulses = Object.create(null);
 function pulse(key) { pulses[key] = Date.now(); }

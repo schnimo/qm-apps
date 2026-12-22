@@ -136,7 +136,7 @@ class Settings {
     static writeWhole(file, text) {
         const tmp = file + '.' + process.pid + '.tmp';
         // flushed to the disk before the rename (and the folder after it), so a power cut right after a save
-        // leaves the old settings or the new ones, never an empty file (QM)
+        // leaves the old settings or the new ones, never an empty file (Schnimo)
         const fd = fs.openSync(tmp, 'w', 0o644);
         try { const b = Buffer.from(String(text), 'utf8'); let o = 0; while (o < b.length) o += fs.writeSync(fd, b, o, b.length - o); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         fs.renameSync(tmp, file);
@@ -628,7 +628,7 @@ class Widget {
 // the app's own rows at the bottom of the settings where the kit draws them (ctx.settingsRow)
 const settingsRows = [];
 /** The settings screen: its handlers at once, its values to the HMI once rowsSent (a promise) is done: the HMI
- *  has no rows before (QM 1.1.12: the app's start no longer waits for either, see runInner) */
+ *  has no rows before (Schnimo 1.1.12: the app's start no longer waits for either, see runInner) */
 function wireSettings(ctx, rowsSent) {
     const { ui, settings } = ctx;
     // hidden settings (kept by the app itself, never on a screen) have no component to look up
@@ -781,7 +781,7 @@ async function runInner(impl) {
          * and sends nothing more until fn(false).
          */
         onPanic,
-        // (QM patch) the Stop all flag itself: an app's own Stop all button (panic.set / .on / .by), and
+        // (Schnimo patch) the Stop all flag itself: an app's own Stop all button (panic.set / .on / .by), and
         // panicQuiet(): true while the app itself holds Stop all on for a reason it shows itself (no red strip on its
         // own screens then)
         panic, panicQuiet: null,
@@ -1047,7 +1047,7 @@ async function runInner(impl) {
     // and lists render empty
     // (menu screens only: doing it on a canvas screen before its first image
     // makes every later createResourceHandles fail with INVALID_VALUE)
-    // (QM 1.1.12) Beside the app's start, not before it, when the app's main screen is drawn (a canvas): these are
+    // (Schnimo 1.1.12) Beside the app's start, not before it, when the app's main screen is drawn (a canvas): these are
     // the rows of menu screens and of a settings screen nobody has opened yet, and on a slow HMI they held the app's
     // start up to 4 s and then 3 s more, all of it "Loading app" for the driver. In order still: the settings'
     // values go once the rows are there.

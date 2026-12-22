@@ -1,26 +1,26 @@
-# Queensland Motorsport apps for iDrive 7 and iDrive 8 (MGU)
+# Schnimo apps for iDrive 7 and iDrive 8 (MGU)
 
 Apps for BMW iDrive 7 and iDrive 8 head units, installed with [MGU Store](https://github.com/robertnisipeanu/mgu-store).
 
 ## Install (customers)
 1. Your car needs root access and MGU Store installed.
 2. In the Store: **Settings → Add source** → enter `schnimo/qm-apps`, follow `main`.
-3. Install **Queensland Motorsport** from the Store page. Restart the head unit when asked; the tile appears under Apps.
+3. Install **Schnimo** from the Store page. Restart the head unit when asked; the tile appears under Apps.
 
 ## Apps
 | App | id | Version |
 |---|---|---|
-| Queensland Motorsport | `qm_motorsport` | 1.0.0 |
+| Schnimo | `qm_motorsport` | 1.2.0 |
 
-**Queensland Motorsport** (iDrive 7 and iDrive 8):
+**Schnimo** (iDrive 7 and iDrive 8):
 - **Dash**: a full-screen race dash: shift lights, boost, rev counter, lambda, oil / coolant / intake temperatures, g-meter, throttle and braking. Engine, Thermals, Fuel & ignition pages.
 - **Exhaust & Tune**: exhaust flap control (open / closed / the car's own), hand back to the car when the driving mode changes, MHD map switching and Max Cooling. Disarmed and simulated until you arm it in Settings.
 - **Steering-wheel shortcut** (off by default): hold the cruise control's Cancel key to switch the exhaust or the MHD map.
 - **Datalogger**: 20 channels, USB export, automatic pull grading with a ghost of your best run, and a **Tune Analyser**.
 - **Fault codes**: read and clear every control unit's fault memory.
-- **Cluster**: a QM cluster widget on iDrive 8 (normal or big, following the cluster's layouts), F1-style shift lights over the map, popups; on iDrive 7 a whole QM cluster design (race dash, ring or dials). **HUD** with boost, temperatures and a shift bar.
+- **Cluster**: a Schnimo cluster widget on iDrive 8 (normal or big, following the cluster's layouts), F1-style shift lights over the map, popups; on iDrive 7 a whole Schnimo cluster design (race dash, ring or dials). **HUD** with boost, temperatures and a shift bar.
 - **Lights**: boost light (the ambient light follows boost), cabin light in any colour by zone (breathing, rainbow, cycle, flashing, boost-reactive), and for private property only, parked: light shows and **Light Music** (your own 16-step shows to a tempo, every outside light plus hazards).
-- **Car & safety**: OBD sharing (the app steps back when an MHD adapter or another tool uses the OBD port), **Stop all** (every QM function off at once), and a **Running on the car** view of the apps and tools that are on.
+- **Car & safety**: OBD sharing (the app steps back when an MHD adapter or another tool uses the OBD port), **Stop all** (every Schnimo function off at once), and a **Running on the car** view of the apps and tools that are on.
 
 The settings open on **Quick settings**; *Show all settings* reveals the rarely needed ones.
 
@@ -28,7 +28,7 @@ The settings open on **Quick settings**; *Show all settings* reveals the rarely 
 Both draw through **Cluster renderer** (`cluster-render`, from the Store's `robertnisipeanu/idrive-apps` source). Install it from the Store first, then restart the head unit.
 
 - **Cluster widget**: Settings → Cluster → *Cluster widget* = On, then pick **Cluster renderer** in the instrument cluster's widget menu. After every Cluster renderer update the cluster forgets the pick: pick it again.
-- **QM cluster backgrounds** (iDrive 8, optional tool `qm-cluster-bg` in this source): black backgrounds behind the big widget.
+- **Schnimo cluster backgrounds** (iDrive 8, optional tool `qm-cluster-bg` in this source): black backgrounds behind the big widget.
 - **HUD**: Settings → HUD. Check BMW's own warnings and pop-ups still show.
 
 ### Safety
@@ -44,16 +44,16 @@ node kit/tools/preview.js dist/qm_motorsport preview/out wait=8 render --set dem
 ```
 
 ## Licence
-From QM 1.1.14 on, Queensland Motorsport's own work here (the app's code, its drawings and its page, dash, cluster
-and HUD designs, and the Queensland Motorsport name and logo) is **all rights reserved**: install it in your own car
+From version 1.1.14 on, Schnimo's own work here (the app's code, its drawings and its page, dash, cluster
+and HUD designs, and the Schnimo name and logo) is **all rights reserved**: install it in your own car
 from the MGU Store and use it there; don't copy, change, imitate or republish it, or put it in another app or Store
-source, without Queensland Motorsport's written permission. Versions up to 1.1.13 stay under the MIT licence they
+source, without Schnimo's written permission. Versions up to 1.1.13 stay under the MIT licence they
 were published with. Third-party parts keep their own licences (below and `LICENSE`).
 
 ## Credits
 - Built on the MGU App Kit, `kit/` (cauliflowermossgrape/idrive7-apps, MIT, see `kit/LICENSE` and `kit/UPSTREAM.md`). The app starts from the kit's M Vitals app; the steering-wheel shortcut is adapted from its Live Adjustments app.
 - Light sequences from Exterior Lights by Paget96 and Light Show by NamelsMissing (MIT, through the kit).
-- `apps/qm_motorsport/cluster_render_client.js` is cluster-render's client (robertnisipeanu/idrive-apps), **MPL-2.0**, copied with one change (marked QM): its socket handlers log a fault instead of ending the app.
+- `apps/qm_motorsport/cluster_render_client.js` is cluster-render's client (robertnisipeanu/idrive-apps), **MPL-2.0**, copied with one change (marked Schnimo): its socket handlers log a fault instead of ending the app.
 - Type: Michroma (Copyright 2011 The Michroma Project Authors) and Inter (Copyright 2016 The Inter Project Authors), both SIL Open Font License 1.1, baked into `apps/qm_motorsport/qm_font_m.js` by `tools/bake_qm_fonts.py` (licence texts inside).
 - Pedal and brake scaling on iDrive 8 from mfreitas84/id8_motorsportDash (MIT).
 - Not made or endorsed by BMW. Use at your own risk.

@@ -1,15 +1,15 @@
 'use strict';
 /**
- * qm_mstyle.js - the M Sport look (BMW M cluster style: M blue on navy, red for the tach side), for QM.
+ * qm_mstyle.js - the M Sport look (BMW M cluster style: M blue on navy, red for the tach side), for Schnimo.
  *
- * QM draws with a small fixed palette (QM gold, neutral greys, warm cream text), much of it written
+ * Schnimo draws with a small fixed palette (Schnimo gold, neutral greys, warm cream text), much of it written
  * straight into the page modules. Rather than edit every module, the colours are swapped as they are
  * drawn: every draw call of the GPU recorder and the software canvas passes its colour through remap()
  * while the style is on. Status colours (green / orange / white) are kept; red gets the M cluster's.
  * The map has no chains (no target is also a key), so a colour passing twice stays the same.
  *
  * Kit widgets read the theme object (qm_dash.js QM_MSPORT, already in these colours); their cached
- * layers are keyed by the theme's name, so they redraw on a switch. QM's own layers (G.layer) get the
+ * layers are keyed by the theme's name, so they redraw on a switch. Schnimo's own layers (G.layer) get the
  * style in their key here.
  *
  *   install(G)       once, at start (G = kit gauges)
@@ -21,7 +21,7 @@ const R = require('./kit/record');
 const C = require('./kit/canvas');
 
 const MAP = {
-    // QM gold -> M blue
+    // Schnimo gold -> M blue
     f5b814: '2c8dff', ffd24d: '7cc0ff', ffc21a: '4aa3ff', ffd21e: '4aa3ff', '2e2509': '0b1d3d', '2a230b': '0a1a37', fff3cf: 'd8ebff',
     // warm cream / greys of the text -> cool white / blue greys
     f4f0e6: 'eef4ff', cfcbc2: 'c6d2e6', d9d5cc: 'd3dcec', '9ea2a9': '8fa3c4', '9aa2ab': '8aa0c2', '6b6f76': '5f7394', '5a5e66': '4f6488', '4a4e55': '3f5378',
@@ -209,17 +209,17 @@ function install(G) {
     wrap(R.Recorder && R.Recorder.prototype);
     wrap(C.Canvas && C.Canvas.prototype);
     wrap(C.ScaledCanvas && C.ScaledCanvas.prototype);
-    // QM's own cached layers: keyed by the style too, so a switch redraws them
+    // Schnimo's own cached layers: keyed by the style too, so a switch redraws them
     if (G && typeof G.layer === 'function' && !G.layer.__qmStyle) {
         const orig = G.layer;
         G.layer = function (key, w, h, draw, textScale) { return orig.call(this, key + (enabled ? '|ms' : ''), w, h, draw, textScale); };
         G.layer.__qmStyle = true;
     }
-    // QM's pictures (turbo, exhaust tips) on the glass panels: their backgrounds keyed to the glass (qm_mglass.js)
+    // Schnimo's pictures (turbo, exhaust tips) on the glass panels: their backgrounds keyed to the glass (qm_mglass.js)
     require('./qm_mglass').installImages(R, C);
     // the kit's panels (the pages kept from M Vitals): the M Sport glass under each (qm_mglass.js), via the kit's hook
     if (G && !G.panelUnder) G.panelUnder = (cv, x, y, w, h) => { if (enabled) require('./qm_mglass').glass(cv, x, y, w, h, 0, false); };
-    // the kit's panel titles as QM's own: capitals, Inter Medium, tracked, dimmed, smaller where a long one would run
+    // the kit's panel titles as Schnimo's own: capitals, Inter Medium, tracked, dimmed, smaller where a long one would run
     // past the panel (as the M cluster labels its readouts)
     if (G && !G.panelTitle) G.panelTitle = (cv, s, x, y, maxW, t) => {
         if (!enabled) { cv.text(s, x, y, 26, t.text, { font: 'bold' }); return; }

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_guard.js - Queensland Motorsport's safety gate for diagnostic (UDS / OBD) requests.
+ * qm_guard.js - Schnimo's safety gate for diagnostic (UDS / OBD) requests.
  *
  * Every request the app sends to a control unit goes through Diag.send. This wraps it so that only
  * reading services pass: OBD 01 02 03 06 07 09 0A, UDS 19 (read fault memory), 22 (read data by

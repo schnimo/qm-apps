@@ -1,7 +1,7 @@
 'use strict';
 /**
  * qm_wheel.js - the steering-wheel shortcut (setting wheelHold, Off by default): HOLD the cruise control's Cancel key
- * and QM opens / closes the exhaust flap, switches the MHD map, starts / stops or marks a log, or flips Max Cooling,
+ * and Schnimo opens / closes the exhaust flap, switches the MHD map, starts / stops or marks a log, or flips Max Cooling,
  * the cabin light, the boost light, the cluster widget or the HUD (setting wheelAction).
  *
  * Adapted from the MGU App Kit's apps/live_adjustments/cancel_hold.js (MIT, cauliflowermossgrape/idrive7-apps,

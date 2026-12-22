@@ -106,7 +106,7 @@ const Mg1ElAgk = {
                 if (u.ger && (u.viaGer || !(r && r.ok))) { const g = await to(GER.oem); if (!(r && r.ok)) r = g; }
                 u.viaGer = false;
             } else if (u.gerFirst && u.ger) {
-                // (QM) this unit took the controlled flap last time and refused the plain job: straight to it
+                // (Schnimo) this unit took the controlled flap last time and refused the plain job: straight to it
                 // (each refused try cost a round trip on every press)
                 r = await to(GER[kind]); how = ' (controlled flap)'; u.viaGer = !!(r && r.ok);
                 if (!u.viaGer) { u.gerFirst = false; if (u.el) r = await to(req); }

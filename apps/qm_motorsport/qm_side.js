@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_side.js - the design's left page rail: the Queensland Motorsport badge on top, then the pages as icon + name,
+ * qm_side.js - the design's left page rail: the Schnimo badge on top, then the pages as icon + name,
  * the open one gold with a glowing gold bar at its left edge. On iDrive 8 the page is centred on a much wider
  * screen; the rail goes in the empty room on its left (main.js works out the room from cv.place), so the pages
  * keep their full width. Drawn by the caller inside its transform (local x 0 = the screen area's left edge).

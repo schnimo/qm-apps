@@ -1,7 +1,7 @@
 'use strict';
 /**
  * qm_checkin.js - the anonymous install count (setting statsShare, on; Settings, System). Once a day, when the car
- * has internet (the Store's uplink), QM tells Queensland Motorsport's counter that one more car runs it today.
+ * has internet (the Store's uplink), Schnimo tells Schnimo's counter that one more car runs it today.
  *
  * What one report holds, and nothing else: the app's version, iDrive 7 or 8, whether it is this install's first
  * report ever and its first this month. No id of any kind (no car, head unit, VIN, install number), no location, no

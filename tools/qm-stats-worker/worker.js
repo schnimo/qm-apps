@@ -1,7 +1,7 @@
 /**
- * QM install counter (Cloudflare Worker + one KV namespace bound as STATS).
+ * Schnimo install counter (Cloudflare Worker + one KV namespace bound as STATS).
  *
- *   POST /report  {app, v, hmi, first, firstMonth}   from the QM app, once a car a day (qm_checkin.js)
+ *   POST /report  {app, v, hmi, first, firstMonth}   from the Schnimo app, once a car a day (qm_checkin.js)
  *   GET  /        a small page with the totals        GET /stats.json  the same as JSON
  *
  * Kept: only counters per day and month (cars today, new installs, cars this month; per version and iDrive 7 / 8).
@@ -50,9 +50,9 @@ function page(t) {
     const row = (a, b) => '<tr><td>' + a + '</td><td><b>' + b + '</b></td></tr>';
     const v = Object.keys(t.thisMonth.versions).sort().reverse().map((k) => row('v' + k, t.thisMonth.versions[k])).join('');
     const d = t.last7.map((x) => row(x.day, x.cars + ' cars · ' + x.newInstalls + ' new')).join('');
-    return '<!doctype html><meta name="viewport" content="width=device-width"><title>QM installs</title>' +
+    return '<!doctype html><meta name="viewport" content="width=device-width"><title>Schnimo installs</title>' +
         '<style>body{font:16px system-ui;background:#0b0c0e;color:#f4f0e6;margin:24px}h1{color:#f5b814;font-size:22px}td{padding:4px 14px 4px 0}h2{font-size:15px;color:#9ea2a9;margin-top:22px}</style>' +
-        '<h1>Queensland Motorsport app</h1><table>' + row('Installs ever', t.installsEver) + row('Cars this month', t.thisMonth.cars + ' (iDrive 7 ' + t.thisMonth.iDrive7 + ' · iDrive 8 ' + t.thisMonth.iDrive8 + ')') +
+        '<h1>Schnimo app</h1><table>' + row('Installs ever', t.installsEver) + row('Cars this month', t.thisMonth.cars + ' (iDrive 7 ' + t.thisMonth.iDrive7 + ' · iDrive 8 ' + t.thisMonth.iDrive8 + ')') +
         row('Cars today', t.today.cars) + row('New this month', t.thisMonth.newInstalls) + '</table><h2>LAST 7 DAYS</h2><table>' + d + '</table><h2>VERSIONS THIS MONTH</h2><table>' + v + '</table>';
 }
 

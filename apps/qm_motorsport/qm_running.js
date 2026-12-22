@@ -3,11 +3,11 @@
  * qm_running.js - "Running on the car" (Settings): which apps and head-unit tools are installed, which run now,
  * which follow the kit's Stop all, and where the cluster and the HUD stand.
  *
- * Apps: the folders beside QM's own (the head unit keeps every app in one folder). Tools: /var/opt/<id>/current
+ * Apps: the folders beside Schnimo's own (the head unit keeps every app in one folder). Tools: /var/opt/<id>/current
  * (the Store's deploy tool installs each there). Running: a process whose command line names that folder (/proc).
  * Follows Stop all: an app built on the MGU App Kit (it carries kit/panic.js). Cluster and HUD: cluster-render's
- * /run/cluster-render/status.txt. What the head unit doesn't let QM read is shown as not known, never guessed.
- * QM cannot close another app (the head unit doesn't allow it): Stop all stops the kit apps' work on the car.
+ * /run/cluster-render/status.txt. What the head unit doesn't let Schnimo read is shown as not known, never guessed.
+ * Schnimo cannot close another app (the head unit doesn't allow it): Stop all stops the kit apps' work on the car.
  *
  *   const R = require('./qm_running');
  *   R.scan()            // { apps: [{ id, title, running, kit, self }], tools: [{ id, title, running, store }], cluster, procs }
@@ -47,7 +47,7 @@ function titleOf(dir, id) {
         if (!s) continue;
         try { const j = JSON.parse(s); const t = j.title || j.name || (j.app && j.app.title); if (t && typeof t === 'string') return t; } catch (e) { /* not json */ }
     }
-    return id === SELF_ID ? 'QLD Motorsport' : id;
+    return id === SELF_ID ? 'Schnimo' : id;
 }
 
 function scan() {

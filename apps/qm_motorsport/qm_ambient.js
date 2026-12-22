@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_ambient.js - Queensland Motorsport "boost light": the car's interior ambient light follows boost and revs.
+ * qm_ambient.js - Schnimo "boost light": the car's interior ambient light follows boost and revs.
  *
  *   - Off by default (setting ambientBoost). On: the driver's own colour normally, the boost colour while boost is
  *     over half the boost limit, the peak colour at 85 % of it or at the shift point (setting ambientShift), and the

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_music.js - the Queensland Motorsport LIGHT MUSIC page: your own light show on a beat grid, played in time
+ * qm_music.js - the Schnimo LIGHT MUSIC page: your own light show on a beat grid, played in time
  * with a song's tempo. FOR PRIVATE PROPERTY ONLY, parked (the same gate as the LIGHTS tab, qm_lights.js).
  *
  *   The grid : the car's lights (rows) x 16 steps (columns); tap a square to light that light on that step.

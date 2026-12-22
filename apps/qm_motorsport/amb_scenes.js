@@ -12,7 +12,7 @@
  *   pulse      red for 1.5 s, then the colour (Sport)
  * speed: 1 slow, 2 normal, 3 fast.
  *
- * Queensland Motorsport's kinds (qm_cabin.js; this file is the MGU App Kit's Ambient config scenes.js, MIT):
+ * Schnimo's kinds (qm_cabin.js; this file is the MGU App Kit's Ambient config scenes.js, MIT):
  *   zones      the dash, the doors, the floor (footwells, pockets, handles) and the console each their own colour
  *              (scene.zones: { dash, doors, floor, console }: rgb)
  *   cycle      the cabin stepping through scene.palette (rgb list), one colour every 2.5 s
@@ -109,7 +109,7 @@ function lightAt(scene, light, t) {
         return { rgb: (left ? ph === 0 : ph === 1) ? [254, 0, 0] : [0, 40, 254], bright: base.bright };
     }
     case 'candy': {
-        // Christmas (QM's easter egg, 10 s): the whole cabin flashing red / white (every light the same colour: one
+        // Christmas (Schnimo's easter egg, 10 s): the whole cabin flashing red / white (every light the same colour: one
         // write a bus a beat, so the beat keeps up), every fourth beat the two sides split red and white; the last
         // 1.5 s a white glow fading down before the light goes back to what it was
         const end = scene.ms || 10000;

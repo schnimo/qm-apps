@@ -1,8 +1,8 @@
 'use strict';
 /**
- * Queensland Motorsport - live race dash for iDrive 8 (MGU), in the QM Gold theme.
+ * Schnimo - live race dash for iDrive 8 (MGU), in the Gold theme.
  *
- * Based on M Vitals from the MGU App Kit (cauliflowermossgrape/idrive7-apps, MIT); the QM Dash page
+ * Based on M Vitals from the MGU App Kit (cauliflowermossgrape/idrive7-apps, MIT); the Schnimo Dash page
  * and theme are in qm_dash.js.
  *
  * Pages (button "Next page"):
@@ -18,7 +18,7 @@
  * With no car attached (the VM, or the unit on the bench) demo data can drive
  * the gauges; a DEMO badge is drawn whenever it does.
  */
-// first: a throw in any timer (QM's or the kit's) is logged and QM goes on, never ended by it (qm_safe.js)
+// first: a throw in any timer (Schnimo's or the kit's) is logged and Schnimo goes on, never ended by it (qm_safe.js)
 const QMSafe = require('./qm_safe');
 QMSafe.install();
 const fs = require('fs');
@@ -35,29 +35,12 @@ const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
 let cabin = null;
 let xmasAt = 0, clusterOut = null;
-// the egg's wallpaper (qm_xmas_mesh.js: ~350,000 colour-blended triangles) in 12 strips, a layer each (~1 MB to
-// send each). Recorded and sent ahead, one strip a frame from 45 s after the start (xmasWarm), so the egg waits for nothing.
-const XSTRIPS = 12;
-let xmasSt = null, xmasStKey = '', xmasWarm = 0, xmasWarmOn = false;
-/** the strips for a page w x h shown at the renderer's scale p */
-function xmasPlan(w, h, p) {
-    const key = w + 'x' + h + '@' + p;
-    if (xmasStKey !== key) { xmasStKey = key; xmasSt = QMXmas.wallStrips(Math.round(w * p), Math.round(h * p), XSTRIPS); xmasWarm = 0; }
-    return xmasSt;
-}
-/** strip i's layer (in the page's units: the renderer renders it at p itself), recorded once (asked for each time:
- * the layer cache gives it back, or makes it again if it was ever let go) */
-function xmasStrip(i, p) {
-    if (!xmasSt) return null;
-    const st = xmasSt;
-    return G.layer('qm.xmas.wall.' + xmasStKey + '.' + i, Math.ceil((st.d[i + 1] - st.d[i]) / p) + 1, Math.ceil(st.dh / p) + 1, (c) => QMXmas.drawWallStrip(c, st, i, p)) || null;
-}
 let tuneBusy = () => false;
 let stopAllOn = false;
-let hudMenu = null;          // QM's menu on the HUD (qm_hudmenu.js), once the wheel is set up
+let hudMenu = null;          // Schnimo's menu on the HUD (qm_hudmenu.js), once the wheel is set up
 let coolDown = null;         // the turbo cool-down timer (qm_cooldown.js)
 let wheelView = null;             // (the steering-wheel shortcut's state for Settings: qm_wheel.js)
-let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: QM sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
+let driveNow = null;              // (the driving mode the car reports: the big cluster widget follows the cluster's layout by it)            // (Stop all pressed in any app of the kit: Schnimo sends nothing to the car meanwhile)      // (set once the tune control exists: the fuel poll holds off while it sends)
 const QMAmbient = require('./qm_ambient');
 const QMEx = require('./qm_exhaust');
 const QMLive = require('./qm_live');
@@ -81,7 +64,7 @@ const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./contr
 const { TuneControl } = require('./tune');
 const { AutoFlap } = require('./auto');
 QM.registerTheme(require('./kit/themes'));
-require('./qm_fontswap').install();      // QM's type in the M-cluster style (Michroma + Inter), this app only
+require('./qm_fontswap').install();      // Schnimo's type in the M-cluster style (Michroma + Inter), this app only
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
@@ -565,7 +548,7 @@ mgu.run({
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
         let logger = null, loggerSeen = 0, ambient = null, pulls = null, predictor = null, demoPredictor = null, zuzu = null, demoZuzu = null, zuzuCool = '', faults = null, lights = null;
-        let showSet = false;     // the QM settings page open (page menu: SETTINGS)
+        let showSet = false;     // the Schnimo settings page open (page menu: SETTINGS)
         const setState = { group: 'Quick settings', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
         let fuelSeen = 0, qmSeen = 0, engineSeen = 0, liveSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
@@ -896,8 +879,8 @@ mgu.run({
 
         /* ---------- drawing ---------- */
         // the app's one look: M Sport (the BMW M cluster's style: M blue / red / white on navy glass, Michroma numbers and Inter text,
-        // the plain-white QM badge). The kit theme setting stays hidden and is held on QM M Sport (a theme picked
-        // before, QM Gold included, is set back).
+        // the plain-white Schnimo badge). The kit theme setting stays hidden and is held on M Sport (a theme picked
+        // before, Gold included, is set back).
         const applyStyle = () => {
             QMStyle.enable(true); QMFont.enable(true);
             if (settings.get('theme') !== 'qm_msport') settings.set('theme', 'qm_msport');
@@ -938,7 +921,7 @@ mgu.run({
                 offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: QMShare.state().shared ? 'OBD SHARED' : '',
                 pick: (i) => {
                     QMMotion.pulse('rail.' + i);     // the press answers on the icon (qm_side.js)
-                    if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the QM settings page
+                    if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the Schnimo settings page
                     showSet = false; page = i; return render();
                 } });
             cv.xf();
@@ -947,14 +930,14 @@ mgu.run({
             // with the rail the kit shows no header (app.json "header": false); its tabs come back over the settings
             G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }, QMShare.state().shared && { text: 'OBD SHARED' }]);
             const compact = !side && TAB_NAMES().length > 6, sh = QMShare.state().shared;
-            // (the tabs fill the header, iDrive 7: with the OBD SHARED badge there is no room left for the QM badge)
+            // (the tabs fill the header, iDrive 7: with the OBD SHARED badge there is no room left for the Schnimo badge)
             if (!cv.chrome && !(compact && sh)) QM.drawBrand(cv, t, 1576 - (usingDemo() ? 106 : 0) - (sh ? 168 : 0), G, compact);   // (iDrive 7: the badge alone, clear of the tabs)   // the kit's own header (chrome) shows the app's name itself
         }
 
         /*
          * The sport display's power is checked at rest: a car that sends a high % while it stands with the engine
          * making no torque (an XM, a plug-in hybrid, showed 285 hp parked: its sport display isn't 0-100 % of the
-         * engine) doesn't mean what QM reads, so torque x rpm takes over for the drive.
+         * engine) doesn't mean what Schnimo reads, so torque x rpm takes over for the drive.
          */
         let sportRestAt = 0, sportOff = false;
         function sportPlausible(d) {
@@ -1071,7 +1054,7 @@ mgu.run({
             mhdSettings: () => { showSet = true; setState.group = 'Quick settings'; setState.page = 0; setState.pick = 'tuner'; setState.pickPage = 0; return render(); },
         };
         /*
-         * Steering-wheel shortcut (qm_wheel.js, Off unless turned on in Settings): hold the cruise Cancel key and QM
+         * Steering-wheel shortcut (qm_wheel.js, Off unless turned on in Settings): hold the cruise Cancel key and Schnimo
          * switches the exhaust flap or the MHD map, Sport on / back (experimental), starts / stops (or marks) a log, Max
          * Cooling, the cabin light, the boost light, the cluster widget or the HUD. Only while the car's live data is there (ignition on), never
          * while Stop all is on; the flap and the map go through the same presses as the screen's buttons.
@@ -1159,7 +1142,7 @@ mgu.run({
                 await autoFlap.press(next);
                 return 'exhaust ' + (next === 'OEM' ? 'to the car' : next.toLowerCase());
         };
-        /* QM's menu on the HUD (qm_hudmenu.js): opened by the Cancel-key shortcut (wheelAction hudMenu), worked with the
+        /* Schnimo's menu on the HUD (qm_hudmenu.js): opened by the Cancel-key shortcut (wheelAction hudMenu), worked with the
          * steering wheel's roller; what it offers follows what is set up (MHD only when armed, the log's mark while
          * recording); 'on' marks what is on now */
         const menuItems = () => {
@@ -1221,7 +1204,7 @@ mgu.run({
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain(), found: () => cabin.foundList(), probe: () => cabin.probeLines() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), clusterKind: () => (clusterOut && clusterOut.kind ? clusterOut.kind() : ''), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: QM reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'QM' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain(), found: () => cabin.foundList(), probe: () => cabin.probeLines() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), clusterKind: () => (clusterOut && clusterOut.kind ? clusterOut.kind() : ''), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: Schnimo reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'Schnimo' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
@@ -1338,7 +1321,7 @@ mgu.run({
             try { QM.drawRails(cv, t, d, qmOpts()); } catch (e) { log.warn('rails: ' + (e && e.message || e)); }
         }
 
-        /* Live view (qm_live.js): QM's turbo and port-injection drawings moving with the car, in place of the Engine page */
+        /* Live view (qm_live.js): Schnimo's turbo and port-injection drawings moving with the car, in place of the Engine page */
         const liveSt = { tab: 'turbo' };
         /** The engine unit's codes from the last fault scan (its own and the OBD ones), for the Live view's sensors. */
         function engineCodes() {
@@ -1480,7 +1463,7 @@ mgu.run({
                 const g = tiles[i];
                 if (g.draw) g.draw(cv, t, b.x, b.y, b.w, b.h);
                 else {
-                    // the kit's tile with QM's trend in place of its trace (qm_trend.js: fill, state colours, a dot at now)
+                    // the kit's tile with Schnimo's trend in place of its trace (qm_trend.js: fill, state colours, a dot at now)
                     const gg = Object.assign({ size: b.h > 200 ? 100 : 64 }, g, { history: null });
                     G.stat(cv, t, b.x, b.y, b.w, b.h, gg);
                     QMTrend.statTrend(cv, t, b.x, b.y, b.w, b.h, gg, g.history);
@@ -1789,20 +1772,11 @@ mgu.run({
                 else {
                     [drawQmPage, drawExhaustPage, drawLivePage, drawThermal, drawFuel, drawLoggerPage, drawTunePage, drawFaultsPage, drawMix][page](cv, t, d);
                     if (page > 2 && page < 5) drawRailsPage(cv, t, d);
-                }     // QM side panels in the room beside the M Vitals pages
+                }     // Schnimo side panels in the room beside the M Vitals pages
             } finally { QMMotion.fade(); }
             drawSidePage(cv);
             header(cv, t);
             warmPages(cv, t, d);
-            // the egg's wallpaper made ahead: one strip a frame recorded and sent (blitted where nothing shows)
-            if (xmasWarmOn && side && !xmasAt && typeof cv.blit === 'function' && G.layer) {
-                try {
-                    if (xmasPlan(side.W, side.bottom, side.s) && xmasWarm < XSTRIPS) {
-                        const L = xmasStrip(xmasWarm++, side.s);
-                        if (L) { cv.xf(); cv.clip(0, 0, 0, 0); cv.blit(L, 0, 0); cv.noclip(); }
-                    }
-                } catch (e) { xmasWarmOn = false; log.warn('xmas: ' + e); }
-            }
             // the Christmas easter egg over the whole screen, 10 s
             if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
                     // the badge: a layer of runs over the night sky's middle colour, scaled up with the recorder's xf
@@ -1815,19 +1789,7 @@ mgu.run({
                     const XW = side ? side.W : W, XH = side ? side.bottom : H;
                     // the still sky, moon and hills: one layer, drawn once for this size
                     const bg = (c) => { if (typeof c.blit === 'function' && G.layer) c.blit(G.layer('qm.xmas.bg.' + XW + 'x' + XH, XW, XH, (l) => QMXmas.drawBackground(l, XW, XH)), 0, 0); else QMXmas.drawBackground(c, XW, XH); };
-                    // QM's own Christmas wallpaper covering the screen: its strips (made ahead, the renderer keeps them)
-                    const image = typeof cv.blit === 'function' && G.layer ? (c) => {
-                        // the layer in the page's own units: the renderer draws it at the screen's scale itself
-                        // (a layer is rendered at the placement's scale and blitted 1:1; sized in screen pixels it was
-                        // scaled twice, over the renderer's 4096 px limit, and refused)
-                        if (!side || !xmasPlan(XW, XH, s0)) return QMXmas.drawBackground(c, XW, XH);
-                        for (let i = 0; i < XSTRIPS; i++) {
-                            const L = xmasStrip(i, s0);
-                            if (L) { c.xf(s0, ox0 + xmasSt.d[i], oy0); c.blit(L, 0, 0); }
-                        }
-                        c.xf(s0, ox0, oy0);
-                    } : null;
-                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg, image }); cv.xf(); } else xmasAt = 0; }
+                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg }); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
@@ -1844,8 +1806,8 @@ mgu.run({
             if (k === 'boostSource') { delete peak.boost; updBoost(); }
             if (k === 'page') page = pageIdx(settings.get('page'));
         });
-        // Queensland Motorsport on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
-        /* the Christmas easter egg (qm_xmas.js): the QM badge tapped 5 times within 3 s; 7 s on the HUD, the cluster
+        // Schnimo on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
+        /* the Christmas easter egg (qm_xmas.js): the Schnimo badge tapped 5 times within 3 s; 7 s on the HUD, the cluster
          * and the centre screen */
         const xmasTaps = [];
         function xmasTap() {
@@ -1881,22 +1843,21 @@ mgu.run({
                     pDec: pressU()[2],     // (the widget's boost: bar 2 decimals, psi 1, kPa 0)
                 };
             },
-            // QM's menu on the HUD while it is open (it takes the HUD)
+            // Schnimo's menu on the HUD while it is open (it takes the HUD)
             hudMenu: () => (hudMenu ? hudMenu.view() : null),
             // the turbo cool-down while it counts (HUD and widget), and its start / done once each (pop-ups)
             cool: () => (coolDown ? coolDown.view() : null),
             coolEvent: () => (coolDown ? coolDown.take() : null),
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);
-        setTimeout(() => { xmasWarmOn = true; }, 45000).unref();      // (the wallpaper's strips made and sent ahead from then: xmasWarm)
         // the cabin light (qm_cabin.js): any colour on the ambient light modules; nothing sent while it is off
         cabin = new QMCabin.Cabin({ signals: ctx.signals, log, settings, data: () => clusterSrc.data(false) });
         // held while the light show or the fault scan use the body controller's link (one request at a time)
         // (and during a pull, unless it is the boost colour: the pull's data comes first)
         setInterval(() => { if (cabin) cabin.hold('qm', !!((lights && (lights.running || lights.finding)) || (faults && faults.busy) || (pulls && pulls.active() && cabin.mode() !== 'boost'))); }, 500).unref();
-        // the climate bar feature is gone: QM taken out of any Overlays slot once, quietly (qm_strip.js)
+        // the climate bar feature is gone: Schnimo taken out of any Overlays slot once, quietly (qm_strip.js)
         setTimeout(() => { QMStrip.cleanup(log); }, 20000).unref();
-        setTimeout(() => { QMStrip.cleanup(log); }, 90000).unref();       // (again: Overlays may start after QM)
+        setTimeout(() => { QMStrip.cleanup(log); }, 90000).unref();       // (again: Overlays may start after Schnimo)
         // the ambient light follows boost and revs: settings ambientBoost, ambientShift, colours (qm_ambient.js)
         ambient = QMAmbient.start(ctx, {
             data: () => {
@@ -1905,22 +1866,22 @@ mgu.run({
             },
         });
         /*
-         * Safety (Stop all, the kit's panic.js): pressed in any app of the kit, QM gives the car back - the exhaust
+         * Safety (Stop all, the kit's panic.js): pressed in any app of the kit, Schnimo gives the car back - the exhaust
          * flap to the car (OEM), a light show stopped, the cabin light back to the car's colour - and sends nothing
-         * more to the car (engine-unit reads, flap, maps) until it is resumed. QM's own STOP ALL button
+         * more to the car (engine-unit reads, flap, maps) until it is resumed. Schnimo's own STOP ALL button
          * (Settings, Exhaust & Tune) presses it for every app. With an OBD tool seen on the port (qm_share.js) and the
-         * setting obdStopOthers on, QM holds Stop all for the other apps so they leave the engine unit alone, and lets
-         * go once the tool has gone; QM itself goes on, gently, meanwhile.
+         * setting obdStopOthers on, Schnimo holds Stop all for the other apps so they leave the engine unit alone, and lets
+         * go once the tool has gone; Schnimo itself goes on, gently, meanwhile.
          */
         const panic = ctx.panic || null;
         let obdHold = false;
         const mineForObd = (by) => obdHold && by === ctx.spec.id;
         ctx.panicQuiet = () => !!(panic && panic.on && mineForObd(panic.by));
         if (ctx.onPanic) ctx.onPanic((on, by) => {
-            if (on && mineForObd(by)) return;                        // our own hold for the OBD tool: QM goes on
+            if (on && mineForObd(by)) return;                        // our own hold for the OBD tool: Schnimo goes on
             stopAllOn = !!on;
-            if (!on) { log.info('stop all ended: QM goes on'); return; }
-            log.warn('stop all (from ' + by + '): QM gives the car back');
+            if (!on) { log.info('stop all ended: Schnimo goes on'); return; }
+            log.warn('stop all (from ' + by + '): Schnimo gives the car back');
             autoFlap.press('OEM').catch(() => {});
             if (lights) { try { lights.stop(); } catch (e) { /* stopped */ } }
             if (cabin) { try { if (cabin.lights && cabin.ours) cabin.lights.carColour(); cabin.hold('stopall', true); } catch (e) { /* gone */ } }

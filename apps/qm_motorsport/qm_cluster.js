@@ -1,24 +1,24 @@
 'use strict';
 /**
- * qm_cluster.js - Queensland Motorsport on the instrument cluster and the head-up display (iDrive 8),
+ * qm_cluster.js - Schnimo on the instrument cluster and the head-up display (iDrive 8),
  * through cluster-render (robertnisipeanu/idrive-apps, native/cluster-render; its client,
  * cluster_render_client.js, is MPL-2.0 and copied here unchanged).
  *
- *   - Cluster widget "QM Boost" (setting clusterWidget): one image layer on cluster-render's 'widget' target
+ *   - Cluster widget "Schnimo Boost" (setting clusterWidget): one image layer on cluster-render's 'widget' target
  *     (2240 x 896 canvas). The cluster shows it once the driver picks the renderer's entry in its widget menu.
  *     It is drawn inside the safe area of both cluster layouts (layout 4: 630x570 at 805,125; layout 5:
- *     612x527 at 814,170) and below the driver camera's cut-out (seen on a car): 600 x 470 at 820,215. Boost to 37 psi on a slanted LED bar, the QM wordmark,
+ *     612x527 at 814,170) and below the driver camera's cut-out (seen on a car): 600 x 470 at 820,215. Boost to 37 psi on a slanted LED bar, the Schnimo wordmark,
  *     oil / coolant / gearbox temperatures; at high boost the frame glows and shakes, a lift-off from high
  *     boost flashes "PSSHH!" (setting boostFx).
  *   - HUD (setting hud: off / on / test): one image layer on the 'hud' target (352 x 203 of its 353 on iDrive 8, above
- *     BMW's own speed bar). Shift lights, gear, and optionally boost, temperatures and the QM logo. Dark
+ *     BMW's own speed bar). Shift lights, gear, and optionally boost, temperatures and the Schnimo logo. Dark
  *     pixels are see-through on the glass, so everything is drawn on a transparent background. "test"
  *     draws a grid every 25 px with its coordinates, to photograph and measure the visible window.
  *   - Only the changed boxes of a frame are sent, at most 10 frames a second, nothing when the picture is
  *     the same. Never throws: an uncaught error would end the app.
  *   - The HUD claim (kit hud_claim.js) is held while the HUD shows, so other kit HUD apps give way.
  *   - Cluster popups (settings popups, popupStart): the 'popup' target, which the cluster shows by itself on a
- *     black middle and then goes back to the picked widget. The QM badge for a few seconds once per head-unit
+ *     black middle and then goes back to the picked widget. The Schnimo badge for a few seconds once per head-unit
  *     start (when the first live car data arrives), and warnings: overboost, oil or coolant hot, revving hard
  *     with cold oil. Each is drawn once and sent once; never from demo data.
  *
@@ -26,7 +26,7 @@
  *     src.data() -> { rpm, boost (psi or the unit shown), boostMax, pUnit, pDec (boost's decimals), oil, coolant, gearbox, tUnit,
  *                     torque (Nm), tqK (the unit picked per Nm), tqUnit, power, powerU, throttle, brake, lambda, iat,
  *                     T(c), gear (string), red (rpm), demo }
- *     src.hudMenu() -> null, or QM's HUD menu while it is open (qm_hudmenu.js view(): it takes the HUD)
+ *     src.hudMenu() -> null, or Schnimo's HUD menu while it is open (qm_hudmenu.js view(): it takes the HUD)
  *   out.status() -> a short line for the log;  out.stop()
  */
 const fs = require('fs');
@@ -43,7 +43,7 @@ const SHIFT_TONE = { green: '#3ddc84', blue: '#5aa9ff', amber: '#f5b814', red: '
 const TH = require('./qm_theme7');
 const MSTYLE = require('./qm_mstyle');
 const QMGlass = require('./qm_mglass');
-const BRAND = () => (MSTYLE.on() ? '#ff2b3d' : GOLD);
+const LOGO_BLUE = '#02bbf6';      // the Schnimo logo's blue square
 /** The size (<= size) at which txt fits maxW px: wider fonts (M Sport's Michroma) shrink instead of running into the next part. */
 function fitSize(cv, txt, size, maxW, font) { const w = cv.textWidth(String(txt), size, { font: font || 'num' }); return w > maxW && w > 0 ? Math.max(Math.round(size * 0.55), Math.floor(size * maxW / w)) : size; }     // the wordmark's MOTORSPORT: gold, or M red in M Sport
 let ClusterRender = null;
@@ -71,7 +71,7 @@ const BIG_N = { x: 740, y: 210, w: 840, h: 480 }, BIG_M = { x: 690, y: 210, w: 8
  * BMW's door view, normal layout, in this canvas's units): a band across the top from speed band to rev band, under
  * the camera notch; between the speed and gear tabs below it; then a body narrowing to the cluster's lower bar. The
  * tabs and the corners round the fuel and temperature gauges stay dark, as in BMW's view, so BMW's speed, gear and
- * gauges keep their black ground. QM's readings sit in the middle (FULL, between the tabs: they end about x 692 / 626
+ * gauges keep their black ground. Schnimo's readings sit in the middle (FULL, between the tabs: they end about x 692 / 626
  * and start about x 1628 / 1562); the parts either side are glass only, in two still layers (WINGS), sent once.
  */
 const SHAPE = [[403, 199], [1847, 199], [1952, 371], [1628, 371], [1562, 483], [1805, 483], [1650, 732], [606, 732], [448, 483], [626, 483], [692, 371], [319, 371]];
@@ -122,7 +122,7 @@ function liftGlass(c, ox) {
 /**
  * The full widget's glass (the app's M look: the panel's gradient over the whole shape, the hexagon pattern, the
  * outline, a top line and the M stripe) drawn into c, whose top left is (ox, oy) in the widget canvas: every piece is
- * cut from the one shape, so the middle and the wings meet with no seam. QM Gold: a dark panel with a thin gold line.
+ * cut from the one shape, so the middle and the wings meet with no seam. Gold: a dark panel with a thin gold line.
  */
 function hexPaint(c, ox, oy) {
     c.clear([0, 0, 0, 0]);
@@ -253,7 +253,7 @@ function packRects(d, w, rs) {
 const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 140, CREAM], [448, 160, GOLD], [460, 110, CREAM]];
 
 /**
- * Cluster widget, 600 x 500, after the design's centre display: the QM wordmark, boost number left with the
+ * Cluster widget, 600 x 500, after the design's centre display: the Schnimo wordmark, boost number left with the
  * slanted LED bar right (0-37 psi, cream -> gold -> orange -> red, taller to the right), "MAX BOOST" /
  * "PSSHH!" over the bar, the temperatures in a row under a rule. fx = { rush 0..1, psst bool, t ms }.
  * The glow, the flash and the shake are separate layers / offsets (no pixels per frame).
@@ -303,10 +303,10 @@ function drawWidget(cv, s, fx) {
             for (let k = 0; k < 6; k++) cv.fillRect(Math.round(x + k * len / 6), y, Math.ceil(len / 6), 2, c === GOLD ? [245, 184, 20, Math.round(a * (k + 1) / 6)] : [244, 240, 230, Math.round(a * (k + 1) / 6)]);
         });
     }
-    // the Queensland Motorsport badge, top middle
+    // the Schnimo badge, top middle
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, Math.round((W - bd.w) / 2), 8);
-    else cv.text('QUEENSLAND MOTORSPORT', W / 2, 42, 24, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
+    else cv.text('SCHNIMO', W / 2, 42, 24, CREAM, { align: 'center', font: 'bold', spacing: 0.15 });
     topRow(cv, s, W, bd ? bd.w : 300);
 
     // boost: number left, LED bar right
@@ -380,7 +380,7 @@ function ticks(max) {
     return out;
 }
 const tickTxt = (v) => (v % 1 ? String(Math.round(v * 100) / 100) : v.toFixed(0));     // (2.55 bar: "2.55", not "3")
-/** The QM badge h px high, its top at y, centred on cx (averaged down from the 100 px one, once per size and look). */
+/** The Schnimo badge h px high, its top at y, centred on cx (averaged down from the 100 px one, once per size and look). */
 const BADGES = {};
 function smallBadge(cv, cx, y, h) {
     const src = ART.get('badge100');
@@ -509,7 +509,7 @@ function drawRaceW(cv, s, fx) {
  * Made for the Big and Full widget, laid out from W and H so every size works: boost left (the throttle on its thin
  * inner ring, red while braking; the drive's peak and the ghost's boost as ticks across the ring), torque right (the
  * rpm on its inner ring, flashing at the redline; the power under the number; the drive's peak torque as a tick), the
- * QM badge between their tops, lambda between their feet, four temperatures in a row under them. Torque's scale ends
+ * Schnimo badge between their tops, lambda between their feet, four temperatures in a row under them. Torque's scale ends
  * at 600 Nm (or the unit's round number near it) and grows in steps past the drive's highest torque (s.tqPeak); its
  * ring runs white, gold, orange (white, blue, violet in M Sport) with no red, as torque is no warning. */
 const TW_A0 = -130, TW_A1 = 130;
@@ -744,8 +744,8 @@ function drawZuzuW(cv, s, fx) {
     const W = cv.w, H = cv.h, Y = (v) => Math.round(v * H / 533), z = s.zuzu || {}, x0 = 34, x1 = W - Math.round(470 * zuzuPlace({ x: 0, y: 0, w: W, h: H }).k) - 12, lw = x1 - x0;
     background(cv, 26, 240, 360, 30, 30, 120);
     smallBadge(cv, x0 + 32, Y(22), 78);
-    cv.text('ZUZU', x0 + 78, Y(60), fitSize(cv, 'ZUZU', 34, lw - 78, 'bold'), CREAM, { font: 'bold', spacing: 0.1 });
-    cv.text('LV ' + (z.level || 1) + ' ' + (z.title || ''), x0 + 78, Y(60) + 26, fitSize(cv, 'LV ' + (z.level || 1) + ' ' + (z.title || ''), 15, (lw - 82) * 0.82, 'bold'), GOLD, { font: 'bold', spacing: 0.15 });
+    cv.text('ZUZU', x0 + 92, Y(60), fitSize(cv, 'ZUZU', 34, lw - 92, 'bold'), CREAM, { font: 'bold', spacing: 0.1 });
+    cv.text('LV ' + (z.level || 1) + ' ' + (z.title || ''), x0 + 92, Y(60) + 26, fitSize(cv, 'LV ' + (z.level || 1) + ' ' + (z.title || ''), 15, (lw - 82) * 0.82, 'bold'), GOLD, { font: 'bold', spacing: 0.15 });
     const b = s.boost, max = s.boostMax || 37, peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), x0, Y(158), 16, '#bdb9b0', { font: 'bold', spacing: 0.35 });
     const bt = hold('cl.boost', boostTxt(b, s));
@@ -958,13 +958,13 @@ function drawFlash(cv, k) {
     else cv.roundRect(0, 0, cv.w, cv.h, Math.max(2, 26 * (k || 1)), [244, 240, 230, 255]);
 }
 
-/** The QM badge (qm_logo.js), decoded once: { w, h, d } as the canvas blits it. */
+/** The Schnimo badge (qm_logo.js), decoded once: { w, h, d } as the canvas blits it. */
 let LOGO = null;
 function logo() {
     if (LOGO === null) {
         try { const L = require('./qm_logo'); LOGO = { w: L.w, h: L.h, d: new Uint8Array(zlib.inflateSync(Buffer.from(L.z, 'base64'))) }; } catch (e) { LOGO = false; }
     }
-    return LOGO ? (MSTYLE.on() ? ART.whiten(LOGO) : LOGO) : null;     // M Sport: the plain-white badge
+    return LOGO || null;
 }
 
 /**
@@ -982,7 +982,7 @@ function drawPopup(cv, p) {
         if (!ms) for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
         const L = logo();
         if (L) cv.blit(L, Math.round((W - L.w) / 2), 34);
-        else { cv.text('QUEENSLAND', W / 2, 200, 56, CREAM, { align: 'center', font: 'bold' }); cv.text('MOTORSPORT', W / 2, 270, 56, BRAND(), { align: 'center', font: 'bold' }); }
+        else { cv.text('SCH', W / 2, 200, 56, CREAM, { align: 'center', font: 'bold' }); cv.text('NIMO', W / 2, 270, 56, LOGO_BLUE, { align: 'center', font: 'bold' }); }
         if (ms) mStripe(cv, W / 2 - 118, 358, 150, 5);       // the M stripe under the badge, as the app's header
         else cv.fillRect(W / 2 - 120, 360, 240, 3, GOLD);
         cv.text('READY TO RACE', W / 2, 414, 26, CREAM, { align: 'center', font: 'bold', spacing: 0.4 });
@@ -1057,20 +1057,19 @@ function drawCoolHud(cv, v) {
 
 /**
  * HUD, w x h (352 x 203 on iDrive 8), after the design's HUD builder: shift indicator across the top, RPM and
- * boost on the left, speed and the gold gear in the middle, oil / coolant / gearbox on the right, the QM
+ * boost on the left, speed and the gold gear in the middle, oil / coolant / gearbox on the right, the Schnimo
  * wordmark at the bottom. Dark pixels are see-through on the glass: transparent background.
  */
 function drawHud(cv, s, o, flash) {
     const W = cv.w, H = cv.h;
     cv.clear([0, 0, 0, 0]);
-    if (o.splash) {          // start-up, 4 s: the plain wordmark, big (white over gold, a gold underline)
-        const fs1 = Math.min(52, Math.floor(W / 7)), fw = cv.textWidth('QUEENSLAND', fs1, { font: 'bold', spacing: 0.06 });
-        const k = Math.min(1, (W - 24) / fw), size = Math.floor(fs1 * k), cy = H / 2;
-        cv.text('QUEENSLAND', W / 2, cy - 6, size, '#f7f4ec', { align: 'center', font: 'bold', spacing: 0.06 });
-        cv.text('MOTORSPORT', W / 2, cy + size * 0.95, size, BRAND(), { align: 'center', font: 'bold', spacing: 0.06 });
-        const uw = cv.textWidth('MOTORSPORT', size, { font: 'bold', spacing: 0.06 });
-        if (MSTYLE.on()) mStripe(cv, W / 2 - uw / 2 + 8, cy + size * 0.95 + 8, Math.round((uw - 30) * 0.62), 5);     // the M stripe, as the app's
-        else seg(cv, W / 2 - uw / 2 + 8, cy + size * 0.95 + 8, uw - 8, 5, GOLD);
+    if (o.splash) {          // start-up, 4 s: the one-line logo, big, underlined
+        const L = ART.line(Math.min(400, W - 24)), y0 = Math.round(H / 2 - 30), x0 = L ? Math.round((W - L.w) / 2) : 12;
+        if (L) cv.blit(L, x0, y0);
+        else cv.text('SCHNIMO', W / 2, y0 + 40, 44, CREAM, { align: 'center', font: 'bold' });
+        const uy = y0 + (L ? L.h : 44) + 12;
+        if (MSTYLE.on()) mStripe(cv, x0, uy, Math.round((W - 2 * x0) * 0.56), 5);     // the M stripe, as the app's
+        else seg(cv, x0, uy, W - 2 * x0, 5, GOLD);
         return;
     }
     // two bars across the top: RPM (to the redline, flashing red there) and boost (to the boost limit)
@@ -1130,23 +1129,22 @@ function drawHud(cv, s, o, flash) {
             cv.text(hold('hud.t.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), rx - uw - 3, y + 10, 24, CREAM, { align: 'right', font: 'num' });
         });
     }
-    // bottom: the QM wordmark with the flag
+    // bottom: the Schnimo wordmark with the flag
     if (o.logo) {
-        // plain wordmark: QUEENSLAND cream, MOTORSPORT gold; it grows with boost (o.logoSize 15..22)
-        const fs = o.logoSize || 15, y = H - 8;
-        const qw = cv.textWidth('QUEENSLAND ', fs, { font: 'bold', spacing: 0.2 }), mw = cv.textWidth('MOTORSPORT', fs, { font: 'bold', spacing: 0.2 }), x0 = Math.round((W - qw - mw) / 2);
-        cv.text('QUEENSLAND ', x0, y, fs, '#f7f4ec', { font: 'bold', spacing: 0.2 });
-        cv.text('MOTORSPORT', x0 + qw, y, fs, BRAND(), { font: 'bold', spacing: 0.2 });
-        if (MSTYLE.on()) mStripe(cv, x0, y - fs - 8, 34, 3);       // the M stripe over the wordmark's start, as on the app's cards
+        // the one-line logo; it grows with boost (o.logoSize 15..22)
+        const fs = o.logoSize || 15, L = ART.line(fs * 7), lw = L ? L.w : fs * 6, x0 = Math.round((W - lw) / 2), y = H - 8;
+        if (L) cv.blit(L, x0, y - L.h);
+        else cv.text('SCHNIMO', W / 2, y, fs, CREAM, { align: 'center', font: 'bold', spacing: 0.2 });
+        if (MSTYLE.on()) mStripe(cv, x0, y - fs - 8, 34, 3);       // the M stripe over the logo's start, as on the app's cards
     }
 }
 
 /** HUD test pattern: lines every 25 px with their coordinates, a frame round the edge. */
 /**
- * The QM guide strip: cluster-render's 'guide' target (the cluster's guiding panel, 702 x 213, top centre over the
+ * The Schnimo guide strip: cluster-render's 'guide' target (the cluster's guiding panel, 702 x 213, top centre over the
  * map; the cluster shows it as soon as it is offered). o.mode 'shift': only the shift lights, from 65 % of the redline,
  * nothing (see-through) below; 'full': a dark slanted plate with the shift lights across the top, boost big in the
- * middle on its own bar, oil left, intake air right and the QM wordmark. flash: the redline blink's phase.
+ * middle on its own bar, oil left, intake air right and the Schnimo wordmark. flash: the redline blink's phase.
  */
 const GUIDE_DEFAULT = { w: 702, h: 213 };
 function drawGuide(cv, s, o, flash) {
@@ -1202,8 +1200,8 @@ function drawGuide(cv, s, o, flash) {
     side(70, 'left', 'OIL', s.oil, isNum(s.oil) && s.oil >= 125);
     side(W - 70, 'right', 'INTAKE', s.iat, isNum(s.iat) && s.iat >= 60);
     // the wordmark under the bar
-    cv.text('QUEENSLAND', W / 2 - 4, 190, 14, '#f7f4ec', { font: 'bold', spacing: 0.12, align: 'right' });
-    cv.text('MOTORSPORT', W / 2 + 4, 190, 14, BRAND(), { font: 'bold', spacing: 0.12 });
+    const L = ART.line(100);
+    if (L) cv.blit(L, Math.round((W - L.w) / 2), 190 - L.h);
 }
 
 function drawHudTest(cv) {
@@ -1247,7 +1245,7 @@ function start(ctx, src) {
     const sportLayout = (s) => { const L = settings.get('clusterLayout') || 'auto'; if (L !== 'auto') return L === 'sport'; const m = s && s.driveName; return !!(m && SPORT.test(m)); };
     let lastS = null;
     const geo = () => { const z = settings.get('clusterSize'); return z === 'full' ? (id7 ? WIDE7 : FULL) : z === 'big' ? (id7 ? WIDE7 : sportLayout(lastS) ? BIG_M : BIG_N) : z === 'wide' ? (id7 ? WIDE7 : WIDE) : (id7 ? W7 : WIDGET); };
-    // (the QM cluster theme on iDrive 7, qm_theme7.js: on the panel, over the middle column)
+    // (the Schnimo cluster theme on iDrive 7, qm_theme7.js: on the panel, over the middle column)
     let themeOn = false, known8 = false;
     const popT = () => (themeOn ? 'panel' : id7 ? 'map' : 'popup');
     const popG = () => (themeOn ? TH.LAYOUT.pop : id7 ? W7 : WIDGET);
@@ -1262,11 +1260,11 @@ function start(ctx, src) {
      * Where the widget goes (setting clusterMode): 'always' draws it on the cluster's popup target, which asks the
      * cluster to show it by itself (focus) on a black middle, so it comes back by itself after a drive mode / layout
      * change; 'menu' on the widget target, shown once picked in the cluster's widget menu. The cluster itself forgets
-     * that pick on a layout change, so QM's layer asks cluster-render to remember it (`remember`, 0.9.13 and later;
+     * that pick on a layout change, so Schnimo's layer asks cluster-render to remember it (`remember`, 0.9.13 and later;
      * an older service ignores the field): the widget comes back after a wake, a layout change, a warning or a pop-up,
      * until the driver picks another widget. Warnings and the pull report still pop up over it.
      */
-    // (Cluster background, a test: the QM cluster backgrounds tool, tools/qm-cluster-bg, adds widget targets with the
+    // (Cluster background, a test: the Schnimo cluster backgrounds tool, tools/qm-cluster-bg, adds widget targets with the
     // cluster's own artwork blacked out behind them; used when the cluster-render service names them)
     const wTarget = () => {
         if (id7) return 'map';
@@ -1322,14 +1320,14 @@ function start(ctx, src) {
     let splashUntil = 0, lastReport = null, welcomed = false, connectedAt = 0;
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
-    // QM's menu on the HUD (qm_hudmenu.js) while it is open: it takes the HUD, on or off in Settings
+    // Schnimo's menu on the HUD (qm_hudmenu.js) while it is open: it takes the HUD, on or off in Settings
     const menuView = () => (typeof src.hudMenu === 'function' ? src.hudMenu() : null);
     // the turbo cool-down (qm_cooldown.js) while it counts: on the HUD (when the HUD is on) and in the widget
     const coolView = () => (typeof src.cool === 'function' ? src.cool() : null);
     const want = () => ({
         widget: settings.get('clusterWidget') === 'on',
         hud: menuView() ? 'menu' : (settings.get('hud') || 'off') !== 'off' && settings.get('hud') !== 'test' && coolView() ? 'cool' : settings.get('hud') || 'off',
-        // (iDrive 7 only: the whole cluster in QM's design; handed back to the car while Stop all is on)
+        // (iDrive 7 only: the whole cluster in Schnimo's design; handed back to the car while Stop all is on)
         theme: (settings.get('clusterTheme7') || 'car') !== 'car' && !(ctx.panic && ctx.panic.on),
         popups: settings.get('popups') !== false,
         start: settings.get('popupStart') !== false,
@@ -1370,7 +1368,7 @@ function start(ctx, src) {
             if (state !== 'shown' && holder && holder !== 'qm_motorsport') log.warn('cluster: ' + name + ' held by ' + holder + (reason ? ' (' + reason + ')' : ''));
             if (o && state === 'shown') { o.first = true; o.key = ''; }
             if (name === targetNow && state === 'shown') out.wings.forEach((ow) => { if (ow.layer) { ow.first = true; ow.key = ''; } });
-            // the HUD up (at the car's start: QM's layer is usually made while the cluster still boots and the HUD is
+            // the HUD up (at the car's start: Schnimo's layer is usually made while the cluster still boots and the HUD is
             // parked): a layer made before it was shown is made fresh now, as switching the HUD off and on did by hand
             // (the picture could stay slanted and out of place until then)
             // (and in the first minutes after the start, each time the HUD comes up: the cluster can show it more than once
@@ -1447,7 +1445,7 @@ function start(ctx, src) {
         const t = o.prev; o.prev = o.cur; o.cur = t;
     }
 
-    /* ---- the QM cluster theme on iDrive 7 (qm_theme7.js): the panel's layers, made once, then only what changed */
+    /* ---- the Schnimo cluster theme on iDrive 7 (qm_theme7.js): the panel's layers, made once, then only what changed */
     const TH_PARTS = ['bg', 'faceL', 'faceR', 'speed', 'gear', 'centre', 'bottom', 'face', 'brand', 'leds', 'revs', 'boost', 'lambda', 'left', 'right', 'thr', 'scale', 'call', 'bdet', 't0', 't1', 't2', 't3'];
     const TH_FX = ['nL', 'nR', 'arc', 'arcB', 'arcT', 'ladR', 'ladB', 'ladT', 'bar0', 'bar1', 'bar2', 'bar3'];     // the effect layers (needles, arcs, ladders)
     const th = { on: false, faceKey: '', style: '' };
@@ -1460,7 +1458,7 @@ function start(ctx, src) {
         // a popup shown over the design goes with it: on its own it kept the panel (the whole cluster) for its seconds
         [out.popup, out.xPop].forEach((o) => { if (o && o.layer && o.target === 'panel') { if (cr) drop(o); else o.layer = 0; } });
         th.on = false; th.faceKey = ''; th.style = '';
-        log.info('cluster: QM cluster theme off');
+        log.info('cluster: Schnimo cluster theme off');
     }
     const canv = (o, w, h) => { if (!o.cur) { o.cur = new Canvas(w, h); o.prev = new Canvas(w, h); } };
     /** a needle: an effect layer the renderer turns; to a new angle over 110 ms (one small message) */
@@ -1550,7 +1548,7 @@ function start(ctx, src) {
     function themeFrame(s, now) {
         const v = settings.get('clusterTheme7'), style = v === 'dials' ? 'dials' : v === 'ring' ? 'modern' : v === 'qm' ? 'race' : 'mdash';
         if (th.on && th.style !== style) themeDrop();
-        if (!th.on) { th.on = true; th.style = style; log.info('cluster: QM cluster theme (' + style + ') on the panel'); }
+        if (!th.on) { th.on = true; th.style = style; log.info('cluster: Schnimo cluster theme (' + style + ') on the panel'); }
         if (style === 'mdash') return themeMd(s, now);
         if (style === 'race') return themeRace(s, now);
         if (style === 'modern') return themeModern(s, now);
@@ -1584,7 +1582,7 @@ function start(ctx, src) {
         if (!th.centre.layer) themeDrop();
     }
 
-    /** the QM M dash (the default design; qm_theme7.js MDASH): glass panels, three ladders and four level bars lit by
+    /** the M dash (the default design; qm_theme7.js MDASH): glass panels, three ladders and four level bars lit by
      *  the renderer, the readouts as small layers with steady digits */
     const mdFs = {};
     const fsOf = (key, B, n, kind) => mdFs[key] || (mdFs[key] = TH.MDASH.ladderFS(B, n, kind));
@@ -1685,7 +1683,6 @@ function start(ctx, src) {
     function eggFrame(now) {
         if (!xmasAt || !connected || !cr) return;
         const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 50);
-        if (e < T.cluster[0]) XMAS.prepCluster(Canvas, WIDGET.w, WIDGET.h, 6);      // the cluster's picture, a slice a frame
         if (e >= T.hud[0] && e < T.hud[1]) {
             const o = out.xHud, hg = hudGeo();
             if (!o.cur) { o.cur = new Canvas(hg.cw, hg.ch); o.prev = new Canvas(hg.cw, hg.ch); }
@@ -1794,7 +1791,7 @@ function start(ctx, src) {
         if (w.hud !== 'off') {
             const o = out.hud, hg = hudGeo(), sz = { w: hg.cw, h: hg.ch };
             // made fresh: when shown after being made while parked (above), and 20 s and 60 s after the car's start
-            // (the cluster and the HUD settle after QM is up; a fresh layer and whole picture are cheap, 0.3 MB)
+            // (the cluster and the HUD settle after Schnimo is up; a fresh layer and whole picture are cheap, 0.3 MB)
             // (timed on the forward-only clock: the wall clock set while the car starts made them all go at once, or never)
             const m = mono();
             if (o.layer && startMono) SETTLE_MS.forEach((t, i) => { if (!(o.settled > i) && m - startMono > t) { o.settled = i + 1; if (o.madeAt < startMono + t) o.remake = o.remake || 'settle ' + t / 1000 + ' s'; } });
@@ -1823,7 +1820,7 @@ function start(ctx, src) {
             watch(o, 'hud', now);
         } else { drop(out.hud); claim.hold(false); }
 
-        // the QM guide strip (setting clusterGuide: off / shift / full): the cluster's guiding panel, top centre
+        // the Schnimo guide strip (setting clusterGuide: off / shift / full): the cluster's guiding panel, top centre
         // (iDrive 7 has no guide target: the strip goes at the top of the map area, and only while the widget is off)
         if (w.guide !== 'off' && !(id7 && w.widget) && !themeOn) {
             const o = out.guide, sz = id7 ? GUIDE_DEFAULT : (sizes.guide || GUIDE_DEFAULT), gT = id7 ? 'map' : 'guide';
@@ -1868,7 +1865,7 @@ function start(ctx, src) {
                 return label + ' ' + t.state + (t.reason ? ' (' + t.reason + ')' : '');
             };
             const parts = [];
-            if (themeOn) parts.push(part('QM cluster', 'panel'));
+            if (themeOn) parts.push(part('Schnimo cluster', 'panel'));
             else if (w.widget) parts.push(part('Widget', targetNow));
             if (w.hud !== 'off') parts.push(part('HUD', 'hud'));
             const bad = parts.filter((p) => !/shown$/.test(p)).length;

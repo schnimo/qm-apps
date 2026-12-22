@@ -1,5 +1,5 @@
 'use strict';
-/** Live view pictures (Queensland Motorsport's own drawings), pre-mixed over the panel colour (#15171b): the turbo
+/** Live view pictures (Schnimo's own drawings), pre-mixed over the panel colour (#15171b): the turbo
  * (base, the compressor wheel (the drawing's, its 9 blades alike, turned rigidly in the plane of its hand-drawn rim, hub still: sharp in 16 steps a blade, blurred in 8, flat out 1), the hot side glowing in 4 steps, the flow paths, the wastegate (rod sliding, lever turning on its shaft) at 0..100 % in 10 % steps) and
  * the intake manifold with its six port injectors. Each picture: a 256-colour palette (p, RGB) and one index a
  * pixel (i, deflated), both base64; x, y, w, h place a part on its base (base pixels). */

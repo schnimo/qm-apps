@@ -20,7 +20,7 @@ const LIGHTS = [
     ['brake', 'Brake'], ['reverse', 'Reverse'], ['rearFog', 'Rear fog'],
 ];
 const KNOWN = LIGHTS.map((l) => l[0]);
-// (QM: 'hazard' is the car's own hazard function once FIND HAZARDS found it, else both indicators, which the body
+// (Schnimo: 'hazard' is the car's own hazard function once FIND HAZARDS found it, else both indicators, which the body
 // controller plays as left then right)
 const REAL = KNOWN.filter((f) => f !== 'hazard');
 // (hz: the car's own hazard function is known (FIND HAZARDS, qm_lights.js): 'hazard' stays one request)

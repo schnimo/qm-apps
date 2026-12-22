@@ -1,33 +1,33 @@
-Queensland Motorsport apps: licence
+Schnimo apps: licence
 
-Copyright (c) 2026 Queensland Motorsport. All rights reserved.
+Copyright (c) 2026 Schnimo. All rights reserved.
 
-This licence covers everything in this repository that Queensland Motorsport made, from QM 1.1.14 on: the QLD
-Motorsport app's code, its drawings, its page, dash, cluster and HUD designs, its pictures and texts, the cluster
-background tool, and the Queensland Motorsport name and logo ("QM's work").
+This licence covers everything in this repository that Schnimo made, from version 1.1.14 on: the Schnimo
+app's code, its drawings, its page, dash, cluster and HUD designs, its pictures and texts, the cluster
+background tool, and the Schnimo name and logo ("Schnimo's work").
 
-1. You may install QM's work in your own car from this repository through the MGU Store, and use it there.
+1. You may install Schnimo's work in your own car from this repository through the MGU Store, and use it there.
 
-2. Without Queensland Motorsport's written permission you may not:
-   - copy QM's work, in whole or in part, into anything else, or change, translate or build on it;
+2. Without Schnimo's written permission you may not:
+   - copy Schnimo's work, in whole or in part, into anything else, or change, translate or build on it;
    - copy or imitate its designs: its pages, dashes, cluster and HUD layouts and drawings;
-   - publish, share, sell or otherwise hand on QM's work or anything made from it, as or in another app, Store
+   - publish, share, sell or otherwise hand on Schnimo's work or anything made from it, as or in another app, Store
      source, catalogue, website or download;
-   - use the Queensland Motorsport name or logo, or anything easily mistaken for them, or say that an app comes from
-     or is approved by Queensland Motorsport.
+   - use the Schnimo name or logo, or anything easily mistaken for them, or say that an app comes from
+     or is approved by Schnimo.
 
 3. Viewing or forking this repository on GitHub, as GitHub's own terms allow, gives no other right.
 
-4. Versions up to and including QM 1.1.13 (commit c06195f) were published under the MIT licence and stay under it.
+4. Versions up to and including version 1.1.13 (commit c06195f) were published under the MIT licence and stay under it.
    This licence covers every change made after that.
 
-5. The third-party parts listed below are not QM's work. They keep their own licences, and nothing here limits
+5. The third-party parts listed below are not Schnimo's work. They keep their own licences, and nothing here limits
    what those licences allow.
 
-QM's work is provided "as is", without warranty of any kind. Queensland Motorsport is not liable for any claim,
+Schnimo's work is provided "as is", without warranty of any kind. Schnimo is not liable for any claim,
 damage or other liability arising from it or from its use. Use it at your own risk. Not made or endorsed by BMW.
 
-For permission, contact Queensland Motorsport.
+For permission, contact Schnimo.
 
 -------------------------------------------------------------------------------------------------------------------
 Third-party parts
@@ -36,9 +36,9 @@ Third-party parts
 - Files under apps/ whose header says they are adapted from, or contain code from, the MGU App Kit's apps
   (cauliflowermossgrape/idrive7-apps), Exterior Lights by Paget96 or Light Show by NamelsMissing (both through the
   kit), or mfreitas84/id8_motorsportDash: the parts that come from those projects stay under their MIT licence
-  (below). Queensland Motorsport's own changes and additions in those files are QM's work.
+  (below). Schnimo's own changes and additions in those files are Schnimo's work.
 - apps/qm_motorsport/cluster_render_client.js: cluster-render's client, Copyright (C) 2026 Robert Nisipeanu,
-  Mozilla Public License 2.0 (see the file's header). The whole file, QM's changes included, stays under MPL-2.0.
+  Mozilla Public License 2.0 (see the file's header). The whole file, Schnimo's changes included, stays under MPL-2.0.
 - apps/qm_motorsport/qm_font_m.js: the Michroma and Inter typefaces, SIL Open Font License 1.1 (the licence texts
   are inside the file).
 

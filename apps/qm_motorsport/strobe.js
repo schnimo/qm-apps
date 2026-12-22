@@ -71,7 +71,7 @@ const CHANNELS = [0x30, 0x00];
 const FN = [0xD5, 0x42];
 const F = { high: 0x05, indL: 0x06, indR: 0x07, fog: 0x08, cornL: 0x09, cornR: 0x0A, brake: 0x0C, ess: 0x0D, rearFog: 0x0E,
     reverse: 0x0F, parkL: 0x10, parkR: 0x11 };
-// (QM) the numbers the table above leaves out, tried one at a time by the Lights page's FIND HAZARDS (the car's own
+// (Schnimo) the numbers the table above leaves out, tried one at a time by the Lights page's FIND HAZARDS (the car's own
 // hazard function is one of them on some cars: two indicator functions cancel each other, left then right)
 const PROBE = [0x01, 0x02, 0x03, 0x04, 0x0B, 0x12, 0x13, 0x14, 0x15, 0x16];
 PROBE.forEach((n) => { F['fn' + ('0' + n.toString(16).toUpperCase()).slice(-2)] = n; });
@@ -543,7 +543,7 @@ class Strobe extends EventEmitter {
 
     _rest(t0) {
         const t1 = this.now();
-        // (QM: the rest and the budget can be set: this.restMax (ms, the most a rest lasts), this.budgetMs)
+        // (Schnimo: the rest and the budget can be set: this.restMax (ms, the most a rest lasts), this.budgetMs)
         this.restUntil = t1 + Math.min(this.restMax || Infinity, Math.max(REST_MS, t1 - t0));
         this.runs = (this.runs || []).filter((r) => r[1] > t1 - BUDGET_WINDOW_MS).concat([[t0, t1]]);
     }
@@ -567,7 +567,7 @@ class Strobe extends EventEmitter {
         return null;
     }
 
-    /** (QM) a run's most: this.runMax (the long mode, parked: set by qm_lights.js) when the press asks for it (o.long) */
+    /** (Schnimo) a run's most: this.runMax (the long mode, parked: set by qm_lights.js) when the press asks for it (o.long) */
     runFor(o, base) { return o && o.long && this.runMax > base ? this.runMax : base; }
     /** The high beams flashing until stop(), MAX_MS (or runFor), a refusal or allowed() saying no. */
     start(o) { return this._held(() => this._start(o)); }

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_trend.js - Queensland Motorsport: the 5-minute trend under a big value (Thermals, Fuel), drawn so it reads
+ * qm_trend.js - Schnimo: the 5-minute trend under a big value (Thermals, Fuel), drawn so it reads
  * as data and not as the glass streaks behind it: a soft fill that fades down from the line, the line in the
  * colour of each stretch's state (cold, normal, warn, hot), and a lit dot at the value shown now.
  *

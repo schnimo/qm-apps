@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_cabin.js - Queensland Motorsport "Cabin light": any colour on the car's ambient light, by zone, still or moving,
+ * qm_cabin.js - Schnimo "Cabin light": any colour on the car's ambient light, by zone, still or moving,
  * and boost-reactive.
  *
  * Unlike the boost light (qm_ambient.js: the numbered colours of BMW's menu, through a head unit setter that not
@@ -9,7 +9,7 @@
  * up to 254 s, after which the module goes back to the car's own colour by itself. The engine is the MGU App Kit's
  * Ambient config (cauliflowermossgrape/idrive7-apps, MIT, car-tested on a G20): amb_lin.js (the bytes), amb_lights.js
  * (finding the lights, pacing the writes: ~200 ms each through the head unit's gateway, one at a time, a whole bus in
- * one write), amb_scenes.js (what each light shows; QM added zones, cycle, flash and police).
+ * one write), amb_scenes.js (what each light shows; Schnimo added zones, cycle, flash and police).
  *
  * Modes (setting cabinMode): off (the car's own light; nothing sent), solid, zones (dash / doors / floor / console),
  * breathing, rainbow, cycle, fade (colour 1 to colour 2), wave, flash, police, boost (colour 1 calm, through orange
@@ -29,7 +29,7 @@ const S = require('./amb_scenes');
 
 /* the colours offered (red, green, blue; at most FE: FF means "no change" to a light module) */
 const PALETTE = [
-    ['QM Gold', [254, 170, 10]], ['Red', [254, 0, 0]], ['Orange', [254, 80, 0]], ['Yellow', [254, 220, 0]],
+    ['Gold', [254, 170, 10]], ['Red', [254, 0, 0]], ['Orange', [254, 80, 0]], ['Yellow', [254, 220, 0]],
     ['Lime', [140, 254, 0]], ['Green', [0, 220, 40]], ['Cyan', [0, 220, 254]], ['Ice blue', [120, 200, 254]],
     ['Blue', [0, 40, 254]], ['Purple', [130, 0, 254]], ['Pink', [254, 0, 140]], ['White', [254, 254, 254]],
 ];
@@ -182,7 +182,7 @@ class Cabin {
     }
     /**
      * The light modules found (the live list, else the one kept from the last drive): [{ bus, nad, loc, name, part }].
-     * Shown on the settings page, so an owner can tell us what their car has (an XM's roof lights, a code QM has no
+     * Shown on the settings page, so an owner can tell us what their car has (an XM's roof lights, a code Schnimo has no
      * name for yet).
      */
     /** What the body module answered this start (amb_lights probeLines), for the Lights found card. */

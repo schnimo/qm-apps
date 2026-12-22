@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_pull.js - Queensland Motorsport "Pull Report + Ghost".
+ * qm_pull.js - Schnimo "Pull Report + Ghost".
  *
  * Every full-throttle pull is caught by itself (throttle >= 90 % above PULL_RPM in a gear; it ends at a lift, a
  * shift or a gear change) and graded A-F the moment it ends, shown as a cluster popup:

@@ -124,7 +124,7 @@ class Controller {
         // one flap command at a time (a second would share its reply); OEM hands the flap back to the
         // car, so it is never dropped: it goes right after the command in flight
         if (this.state.busy) {
-            // (QM) the newest press wins: it shows as picked at once and goes right after the command in flight
+            // (Schnimo) the newest press wins: it shows as picked at once and goes right after the command in flight
             // (before, anything but OEM pressed while one was on its way was dropped, so the flap and the screen
             // could disagree). Pressed after a disarm nothing is queued (the disarm waits for this command only).
             if (this.armedSetting || !this.real) { this._next = mode; this.state.requested = mode; this.state.error = null; }

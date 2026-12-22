@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_logger.js - the Queensland Motorsport Datalogger page (after the design's Datalogger screen) and its recorder.
+ * qm_logger.js - the Schnimo Datalogger page (after the design's Datalogger screen) and its recorder.
  *
  * Recording: 10 rows a second of the channels picked on the page, to <dataDir>/logs/<YYYYMMDD-HHMMSS>.csv (time,
  * then one column per channel, then a "mark" column for MARK EVENT). Started and stopped on the page, or by itself

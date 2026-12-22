@@ -105,7 +105,7 @@ function parseStatus(bus, uds, kind) {
 const byte = (v) => Math.max(0, Math.min(0xfe, Math.round(v)));
 
 /** The write that shows rgb [r, g, b] (0-255) at brightness 0-100 on one module for secs seconds (after it, the car's colour). */
-// (QM: the colour order the light modules take: 'rgb' as on the kit's G20; some cars' modules take blue first, so red
+// (Schnimo: the colour order the light modules take: 'rgb' as on the kit's G20; some cars' modules take blue first, so red
 // shows as blue: setOrder('bgr'))
 let ORDER = 'rgb';
 function setOrder(o) { ORDER = o === 'bgr' ? 'bgr' : 'rgb'; }

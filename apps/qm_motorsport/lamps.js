@@ -61,10 +61,10 @@ class Lamps extends Strobe {
         const why = playWhy(this) || this._resting() || this.allowed('sequence');
         if (why) { this._say('Sequence not started: ' + why, 'warn'); return; }
         const beatMs = Math.max(150, Math.min(1000, +o.beatMs || 250));
-        // (QM: o.flashMs: a longer flash for a step of one light, up to 450 ms (the slow hazard's blink); the body
+        // (Schnimo: o.flashMs: a longer flash for a step of one light, up to 450 ms (the slow hazard's blink); the body
         // controller still switches it off by itself)
         const ticks1 = o.flashMs ? Math.max(3, Math.min(45, Math.round(Math.min(+o.flashMs, beatMs - 50) / 10))) : flashTicks(Math.min(150, beatMs));
-        // (QM: o.long, the long mode while parked: round and round until this.runMax, not 10 loops / 30 s)
+        // (Schnimo: o.long, the long mode while parked: round and round until this.runMax, not 10 loops / 30 s)
         const limit = this.runFor(o, PLAY_MS), loops = limit > PLAY_MS ? 1e6 : Math.max(1, Math.min(10, +o.loops || 1));
         this.running = 'sequence'; this._stop = false; this._say('Sequence starting...');
         this.refused = {};
@@ -83,14 +83,14 @@ class Lamps extends Strobe {
                     .filter((nm, i, a) => F[nm] !== undefined && a.indexOf(nm) === i);
                 for (let si = 0; si < step.length; si++) {
                     const name = step[si];
-                    // (QM: lights in one step come on one request after another (~200 ms each): the earlier ones are lit
+                    // (Schnimo: lights in one step come on one request after another (~200 ms each): the earlier ones are lit
                     // longer, so all of the step's lights are on together (two indicators = hazards, not left then
                     // right); still switched off by the body controller itself, at most 450 ms)
                     const ticks = step.length > 1 ? Math.max(3, Math.min(45, Math.round((Math.min(150, beatMs) + (step.length - 1 - si) * 200) / 10))) : ticks1;
-                    // (QM: a request lost on a busy link is asked once more, and a step with no answer is skipped;
+                    // (Schnimo: a request lost on a busy link is asked once more, and a step with no answer is skipped;
                     // only a real refusal, or no answer 4 steps running, ends the sequence)
                     let res = await this._fn(name, ticks);
-                    // (QM: the car's own hazard function refused: this car doesn't have it there; both indicators from
+                    // (Schnimo: the car's own hazard function refused: this car doesn't have it there; both indicators from
                     // now on, as two steps' worth (left then right on most cars))
                     if (name === 'hazard' && res !== true && res !== 'no answer') {
                         this.log.warn('lamps: hazard function refused (' + res + '), using the indicators');
@@ -100,7 +100,7 @@ class Lamps extends Strobe {
                     used[name] = true;
                     if (res === 'no answer') { lost = (lost || 0) + 1; if (lost >= 4) { end = ['Sequence stopped: the body controller stopped answering', 'warn']; break; } continue; }
                     lost = 0;
-                    if (res !== true && o.skip) { this.refused[name] = res; continue; }      // (QM: the hazard probe)
+                    if (res !== true && o.skip) { this.refused[name] = res; continue; }      // (Schnimo: the hazard probe)
                     if (res !== true) { end = ['Sequence stopped: refused (' + res + ')', 'warn']; break; }
                 }
                 if (end) break;

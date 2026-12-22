@@ -1,9 +1,9 @@
 'use strict';
 /**
- * qm_hudmenu.js - QM's menu on the head-up display, worked with the steering wheel's right roller.
+ * qm_hudmenu.js - Schnimo's menu on the head-up display, worked with the steering wheel's right roller.
  *
- * Opened by the Cancel-key shortcut (Settings, Steering wheel: "Holding Cancel does" = QM menu on the HUD). While it
- * is up QM holds the wheel's menu button and right roller from the car (kit/runtime/wheel.js: the car's own list
+ * Opened by the Cancel-key shortcut (Settings, Steering wheel: "Holding Cancel does" = Schnimo menu on the HUD). While it
+ * is up Schnimo holds the wheel's menu button and right roller from the car (kit/runtime/wheel.js: the car's own list
  * stays shut; needs the Store's Controller gate with its wheel part), so:
  *
  *   roll       up / down the list (Settings: Roller direction, if it runs the wrong way)
@@ -36,7 +36,7 @@ class HudMenu {
     }
 
     open() {
-        if (this.isOpen) { this.lastIn = this.now(); return 'QM menu is open on the HUD'; }
+        if (this.isOpen) { this.lastIn = this.now(); return 'Schnimo menu is open on the HUD'; }
         if (!this.wheel) return 'the steering wheel can\'t be read here';
         if (this.stopped()) return null;
         if (this.wheel.available() !== true) {
@@ -51,7 +51,7 @@ class HudMenu {
         this.timer = setInterval(() => { try { this._tick(); } catch (e) { this.log.warn('hud menu: ' + (e && e.message)); } }, TICK_MS);
         if (this.timer.unref) this.timer.unref();
         this.log.info('hud menu: open');
-        return 'QM menu on the HUD';
+        return 'Schnimo menu on the HUD';
     }
 
     close(why) {
@@ -111,7 +111,7 @@ function fit(cv, s, size, w, font, min) {
     const tw = cv.textWidth(s, size, { font, spacing: 0.06 });
     return tw <= w ? size : Math.max(min || 12, Math.floor(size * w / tw));
 }
-/** a slanted bar (the QM cut) */
+/** a slanted bar (the Schnimo cut) */
 function bar(cv, x, y, w, h, c) { cv.quad([[x + h * 0.3, y], [x + w + h * 0.3, y], [x + w, y + h], [x, y + h]], c); }
 /** the M stripe from x on y: blue len long, then violet and red, slanted */
 function stripe(cv, x, y, len, h) {
@@ -131,16 +131,16 @@ function drawHudMenu(cv, v) {
     const cx = W / 2;
     if (v.result) {
         const t = String(v.result).toUpperCase(), z = fit(cv, t, 30, W - 32, 'bold', 14), y = H / 2 + 8;
-        cv.text(v.busy ? 'QM' : 'DONE', cx, y - z - 10, 12, GOLD, { align: 'center', font: 'bold', spacing: 0.4 });
+        cv.text(v.busy ? 'BUSY' : 'DONE', cx, y - z - 10, 12, GOLD, { align: 'center', font: 'bold', spacing: 0.4 });
         cv.text(t, cx, y, z, CREAM, { align: 'center', font: 'bold', spacing: 0.06 });
         const uw = Math.min(W - 40, cv.textWidth(t, z, { font: 'bold', spacing: 0.06 })), sl = Math.round((uw - 20) / 1.62);
         stripe(cv, cx - uw / 2, y + 10, sl, 5);
         return;
     }
     const L = v.items || [], i = v.sel || 0;
-    // the head: the M stripe over QM MENU left, where in the list right
+    // the head: the M stripe over Schnimo MENU left, where in the list right
     stripe(cv, 12, 4, 24, 3);
-    cv.text('QM MENU', 12, 24, 12, GOLD, { font: 'bold', spacing: 0.4 });
+    cv.text('MENU', 12, 24, 12, GOLD, { font: 'bold', spacing: 0.4 });
     cv.text((i + 1) + ' / ' + L.length, W - 12, 24, 12, DIM, { align: 'right', font: 'bold', spacing: 0.2 });
     // the one before, the one picked, the one after
     const row = (it, y, big) => {

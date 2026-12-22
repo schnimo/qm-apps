@@ -44,7 +44,7 @@ function caseLike(word, text) {
     if (language !== 'es' || !text) return text;
     if (/[A-Z]/.test(word) && word === word.toUpperCase()) return text.toUpperCase();
     if (/^[A-Z]/.test(word)) return text.charAt(0).toUpperCase() + text.slice(1);
-    // (QM 1.1.12: a small second letter found without \p{Ll}, which a plain Node 8 refuses as it reads the file)
+    // (Schnimo 1.1.12: a small second letter found without \p{Ll}, which a plain Node 8 refuses as it reads the file)
     if (/^[a-z]/.test(word) && isLowerCh(text.charAt(1))) return text.charAt(0).toLowerCase() + text.slice(1);
     return text;
 }

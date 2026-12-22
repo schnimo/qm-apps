@@ -1,5 +1,5 @@
 'use strict';
-/* QM's M-cluster type, baked into glyph atlases by tools/bake_qm_fonts.py: Michroma (upright, and slanted
+/* Schnimo's M-cluster type, baked into glyph atlases by tools/bake_qm_fonts.py: Michroma (upright, and slanted
  * 12 degrees as 'mslant') for the numbers and modes, Inter (Regular, Medium) for labels and units.
  * Both SIL Open Font License 1.1: Copyright 2011 The Michroma Project Authors (https://github.com/googlefonts/
  * Michroma-font); Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).

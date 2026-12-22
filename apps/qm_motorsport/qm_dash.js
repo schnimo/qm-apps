@@ -1,15 +1,15 @@
 'use strict';
 /**
- * qm_dash.js - Queensland Motorsport: the "Dash" page and the QM Gold theme, drawn after the
- * Queensland Motorsport design (carbon background, cut-corner panels with a gold edge, slanted LED
+ * qm_dash.js - Schnimo: the "Dash" page and the Gold theme, drawn after the
+ * Schnimo design (carbon background, cut-corner panels with a gold edge, slanted LED
  * segments, gold rev counter with redline, big gold gear).
  *
  *   require('./qm_dash').registerTheme(themes)     adds qm_gold to the kit's themes
  *   drawQm(cv, t, d, o)                            draws the page on the kit's 1600 x 520 canvas
- *   drawBrand(cv, t)                               the QUEENSLAND MOTORSPORT wordmark at the header's right
+ *   drawBrand(cv, t)                               the SCHNIMO wordmark at the header's right
  */
 const QM_GOLD = {
-    name: 'QM Gold',
+    name: 'Gold',
     bg: '#0b0c0e', panelTop: '#1a1d21', panelBottom: '#121417', panelEdge: '#2a2d33',
     tab: '#f4f0e6', track: '#22252a', tick: '#5a5e66', text: '#f4f0e6', dim: '#9ea2a9',
     accent: '#f5b814', accent2: '#ffd24d', ok: '#3ddc84', warn: '#ff7a1a', crit: '#e5172f', cold: '#5aa9ff',
@@ -19,7 +19,7 @@ const QM_GOLD = {
 };
 /** M Sport (BMW M cluster style): M blue on navy, white text, M red; the Style setting picks it (qm_mstyle.js). */
 const QM_MSPORT = {
-    name: 'QM M Sport',
+    name: 'M Sport',
     bg: '#020409', panelTop: '#152446', panelBottom: '#070b16', panelEdge: '#22396a',
     tab: '#eef4ff', track: '#122443', tick: '#4f6488', text: '#eef4ff', dim: '#8fa3c4',
     accent: '#2c8dff', accent2: '#7cc0ff', ok: '#3ddc84', warn: '#ff7a1a', crit: '#ff1e3c', cold: '#41d6ff',
@@ -359,7 +359,7 @@ function drawQm(cv, t, d, o) {
 
 /**
  * Side rails for the pages kept from M Vitals (Engine, Thermals, Fuel, Chassis): those are laid out for the
- * centred 1600-wide page, so on iDrive 8's wider screen the room left and right of it gets QM panels with live
+ * centred 1600-wide page, so on iDrive 8's wider screen the room left and right of it gets Schnimo panels with live
  * values instead of staying empty. o = drawQm's options. Draws nothing without the kit's placement.
  */
 function drawRails(cv, t, d, o) {
@@ -408,35 +408,25 @@ function drawRails(cv, t, d, o) {
     cv.xf();
 }
 
-/** QUEENSLAND MOTORSPORT wordmark with the gold flag, at the right of the header (left of the DEMO badge). */
-const EMBLEM_ID = 0x514d01;
+/** The one-line logo at the right of the header (left of the DEMO badge); compact: the stacked one. */
+const EMBLEM_ID = 0x514d02;
 let emblemSet = '';
 function drawBrand(cv, t, right, G, compact) {
-    const x = right, y = 30;
-    // compact (the tabs fill the header: iDrive 7's 1920 screen has no room beside the page): the badge alone
-    let ex0 = x;
-    if (!compact) {
-        const mw = cv.textWidth('MOTORSPORT', 22, { font: 'bold' });
-        cv.text('MOTORSPORT', x, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
-        cv.quad([[x - mw + 6, y + 5], [x + 2, y + 5], [x - 1, y + 9], [x - mw + 3, y + 9]], MS() ? '#ff2b3d' : GOLD);
-        const qw = cv.text('QUEENSLAND', x - mw - 14, y, 22, CREAM, { align: 'right', font: 'bold', spacing: 0.15 });
-        ex0 = x - mw - 14 - qw - 12;
-    }
-    // the Queensland Motorsport badge in front
-    const em = require('./qm_art').get('badge40'), ex = ex0 - (em ? em.w : 0);
+    // compact (the tabs fill the header: iDrive 7's 1920 screen has no room beside the page): the stacked logo
+    const A = require('./qm_art'), em = compact ? A.get('badge40') : A.line(180), ex = right - (em ? em.w : 0), ey = em ? Math.round((44 - em.h) / 2) : 0;
     if (em) {
         // GPU renderer (a Recorder): a registered pixel image drawn by id; software canvas: blitted
         if (typeof cv.image === 'function') {
             // the image op draws without blending: pre-mix the emblem over the header's colour (theme bg + 7 % white)
-            const { rgba } = require('./kit/canvas'), b = rgba(t.bg || '#0b0c0e'), hb = [0, 1, 2].map((i) => Math.round(b[i] + (255 - b[i]) * 0.07)), key = hb.join() + (MS() ? 'w' : '');
+            const { rgba } = require('./kit/canvas'), b = rgba(t.bg || '#0b0c0e'), hb = [0, 1, 2].map((i) => Math.round(b[i] + (255 - b[i]) * 0.07)), key = hb.join() + '|' + em.w;
             if (emblemSet !== key) {
                 const out = new Uint8Array(em.d.length);
                 for (let i = 0; i < out.length; i += 4) { const a = em.d[i + 3] / 255; for (let k = 0; k < 3; k++) out[i + k] = Math.round(em.d[i + k] * a + hb[k] * (1 - a)); out[i + 3] = 255; }
                 require('./kit/record').setImage(EMBLEM_ID, em.w, em.h, out); emblemSet = key;
             }
-            cv.image(EMBLEM_ID, ex, 2, em.w, em.h);
+            cv.image(EMBLEM_ID, ex, ey, em.w, em.h);
         }
-        else if (typeof cv.blit === 'function') cv.blit(em, ex, 2);
+        else if (typeof cv.blit === 'function') cv.blit(em, ex, ey);
     }
 }
 

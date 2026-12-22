@@ -1,10 +1,10 @@
 'use strict';
 /**
- * qm_theme7.js - the whole iDrive 7 cluster in Queensland Motorsport's design (setting clusterTheme7), drawn on
+ * qm_theme7.js - the whole iDrive 7 cluster in Schnimo's design (setting clusterTheme7), drawn on
  * cluster-render's `panel` target (1920 x 720, over the car's own gauges; iDrive 7 only: iDrive 8 has no panel).
  *
  *   speed dial (left) and rev dial (right), their needles turned by the renderer (effect layers with an animation
- *   each, a few bytes a change); the speed and the gear in the dials' middles; between them the QM badge, the shift
+ *   each, a few bytes a change); the speed and the gear in the dials' middles; between them the Schnimo badge, the shift
  *   lights, boost (value, bar, peak), lambda and throttle; along the bottom oil, coolant, gearbox and intake air.
  *
  * What is uploaded: the background once at half size (it is all soft gradients), the two dial faces once, and then
@@ -111,7 +111,7 @@ function drawFace(cv, kind, o) {
     }
     // the unit under the scale's gap
     if (kind !== 'speed') cv.text('RPM x1000', c, c + R - 40, 20, DIM, { align: 'center', font: 'bold', spacing: 0.3 });
-    // the QM gold slash at the gap
+    // the Schnimo gold slash at the gap
     seg(cv, c - 70, c + R + 2, 140, 6, GOLD);
 }
 
@@ -140,11 +140,9 @@ function drawGear(cv, s, flash) {
 function drawCentre(cv, s, flash) {
     const Wc = cv.w, cx = Wc / 2;
     cv.clear([0, 0, 0, 0]);
-    // the badge and the wordmark
+    // the logo
     const B = ART.get('badge100');
-    if (B) cv.blit(B, Math.round(cx - B.w / 2), 4);
-    cv.text('QUEENSLAND', cx, 136, 22, CREAM, { align: 'center', font: 'bold', spacing: 0.2 });
-    cv.text('MOTORSPORT', cx, 162, 22, GOLD, { align: 'center', font: 'bold', spacing: 0.2 });
+    if (B) cv.blit(B, Math.round(cx - B.w / 2), 36);
     // the shift lights: 12 slanted segments, green - gold - red, all flashing red at the redline
     const red = s.red || 7000, N = 12, gx = 40, gw = Wc - 80, g = 6, sw = (gw - g * (N - 1)) / N;
     const lit = isNum(s.rpm) && s.rpm >= red * 0.6 ? Math.min(N, Math.ceil((s.rpm - red * 0.6) / (red * 0.4) * N)) : 0, shift = isNum(s.rpm) && s.rpm >= red;
@@ -194,7 +192,7 @@ function drawBottom(cv, s) {
 module.exports = { LAYOUT, NEEDLE_FS, scale, angle, drawBg, drawFace, drawSpeed, drawGear, drawCentre, drawBottom };
 
 /* ===================================================================================================================
- * The modern QM cluster (the default): one dark dash, no needles. A rev ring in the middle (fine segments, gold to
+ * The modern Schnimo cluster (the default): one dark dash, no needles. A rev ring in the middle (fine segments, gold to
  * amber to red, lit by a shader from one number), the gear huge inside it, the speed in the ring's open bottom;
  * boost on an arc hugging the ring's left with its number big beside it, throttle on the right arc with lambda;
  * the temperatures as tiles at the far sides; shift lights across the top.
@@ -374,18 +372,15 @@ function drawSide(cv, s, side) {
 }
 function drawBrand(cv) {
     cv.clear([0, 0, 0, 0]);
-    const B = ART.get('badge40'), cx = cv.w / 2;
-    const tw = cv.textWidth('QUEENSLAND  MOTORSPORT', 16, { font: 'bold', spacing: 0.4 }), x0 = cx - (tw + (B ? B.w + 10 : 0)) / 2;
-    if (B) cv.blit(B, Math.round(x0), 0);
-    const x1 = x0 + (B ? B.w + 10 : 0), qw = cv.text('QUEENSLAND ', x1, 26, 16, CREAM, { font: 'bold', spacing: 0.4 });
-    cv.text('MOTORSPORT', x1 + qw + 6, 26, 16, GOLD, { font: 'bold', spacing: 0.4 });
+    const L = ART.line(Math.min(220, cv.w - 10));
+    if (L) cv.blit(L, Math.round((cv.w - L.w) / 2), Math.round((cv.h - L.h) / 2));
 }
 
 module.exports.MODERN = M;
 Object.assign(module.exports, { REV_FS, BOOST_FS, THR_FS, drawModernBg, drawModernFace: drawMFace, drawLeds, drawMGear, drawMRevs, drawMSpeed, drawMBoost, drawMLambda, drawSide, drawBrand });
 
 /* ===================================================================================================================
- * The QM race dash (the default): a round tacho in the middle with a red needle (turned by the renderer), the rpm,
+ * The Race dash (the default): a round tacho in the middle with a red needle (turned by the renderer), the rpm,
  * speed and gear inside it; data rows across the black either side, the middle three held between two arcs that
  * follow the tacho: ambient, intake, boost, torque, lambda on the left; throttle, water, oil, gearbox, peak boost on
  * the right.
@@ -470,8 +465,8 @@ function drawRaceCentre(cv, s, flash) {
     const v = isNum(s.speed) ? String(Math.round(s.speed)) : '--';
     cv.text(v, ox - 34, oy + 100, 64, '#f4f4f8', { align: 'right', font: 'num' });
     cv.text((s.vUnit || 'km/h').toUpperCase(), ox - 36, oy + 124, 16, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
-    // the QM mark in the open lower right
-    cv.text('QM RACE', ox + 200, oy + 132, 18, GOLD, { align: 'right', font: 'bold', spacing: 0.15 });
+    // the Schnimo mark in the open lower right
+    cv.text('RACE', ox + 200, oy + 132, 18, GOLD, { align: 'right', font: 'bold', spacing: 0.15 });
     if (s.demo) cv.text('DEMO', ox + 200, oy + 154, 14, ORANGE, { align: 'right', font: 'bold', spacing: 0.25 });
 }
 
@@ -525,17 +520,16 @@ function drawRaceSide(cv, s, side) {
             if (unit) cv.text(unit, L ? vx : vx + cv.textWidth(val + ' ', 46, { font: 'num' }), y + 16, 14, DIM, { align: L ? 'right' : 'left', font: 'bold' });
         }
     });
-    // the QM badge in the outer corner, small
-    const B = ART.get('badge44');
-    if (B && L) cv.blit(B, 40, cv.h - B.h - 4);
-    if (!L) { cv.text('QUEENSLAND', cv.w - 40, cv.h - 26, 14, '#e8e8ec', { align: 'right', font: 'bold', spacing: 0.3 }); cv.text('MOTORSPORT', cv.w - 40, cv.h - 8, 14, GOLD, { align: 'right', font: 'bold', spacing: 0.3 }); }
+    // the logo in the right side's outer corner, small
+    const B = L ? null : ART.line(130);
+    if (B) cv.blit(B, cv.w - 40 - B.w, cv.h - B.h - 8);
 }
 
 module.exports.RACE = RD;
 Object.assign(module.exports, { RACE_NEEDLE_FS, raceAngle, drawRaceBg, drawRaceFace, drawRaceCentre, drawRaceSide });
 
 /* ===================================================================================================================
- * The QM M dash (1.1.11; the look of the app's Dash page in M Sport): slanted deep-blue glass panels with the line
+ * The M dash (1.1.11; the look of the app's Dash page in M Sport): slanted deep-blue glass panels with the line
  * pattern, a blue line down the left edge and a red one down the right. Left: speed and throttle. Middle: the rev
  * ladder (slanted segments, blue to violet, red from the red line, all red flashing at it), its scale, the gear big,
  * the rpm and the upshift call. Right: boost, its ladder, peak, lambda. Along the foot: oil, coolant, gearbox and
@@ -729,11 +723,8 @@ function mdCall(cv, call) {
 }
 function mdBrand(cv) {
     cv.clear([0, 0, 0, 0]);
-    const B = ART.get('badge40') || null, t1 = 'QUEENSLAND ', t2 = 'MOTORSPORT', o = { font: 'bold', spacing: 0.35 };
-    const w = cv.textWidth(t1, 14, o) + cv.textWidth(t2, 14, o) + (B ? B.w + 10 : 0), x0 = (cv.w - w) / 2;
-    if (B) cv.blit(B, Math.round(x0), Math.round((cv.h - B.h) / 2));
-    const x1 = x0 + (B ? B.w + 10 : 0), q = cv.text(t1, x1, 28, 14, MDC.dim, o);
-    cv.text(t2, x1 + q, 28, 14, MDC.white, o);
+    const L = ART.line(Math.min(190, cv.w - 10));
+    if (L) cv.blit(L, Math.round((cv.w - L.w) / 2), Math.round((cv.h - L.h) / 2));
 }
 function mdBoost(cv, s, val, peak) {
     cv.clear([0, 0, 0, 0]);

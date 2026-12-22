@@ -10,7 +10,7 @@
  *     corr(i) = (angle(i) - mean of the angles) - mean retard        degrees; negative = timing pulled
  *
  * (A tuner's logger reads the DME's own correction channels from its memory; an app has no safe way to, so this is
- * QM's estimate from the two values the engine unit gives.) It is only judged on load (JUDGE: rpm and pedal): at idle
+ * Schnimo's estimate from the two values the engine unit gives.) It is only judged on load (JUDGE: rpm and pedal): at idle
  * and light load the engine unit sets each cylinder's angle for smooth running, which is not a knock correction. The
  * big number is the most pulled cylinder over the last 10 s on load, so a pull can still be read after lifting.
  *

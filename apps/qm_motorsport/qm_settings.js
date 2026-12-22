@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_settings.js - the Queensland Motorsport settings page: the app's settings (app.json, through the kit's
+ * qm_settings.js - the Schnimo settings page: the app's settings (app.json, through the kit's
  * Settings: schema, shown, display, set) in the app's own look, opened from the page menu's SETTINGS.
  *
  *   Groups down the left; the open group's settings as cards on the right, a page of them at a time (‹ ›).
@@ -156,7 +156,7 @@ function cards(ui, groupShown) {
     const group = groupShown;
     if (group === 'Boost light' && ui.ambient && ui.ambient.state) out.unshift({ kind: 'status' });
     if (group === 'Cabin light' && ui.cabin) out.unshift({ kind: 'cabin' });
-    // the light modules found, by name and code (last: an owner can photograph it for a car QM has no names for)
+    // the light modules found, by name and code (last: an owner can photograph it for a car Schnimo has no names for)
     if (group === 'Cabin light' && ui.cabin && ui.cabin.found && ui.cabin.found().length) out.push({ kind: 'cabinlist' });
     if ((group === 'Cluster' || group === 'HUD') && ui.cluster) out.unshift({ kind: 'cluster' });
     // the steering-wheel shortcut's line just before its settings, once it is on
@@ -251,7 +251,7 @@ function drawSettings(cv, t, G, ui, lay) {
             }
             return;
         }
-        if (c.kind === 'cabinlist') {   // the light modules found: bus · code · name, the ones QM has no name for first, in light blue
+        if (c.kind === 'cabinlist') {   // the light modules found: bus · code · name, the ones Schnimo has no name for first, in light blue
             const L = ui.cabin.found(), named = (l) => !/^Light [0-9A-F]+$/.test(String(l.name));
             const items = L.slice().sort((a, b) => (named(a) - named(b)) || (a.bus - b.bus) || ((a.loc || 0) - (b.loc || 0)));
             const NEW = '#4fc3f7', unk = items.filter((l) => !named(l)).length, hx = (n) => (typeof n === 'number' ? (n < 16 ? '0' : '') + n.toString(16).toUpperCase() : '--');
@@ -302,7 +302,7 @@ function drawSettings(cv, t, G, ui, lay) {
             cv.text(fit(cv, how, 14, w * 0.34, { font: 'bold' }), x + w - 18, y + 38, 14, !c.tool && it.kit ? GOLD : DIM, { align: 'right', font: 'bold', spacing: 0.1 });
             return;
         }
-        if (c.kind === 'cluster') {     // where the cluster widget and the HUD stand, and who has them if not QM
+        if (c.kind === 'cluster') {     // where the cluster widget and the HUD stand, and who has them if not Schnimo
             const hs = ui.cluster() || { ok: false, text: 'Cluster widget and HUD are off' };
             cv.fillRect(x, y, 3, h, hs.ok ? '#3ddc84' : hs.warn ? '#ff7a1a' : DIM);
             cv.text('CLUSTER & HUD NOW', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });

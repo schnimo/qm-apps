@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake QM's M-cluster type into glyph atlases: apps/qm_motorsport/qm_font_m.js (read by qm_fontswap.js).
+"""Bake Schnimo's M-cluster type into glyph atlases: apps/qm_motorsport/qm_font_m.js (read by qm_fontswap.js).
 
 The head unit has no font rasteriser for apps, so the glyphs are drawn here, at build time, in the kit's atlas format
 (kit/tools/bake_fonts.py): {size, ascent, descent, atlasW, atlasH, alpha: base64(zlib(8-bit)), glyphs:
@@ -119,7 +119,7 @@ def main():
             break
     lic = ('Michroma\n' + open(MICHROMA_OFL, encoding='utf-8').read() + '\n\nInter\n' + inter_ofl)
     head = ("'use strict';\n"
-            "/* QM's M-cluster type, baked into glyph atlases by tools/bake_qm_fonts.py: Michroma (upright, and slanted\n"
+            "/* Schnimo's M-cluster type, baked into glyph atlases by tools/bake_qm_fonts.py: Michroma (upright, and slanted\n"
             " * 12 degrees as 'mslant') for the numbers and modes, Inter (Regular, Medium) for labels and units.\n"
             " * Both SIL Open Font License 1.1: Copyright 2011 The Michroma Project Authors (https://github.com/googlefonts/\n"
             " * Michroma-font); Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).\n"

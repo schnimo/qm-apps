@@ -1,8 +1,8 @@
 'use strict';
 /**
  * qm_mglass.js - the M Sport look's panel: deep-blue glass (lit at the top, near black at the foot), a soft blue
- * top line, a faint outline and a short blue accent bar, in the QM cut-corner shape (top right, bottom left) so
- * every page keeps its layout. Each page's panel() calls glass() first: false while QM Gold is the look.
+ * top line, a faint outline and a short blue accent bar, in the Schnimo cut-corner shape (top right, bottom left) so
+ * every page keeps its layout. Each page's panel() calls glass() first: false while Gold is the look.
  */
 const S = require('./qm_mstyle');
 const Motion = require('./qm_motion');
@@ -130,7 +130,7 @@ function glass(cv, x, y, w, h, k, acc) {
     return true;
 }
 
-/* ---- pictures on glass: QM's drawings are pre-mixed over the old flat panel (#15171b) and draw opaque; on the
+/* ---- pictures on glass: Schnimo's drawings are pre-mixed over the old flat panel (#15171b) and draw opaque; on the
  * glass their background is moved, row by row, to the glass colour behind it, so they sit on the panel with no box. ---- */
 const rects = [];               // the glass panels drawn lately (newest last): the canvas and the rect in its own units
 const BG = [21, 23, 27];

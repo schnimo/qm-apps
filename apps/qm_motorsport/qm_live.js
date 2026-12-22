@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_live.js - the Queensland Motorsport "Live view" page: QM's own drawings of the turbo and the intake manifold,
+ * qm_live.js - the Schnimo "Live view" page: Schnimo's own drawings of the turbo and the intake manifold,
  * moving with the car (in place of the old Engine page). Two tabs, so the app doesn't grow a page per picture:
  *
  *   TURBO  the turbo with its compressor wheel turning with boost and rpm, the wastegate arm swinging 0..100 %,
@@ -126,7 +126,7 @@ function tabs(cv, st, x, y) {
         if (typeof cv.target === 'function') cv.target(xx + OFFX, y, bw + 8, h, () => { st.tab = it[1]; }, 'live.tab.' + it[1], 6, 8, null, on);
     });
 }
-/** A leader: a small QM tag (the cards' cut corner and coloured strip) placed near its point on the picture,
+/** A leader: a small Schnimo tag (the cards' cut corner and coloured strip) placed near its point on the picture,
  * (dx, dy) from it, kept inside the box, with a line from the tag's nearest side to the point. */
 function leader(cv, ax, ay, dx, dy, lab, val0, c, box, bend) {
     const val = hold('lv.tag.' + lab, val0);

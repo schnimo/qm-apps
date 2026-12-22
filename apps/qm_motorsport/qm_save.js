@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_save.js - QM's own files written so a power cut can't empty them (pull bests and reports, light shows,
+ * qm_save.js - Schnimo's own files written so a power cut can't empty them (pull bests and reports, light shows,
  * presets, the last fault scan, what the car has sent).
  *
  * The text goes to a temp file beside the file, is flushed to the disk (fsync), and only then renamed over the

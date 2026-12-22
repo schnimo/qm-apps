@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_zuzu.js - Zuzu, Queensland Motorsport's co-pilot: a small parrot who lives in the cluster widget (Settings:
+ * qm_zuzu.js - Zuzu, Schnimo's co-pilot: a small parrot who lives in the cluster widget (Settings:
  * Cluster widget design = Zuzu) and reacts to the drive.
  *
  * Life: his life, kept between drives in <dataDir>/zuzu.json (what the driver sees: hearts, energy, a level, a line

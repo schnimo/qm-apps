@@ -232,7 +232,7 @@ class ClusterRender extends EventEmitter {
         this.blocked = false;
         this.connected = false;
         this.inbuf = Buffer.alloc(0);
-        const safe = (where, fn) => require('./qm_safe').guard('cluster link ' + where, fn);   /* a throw is logged, never ends the app (QM) */
+        const safe = (where, fn) => require('./qm_safe').guard('cluster link ' + where, fn);   /* a throw is logged, never ends the app (Schnimo) */
         sock.on('connect', safe('connect', () => {
             /* Everything made before now goes in the replay below. */
             this.connected = true;

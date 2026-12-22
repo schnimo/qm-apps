@@ -998,9 +998,9 @@ class Display {
         // the controller's mark: a white ring in a halo of the theme's colour (clear on a filled button too), the button lifted a little
         if (pt) {
             const S = t.sel || t.accent, fx = pt.x * k + pl.ox, fy = pt.y * k + pl.oy, fw = pt.w * k, fh = pt.h * k, fr = (pt.r != null ? pt.r : pt.h / 2) * k;
-            // (QM: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
+            // (Schnimo: a clean mark in the theme's colour: a soft fill and one thin outline, no white ring or wide halo)
             if (pt.mark === 'self' || pt.mark === 'touch') {
-                // the page draws the mark itself (QM's page menu lights the icon): nothing here
+                // the page draws the mark itself (Schnimo's page menu lights the icon): nothing here
             } else if (pt.mark === 'glow') {
                 // an icon: a smooth halo of the theme's colour (many faint steps: no bands) round a thin bright ring
                 const cx = fx + fw / 2, cy = fy + fh / 2, R = Math.min(fw, fh) / 2 + 2 * k;

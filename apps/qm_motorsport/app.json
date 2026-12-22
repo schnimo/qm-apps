@@ -1,11 +1,11 @@
 {
   "id": "qm_motorsport",
-  "title": "QLD Motorsport",
-  "description": "The official Queensland Motorsport app for BMW iDrive 7 and iDrive 8. A full-screen race dash with live boost, lambda and temperatures; exhaust flap and MHD map control; a 20-channel datalogger with USB export; automatic pull grading with a ghost of your best run; a tune analyser; a fault code reader and clearer; a custom cluster widget (on iDrive 7 a whole QM cluster design), F1-style shift lights over the map, a HUD; any-colour cabin lighting by zone, with breathing, rainbow, cycle, flashing and boost-reactive modes; and, for private property, light shows set to music.",
-  "version": "1.1.28",
+  "title": "Schnimo",
+  "description": "Race dash, live boost and custom clusters for iDrive 7 and 8. Exhaust and MHD control, datalogging, fault codes, HUD, cabin lights, and Zuzu, your co-pilot.",
+  "version": "1.2.0",
   "requires": { "mgu-inputgate": "1.1.0" },
-  "vendor": "Queensland Motorsport",
-  "loggingId": "QM01",
+  "vendor": "Schnimo",
+  "loggingId": "SCHN",
   "iconGlyph": "gauge",
   "mguHmi": [
     "ID7",
@@ -94,7 +94,7 @@
       "ambientLightInteriorColour": "w"
     },
     "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
-      "_optional": "the steering wheel's menu button and right roller, for QM's menu on the HUD (kit/runtime/wheel.js)",
+      "_optional": "the steering wheel's menu button and right roller, for Schnimo's menu on the HUD (kit/runtime/wheel.js)",
       "statusSpecialFunctionButton": "rs",
       "statusRotarySteps": "rs",
       "statusRotaryPress": "rs"
@@ -104,7 +104,7 @@
     {
       "name": "MAIN",
       "kind": "canvas",
-      "title": "Queensland Motorsport",
+      "title": "Schnimo",
       "buttons": [
         [
           "BTN_PAGE",
@@ -124,7 +124,7 @@
   "settings": [
     {
       "key": "clusterTheme7",
-      "label": "iDrive 7 cluster: QM design over the car's gauges",
+      "label": "iDrive 7 cluster: Schnimo design over the car's gauges",
       "type": "choice",
       "default": "car",
       "reset": 1,
@@ -135,19 +135,19 @@
         ],
         [
           "m",
-          "QM M dash · the app's Dash look"
+          "M dash · the app's Dash look"
         ],
         [
           "qm",
-          "QM race dash · tacho and data rows"
+          "Race dash · tacho and data rows"
         ],
         [
           "ring",
-          "QM ring · rev ring, boost and throttle arcs"
+          "Ring · rev ring, boost and throttle arcs"
         ],
         [
           "dials",
-          "QM dials · speed and rev dials"
+          "Dials · speed and rev dials"
         ]
       ]
     },
@@ -1052,7 +1052,7 @@
       "options": [
         [
           "on",
-          "On · other apps pause, QM goes on gently"
+          "On · other apps pause, Schnimo goes on gently"
         ],
         [
           "off",
@@ -1264,7 +1264,7 @@
         ],
         [
           "hudMenu",
-          "QM menu on the HUD (roll the right roller, press to do)"
+          "Schnimo menu on the HUD (roll the right roller, press to do)"
         ]
       ],
       "group": "Steering wheel",
@@ -1564,7 +1564,7 @@
     },
     {
       "key": "clusterWidget",
-      "label": "Cluster widget (QM Boost)",
+      "label": "Cluster widget (Schnimo)",
       "type": "choice",
       "default": "off",
       "options": [
@@ -1659,7 +1659,7 @@
     },
     {
       "key": "clusterBg",
-      "label": "Cluster background behind the widget (test: needs the QM cluster backgrounds tool from the Store)",
+      "label": "Cluster background behind the widget (test: needs the Schnimo cluster backgrounds tool from the Store)",
       "type": "choice",
       "default": "default",
       "options": [
@@ -1739,7 +1739,7 @@
     },
     {
       "key": "clusterGuide",
-      "label": "Cluster top strip (over the map): QM shift lights",
+      "label": "Cluster top strip (over the map): Schnimo shift lights",
       "type": "choice",
       "default": "off",
       "options": [
@@ -1753,7 +1753,7 @@
         ],
         [
           "full",
-          "Full: shift lights, boost, oil, intake, QM (with the widget off)"
+          "Full: shift lights, boost, oil, intake, Schnimo (with the widget off)"
         ]
       ],
       "group": "Cluster & HUD"
@@ -1817,7 +1817,7 @@
     },
     {
       "key": "hudLogo",
-      "label": "HUD: Queensland Motorsport logo",
+      "label": "HUD: Schnimo logo",
       "type": "bool",
       "default": true,
       "group": "Cluster & HUD",
@@ -1853,7 +1853,7 @@
     },
     {
       "key": "popupStart",
-      "label": "Cluster: QM logo at start-up",
+      "label": "Cluster: Schnimo logo at start-up",
       "type": "bool",
       "default": true,
       "group": "Cluster & HUD"
@@ -2093,7 +2093,7 @@
       "options": [
         [
           "qm_gold",
-          "QM Gold"
+          "Gold"
         ],
         [
           "m_red",
@@ -2324,7 +2324,7 @@
       "options": [
         [
           "1",
-          "QM Gold"
+          "Gold"
         ],
         [
           "2",
@@ -2381,7 +2381,7 @@
       "options": [
         [
           "1",
-          "QM Gold"
+          "Gold"
         ],
         [
           "2",
@@ -2438,7 +2438,7 @@
       "options": [
         [
           "1",
-          "QM Gold"
+          "Gold"
         ],
         [
           "2",
@@ -2495,7 +2495,7 @@
       "options": [
         [
           "1",
-          "QM Gold"
+          "Gold"
         ],
         [
           "2",
@@ -2552,7 +2552,7 @@
       "options": [
         [
           "1",
-          "QM Gold"
+          "Gold"
         ],
         [
           "2",
@@ -2609,7 +2609,7 @@
       "options": [
         [
           "1",
-          "QM Gold"
+          "Gold"
         ],
         [
           "2",
@@ -2660,7 +2660,7 @@
     },
     {
       "key": "statsShare",
-      "label": "Share an anonymous install count with QM (only the version and iDrive 7 / 8, once a day)",
+      "label": "Share an anonymous install count with Schnimo (only the version and iDrive 7 / 8, once a day)",
       "type": "choice",
       "default": "on",
       "options": [
@@ -3268,6 +3268,6 @@
       ]
     }
   },
-  "author": "Queensland Motorsport",
+  "author": "Schnimo",
   "internet": true
 }

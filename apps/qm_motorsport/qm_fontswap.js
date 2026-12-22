@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_fontswap.js - QM's type in the BMW M iDrive 8 cluster style (qm_font_m.js, SIL OFL), for this app only:
+ * qm_fontswap.js - Schnimo's type in the BMW M iDrive 8 cluster style (qm_font_m.js, SIL OFL), for this app only:
  *   'num', 'light', 'gear'  Michroma, upright, tabular digits: hero numbers and live readouts (speed, gear, boost,
  *                           power, torque, temperatures ...), so live numbers stay aligned and never jitter
  *   'mslant'                Michroma slanted 12 degrees: drive and drivetrain modes (in capitals), gauge scale

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_exhaust.js - the Queensland Motorsport "Exhaust & Tune" page (after the design's Exhaust & Tune screen),
+ * qm_exhaust.js - the Schnimo "Exhaust & Tune" page (after the design's Exhaust & Tune screen),
  * on the 1600 x 520 page. What it controls comes from the MGU App Kit's Live Adjustments (MIT): controller.js
  * (the flap's state machine and per-DME adapters), auto.js (Drive mode, hold, the Close rpm guard) and tune.js
  * (MHD map, Max Cooling). Every write also passes qm_guard.js's exact list.
@@ -204,7 +204,7 @@ function drawTips(cv, x, y, w, h, a, t) {
     drawTip(cv, x + w * 0.75, y + h * 0.5, k, a, t + 0.6);
 }
 
-/* ---- the tips as pictures: QM's own drawing, the flap turning in 6 steps (qm_flap_art.js) ---- */
+/* ---- the tips as pictures: Schnimo's own drawing, the flap turning in 6 steps (qm_flap_art.js) ---- */
 const ART_ID = 0x514d40;      // pixel image ids: base, then tip 1 frames, tip 2 frames
 let artSet = false;
 /** Draws the tips into the box (x, y, w, h), left-aligned; returns the picture's right edge, or 0 when it can't. */

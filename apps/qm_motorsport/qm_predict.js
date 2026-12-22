@@ -1,6 +1,6 @@
 'use strict';
 /**
- * qm_predict.js - Queensland Motorsport "Boost Predictor": the boost you would get if you floored it now, and how
+ * qm_predict.js - Schnimo "Boost Predictor": the boost you would get if you floored it now, and how
  * long it would take, learned from this car's own pulls.
  *
  * Learning: each time the throttle goes to 90 % or more in a gear, the rpm, gear and boost at that moment are kept

@@ -2,7 +2,7 @@
 /**
  * qm_cooldown.js - the turbo cool-down timer.
  *
- * QM keeps a tally of how hard the turbo has been worked: seconds on boost (over 0.7 bar; more for more boost) add
+ * Schnimo keeps a tally of how hard the turbo has been worked: seconds on boost (over 0.7 bar; more for more boost) add
  * to it, gentle driving takes it back off. When the car is put in Park with the engine running and the tally is high
  * enough (about two hard pulls' worth), the countdown starts: the idle time still owed, to the second, on the HUD, in the
  * cluster widget and under the Dash's gear, and once on the cluster as a pop-up. At zero: OK TO SWITCH OFF.
