@@ -1859,6 +1859,9 @@ mgu.run({
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(), iat: d.iat, throttle: d.throttle, lambda: d.lambda, brake: !usingDemo() && Date.now() - brakeAt < 2000 ? !!live.brakeOn : false,
                     shiftCall: pulls && settings.get('pullCoach') !== false ? pulls.call() : null,
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(), ambient: d.ambient, torque: d.torque, driveName: require('./auto').modeName(driveNow),
+                    // (the cluster's Twin dials and Scope: torque comes in Nm, shown in the unit picked; the power as the app's)
+                    tqK: TQ(1), tqUnit: tqU(), power: PW(power(d).kw), powerU: pwU(),
+                    pDec: pressU()[2],     // (the widget's boost: bar 2 decimals, psi 1, kPa 0)
                 };
             },
             // QM's menu on the HUD while it is open (it takes the HUD)

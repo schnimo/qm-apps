@@ -73,7 +73,7 @@ const NEW_OF_KEY = {
     coolDown: 'Cluster',
 };
 /** the everyday switches, in this order */
-const QUICK = ['dashLayout', 'clusterWidget', 'clusterSize', 'clusterTheme7', 'hud', 'arm', 'tuner', 'wheelHold', 'wheelAction', 'portInjection', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'speedUnit', 'demo'];
+const QUICK = ['dashLayout', 'clusterWidget', 'clusterSize', 'clusterDesign', 'clusterTheme7', 'hud', 'arm', 'tuner', 'wheelHold', 'wheelAction', 'portInjection', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'speedUnit', 'demo'];
 /** shown only with "Show all settings" on */
 const EXPERT = ['renderer', 'speedRate', 'layout', 'logoSweep', 'programSteady', 'flipLong', 'peakHold', 'boostSource', 'powerSource', 'maxTorqueKgm', 'rpmScale',
     'platform', 'closeLimit', 'flapHandback', 'lightsRest', 'lightsBudget', 'clusterMode', 'clusterLayout', 'clusterBg', 'hudGrow', 'cabinOrder', 'cabinSpeed',
