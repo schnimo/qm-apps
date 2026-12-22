@@ -350,10 +350,29 @@ function ticks(max) {
     return out;
 }
 const tickTxt = (v) => (v % 1 ? String(Math.round(v * 100) / 100) : v.toFixed(0));     // (2.55 bar: "2.55", not "3")
-function smallBadge(cv, cx, y, key) {
-    const bd = ART.get(key || 'badge44');
-    if (bd) cv.blit(bd, Math.round(cx - bd.w / 2), Math.round(y));
-    return bd ? bd.h : 0;
+/** The QM badge h px high, its top at y, centred on cx (averaged down from the 100 px one, once per size and look). */
+const BADGES = {};
+function smallBadge(cv, cx, y, h) {
+    const src = ART.get('badge100');
+    if (!src) return 0;
+    const k = h + (MSTYLE.on() ? 'm' : '');
+    let bd = BADGES[k];
+    if (!bd) {
+        const w = Math.round(src.w * h / src.h), d = new Uint8Array(w * h * 4), S = 4;
+        for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+            const q = [0, 0, 0, 0];
+            for (let a = 0; a < S * S; a++) {
+                const sx = Math.min(src.w - 1, Math.floor((c + (a % S + 0.5) / S) * src.w / w)), sy = Math.min(src.h - 1, Math.floor((r + (Math.floor(a / S) + 0.5) / S) * src.h / h));
+                const o = (sy * src.w + sx) * 4, al = src.d[o + 3];
+                q[0] += src.d[o] * al; q[1] += src.d[o + 1] * al; q[2] += src.d[o + 2] * al; q[3] += al;
+            }
+            const o2 = (r * w + c) * 4;
+            if (q[3]) { for (let e = 0; e < 3; e++) d[o2 + e] = Math.round(q[e] / q[3]); d[o2 + 3] = Math.round(q[3] / (S * S)); }
+        }
+        bd = BADGES[k] = { w, h, d };
+    }
+    cv.blit(bd, Math.round(cx - bd.w / 2), Math.round(y));
+    return h;
 }
 function tempCell(cv, s, x, y, name, v, warn, align) {
     cv.text(name, x, y, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align });
@@ -387,7 +406,7 @@ function drawGaugeW(cv, s, fx) {
     cv.text((isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--') + ' RPM', cx, cy + 70, 16, flash ? '#ff5a4e' : '#bdb9b0', { font: 'bold', spacing: 0.2, align: 'center' });
     if (predLine(s)) cv.text(predLine(s).txt, cx, cy + 96, 15, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'center' });
     else if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), cx, cy + 96, 14, GOLD, { font: 'bold', spacing: 0.3, align: 'center' });
-    smallBadge(cv, cx, cy + R0 - 4, 'badge44');
+    smallBadge(cv, cx, H - 98, 88);
     // temperatures in the corners
     tempCell(cv, s, 30, H - 62, 'OIL', s.oil, 120);
     tempCell(cv, s, W - 30, H - 62, 'COOLANT', s.coolant, 110, 'right');
@@ -401,7 +420,7 @@ function drawDigitalW(cv, s, fx) {
     cv.fillRect(30, 28, W - 60, 6, '#1b1d21');
     if (fr > 0 && (!flash || Math.floor(Date.now() / 120) % 2 === 0)) cv.fillRect(30, 28, Math.round((W - 60) * fr), 6, flash || fr > 0.9 ? RED : fr > 0.75 ? ORANGE : GOLD);
     cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) + ' RPM' : '-- RPM', 30, 62, 16, flash ? '#ff5a4e' : '#bdb9b0', { font: 'bold', spacing: 0.2 });
-    const bh = smallBadge(cv, W / 2, 46, 'badge40');
+    const bh = smallBadge(cv, W / 2, 44, 72);
     const gh = s.ghost;
     if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 62, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', align: 'right' });
     else if (predLine(s)) cv.text(predLine(s).txt, W - 30, 62, 16, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'right' });
@@ -452,7 +471,7 @@ function drawRaceW(cv, s, fx) {
     if (gh && isNum(gh.delta)) { cv.text('GHOST', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text((gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 332, 30, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'num', align: 'right' }); }
     else if (predLine(s)) { cv.text('IN ' + s.predict.secs.toFixed(1) + ' S', W - 30, 296, 14, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'right' }); cv.text(s.predict.boost.toFixed(pdec(s)), W - 30, 332, 30, predLine(s).col, { font: 'num', align: 'right' }); }
     else if (isNum(s.peak)) { cv.text('PEAK', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text(s.peak.toFixed(pdec(s)), W - 30, 332, 30, GOLD, { font: 'num', align: 'right' }); }
-    smallBadge(cv, 30 + 19, H - 104, 'badge44');
+    smallBadge(cv, 30 + 32, H - 142, 76);
     if (s.demo) cv.text('DEMO', W - 30, H - 70, 14, ORANGE, { align: 'right', font: 'bold' });
     bottomRow(cv, s, W, H);
 }
@@ -514,7 +533,7 @@ function drawTwinW(cv, s, fx) {
         background(c, 26, 240, 360, 30, 30, 120);
         twinDial(c, { cx: cxL, cy, R, ring, labels: bLabels, name: bName }, true);
         twinDial(c, { cx: cxR, cy, R, ring, labels: tLabels, name: tName }, true);
-        smallBadge(c, W / 2, top, 'badge44');
+        smallBadge(c, W / 2, 8, W >= 700 ? 100 : 84);
         c.text('LAMBDA', W / 2, cy + Math.round(R * 0.6), 12, '#bdb9b0', { font: 'bold', spacing: 0.25, align: 'center' });
         TWIN_BG = { k: bk, c };
     }
@@ -638,11 +657,11 @@ function drawScopeW(cv, s, fx) {
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 30, 38, 15, '#bdb9b0', { font: 'bold', spacing: 0.4 });
     const bTxt = fx.psst ? 'PSSHH!' : hold('cl.boost', boostTxt(b, s));
     cv.text(bTxt, 26, 112, fx.psst ? 44 : fitSize(cv, bTxt, 78, W * 0.32), peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num' });
-    smallBadge(cv, W / 2, 10, 'badge44');
+    smallBadge(cv, W / 2, 6, 84);
     const gh = s.ghost;
-    if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W / 2, 86, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', spacing: 0.2, align: 'center' });
-    else if (predLine(s)) cv.text(predLine(s).txt, W / 2, 86, 16, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'center' });
-    else if (isNum(s.peak) && s.peak > 0) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), W / 2, 86, 16, GOLD, { font: 'bold', spacing: 0.25, align: 'center' });
+    if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W / 2, 110, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', spacing: 0.2, align: 'center' });
+    else if (predLine(s)) cv.text(predLine(s).txt, W / 2, 110, 16, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'center' });
+    else if (isNum(s.peak) && s.peak > 0) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), W / 2, 110, 16, GOLD, { font: 'bold', spacing: 0.25, align: 'center' });
     const k = s.tqK || 1, tq = s.torque, rpm = s.rpm, red = s.red || 7000, flash = isNum(rpm) && rpm >= red;
     cv.text('TORQUE · ' + (s.tqUnit || 'Nm').toUpperCase(), W - 30, 38, 15, '#bdb9b0', { font: 'bold', spacing: 0.4, align: 'right' });
     cv.text(hold('cl.tq', isNum(tq) ? String(Math.round(tq * k)) : '--'), W - 30, 90, 48, CREAM, { font: 'num', align: 'right' });
