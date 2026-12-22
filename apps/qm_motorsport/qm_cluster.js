@@ -30,7 +30,6 @@
  *   out.status() -> a short line for the log;  out.stop()
  */
 const fs = require('fs');
-const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
 const QMHudMenu = require('./qm_hudmenu');
 const { mmss } = require('./qm_cooldown');
@@ -43,7 +42,6 @@ const SHIFT_TONE = { green: '#3ddc84', blue: '#5aa9ff', amber: '#f5b814', red: '
 const TH = require('./qm_theme7');
 const MSTYLE = require('./qm_mstyle');
 const QMGlass = require('./qm_mglass');
-const LOGO_BLUE = '#02bbf6';      // the Schnimo logo's blue square
 /** The size (<= size) at which txt fits maxW px: wider fonts (M Sport's Michroma) shrink instead of running into the next part. */
 function fitSize(cv, txt, size, maxW, font) { const w = cv.textWidth(String(txt), size, { font: font || 'num' }); return w > maxW && w > 0 ? Math.max(Math.round(size * 0.55), Math.floor(size * maxW / w)) : size; }     // the wordmark's MOTORSPORT: gold, or M red in M Sport
 let ClusterRender = null;
@@ -380,28 +378,11 @@ function ticks(max) {
     return out;
 }
 const tickTxt = (v) => (v % 1 ? String(Math.round(v * 100) / 100) : v.toFixed(0));     // (2.55 bar: "2.55", not "3")
-/** The Schnimo badge h px high, its top at y, centred on cx (averaged down from the 100 px one, once per size and look). */
-const BADGES = {};
+/** The Schnimo mark in a box h px high (it fills 84 % across), the box's top at y, centred on cx. */
 function smallBadge(cv, cx, y, h) {
-    const src = ART.get('badge100');
-    if (!src) return 0;
-    const k = h + (MSTYLE.on() ? 'm' : '');
-    let bd = BADGES[k];
-    if (!bd) {
-        const w = Math.round(src.w * h / src.h), d = new Uint8Array(w * h * 4), S = 4;
-        for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-            const q = [0, 0, 0, 0];
-            for (let a = 0; a < S * S; a++) {
-                const sx = Math.min(src.w - 1, Math.floor((c + (a % S + 0.5) / S) * src.w / w)), sy = Math.min(src.h - 1, Math.floor((r + (Math.floor(a / S) + 0.5) / S) * src.h / h));
-                const o = (sy * src.w + sx) * 4, al = src.d[o + 3];
-                q[0] += src.d[o] * al; q[1] += src.d[o + 1] * al; q[2] += src.d[o + 2] * al; q[3] += al;
-            }
-            const o2 = (r * w + c) * 4;
-            if (q[3]) { for (let e = 0; e < 3; e++) d[o2 + e] = Math.round(q[e] / q[3]); d[o2 + 3] = Math.round(q[3] / (S * S)); }
-        }
-        bd = BADGES[k] = { w, h, d };
-    }
-    cv.blit(bd, Math.round(cx - bd.w / 2), Math.round(y));
+    const m = ART.mark(h * 0.84);
+    if (!m) return 0;
+    cv.blit(m, Math.round(cx - m.w / 2), Math.round(y + (h - m.h) / 2));
     return h;
 }
 function tempCell(cv, s, x, y, name, v, warn, align) {
@@ -450,7 +431,7 @@ function drawDigitalW(cv, s, fx) {
     cv.fillRect(30, 28, W - 60, 6, '#1b1d21');
     if (fr > 0 && (!flash || Math.floor(Date.now() / 120) % 2 === 0)) cv.fillRect(30, 28, Math.round((W - 60) * fr), 6, flash || fr > 0.9 ? RED : fr > 0.75 ? ORANGE : GOLD);
     cv.text(isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) + ' RPM' : '-- RPM', 30, 62, 16, flash ? '#ff5a4e' : '#bdb9b0', { font: 'bold', spacing: 0.2 });
-    const bh = smallBadge(cv, W / 2, 44, 72);
+    const bh = smallBadge(cv, W / 2, 40, 84);
     const gh = s.ghost;
     if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 62, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', align: 'right' });
     else if (predLine(s)) cv.text(predLine(s).txt, W - 30, 62, 16, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'right' });
@@ -501,7 +482,7 @@ function drawRaceW(cv, s, fx) {
     if (gh && isNum(gh.delta)) { cv.text('GHOST', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text((gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 332, 30, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'num', align: 'right' }); }
     else if (predLine(s)) { cv.text('IN ' + s.predict.secs.toFixed(1) + ' S', W - 30, 296, 14, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'right' }); cv.text(s.predict.boost.toFixed(pdec(s)), W - 30, 332, 30, predLine(s).col, { font: 'num', align: 'right' }); }
     else if (isNum(s.peak)) { cv.text('PEAK', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text(s.peak.toFixed(pdec(s)), W - 30, 332, 30, GOLD, { font: 'num', align: 'right' }); }
-    smallBadge(cv, 30 + 32, H - 142, 76);
+    smallBadge(cv, 30 + 38, H - 148, 90);
     if (s.demo) cv.text('DEMO', W - 30, H - 70, 14, ORANGE, { align: 'right', font: 'bold' });
     bottomRow(cv, s, W, H);
 }
@@ -958,14 +939,6 @@ function drawFlash(cv, k) {
     else cv.roundRect(0, 0, cv.w, cv.h, Math.max(2, 26 * (k || 1)), [244, 240, 230, 255]);
 }
 
-/** The Schnimo badge (qm_logo.js), decoded once: { w, h, d } as the canvas blits it. */
-let LOGO = null;
-function logo() {
-    if (LOGO === null) {
-        try { const L = require('./qm_logo'); LOGO = { w: L.w, h: L.h, d: new Uint8Array(zlib.inflateSync(Buffer.from(L.z, 'base64'))) }; } catch (e) { LOGO = false; }
-    }
-    return LOGO || null;
-}
 
 /**
  * A cluster popup, 600 x 500 (the widget's safe rect): p = { kind: 'start' } for the badge, or
@@ -980,9 +953,10 @@ function drawPopup(cv, p) {
     if (!(ms && mPanel(cv, W, H, redW ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
     if (p.kind === 'start') {
         if (!ms) for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
-        const L = logo();
-        if (L) cv.blit(L, Math.round((W - L.w) / 2), 34);
-        else { cv.text('SCH', W / 2, 200, 56, CREAM, { align: 'center', font: 'bold' }); cv.text('NIMO', W / 2, 270, 56, LOGO_BLUE, { align: 'center', font: 'bold' }); }
+        const M = ART.mark(290), L = ART.line(380);
+        if (M) cv.blit(M, Math.round((W - M.w) / 2), 36);
+        if (L) cv.blit(L, Math.round((W - L.w) / 2), 282);
+        else cv.text('SCHNIMO', W / 2, 330, 56, CREAM, { align: 'center', font: 'bold' });
         if (ms) mStripe(cv, W / 2 - 118, 358, 150, 5);       // the M stripe under the badge, as the app's header
         else cv.fillRect(W / 2 - 120, 360, 240, 3, GOLD);
         cv.text('READY TO RACE', W / 2, 414, 26, CREAM, { align: 'center', font: 'bold', spacing: 0.4 });
@@ -1068,7 +1042,7 @@ function drawHud(cv, s, o, flash) {
         if (L) cv.blit(L, x0, y0);
         else cv.text('SCHNIMO', W / 2, y0 + 40, 44, CREAM, { align: 'center', font: 'bold' });
         const uy = y0 + (L ? L.h : 44) + 12;
-        if (MSTYLE.on()) mStripe(cv, x0, uy, Math.round((W - 2 * x0) * 0.56), 5);     // the M stripe, as the app's
+        if (MSTYLE.on()) mStripe(cv, x0, uy, Math.round((W - 2 * x0) * 0.59), 5);     // the M stripe, as the app's
         else seg(cv, x0, uy, W - 2 * x0, 5, GOLD);
         return;
     }

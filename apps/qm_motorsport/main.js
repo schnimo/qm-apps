@@ -917,7 +917,7 @@ mgu.run({
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
-            QMSide.drawSide(cv, G, { w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, logoTap: xmasTap, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
+            QMSide.drawSide(cv, G, { s: side.s, oy: side.oy, w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, logoTap: xmasTap, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
                 offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: QMShare.state().shared ? 'OBD SHARED' : '',
                 pick: (i) => {
                     QMMotion.pulse('rail.' + i);     // the press answers on the icon (qm_side.js)
@@ -1781,7 +1781,7 @@ mgu.run({
             if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
                     // the badge: a layer of runs over the night sky's middle colour, scaled up with the recorder's xf
                     const logo = (c, x, y, h) => {
-                        const B = QMSide.bigBadge(G, [13, 32, 66]);
+                        const B = QMSide.bigBadge(G, [13, 32, 66], Math.round(Math.round((side ? side.bottom : H) * 0.40) * s0));      // (at the pixels it ends at)
                         if (!B || typeof c.blit !== 'function') return;
                         const k = h / B.h;
                         c.xf(s0 * k, ox0 + x * s0, oy0 + y * s0); c.blit(B.L, 0, 0); c.xf(s0, ox0, oy0);

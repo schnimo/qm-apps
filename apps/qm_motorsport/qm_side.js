@@ -41,103 +41,100 @@ function pen(cx, cy, k) {
 }
 
 /**
- * The badge as a layer of filled runs (one row of same-colour pixels each, pre-mixed over the rail's colour): the
+ * The logo as a layer of filled runs (one row of same-colour pixels each, pre-mixed over the ground's colour): the
  * kit's renderer (mgu-render/1) takes no pixel images, so the picture is drawn as rectangles once, into a layer.
+ * em: the logo at the very pixels it takes on the screen (blitted at scale 1); glow (rail): a soft light round the strokes.
  */
-let runs = null, runsEm = null;
-function badgeRuns(em, bgc) {
-    if (runs && !bgc && runsEm === em) return runs;
-    const out = [];
-    if (!bgc) { runs = out; runsEm = em; }
-    const bg = bgc || [8, 9, 11], Q = 12;
-    const col = (i) => { const a = em.d[i + 3] / 255; return [0, 1, 2].map((k) => Math.min(255, Math.round((em.d[i + k] * a + bg[k] * (1 - a)) / Q) * Q)); };
-    for (let y = 0; y < em.h; y++) {
-        let x = 0;
-        while (x < em.w) {
-            const c = col((y * em.w + x) * 4), key = c.join();
-            let e = x + 1;
-            while (e < em.w && col((y * em.w + e) * 4).join() === key) e++;
-            if (bgc ? em.d[(y * em.w + x) * 4 + 3] > 40 : c[0] + c[1] + c[2] > 3 * Q) out.push([x, y, e - x, c]);
-            x = e;
+const LIGHT = [30, 150, 255];
+const railRgb = () => (require('./qm_mstyle').on() ? [6, 10, 19] : [8, 9, 11]);      // (the rail's colour as it is shown)
+function blur(a, w, h, r) {      // (a box each way, twice)
+    for (let q = 0; q < 2; q++) [[w, h, 1, w], [h, w, w, 1]].forEach((p) => {
+        const n = p[0], out = new Float32Array(a.length);
+        for (let j = 0; j < p[1]; j++) {
+            let sum = 0;
+            for (let i = -r; i < n; i++) {
+                if (i + r < n) sum += a[j * p[3] + (i + r) * p[2]];
+                if (i - r - 1 >= 0) sum -= a[j * p[3] + (i - r - 1) * p[2]];
+                if (i >= 0) out[j * p[3] + i * p[2]] = sum / (2 * r + 1);
+            }
         }
+        a = out;
+    });
+    return a;
+}
+function logoRuns(em, bg, glow) {
+    const out = [], Q = 6, n = em.w * em.h, A = new Float32Array(n);
+    for (let i = 0; i < n; i++) A[i] = em.d[i * 4 + 3] / 255;
+    const B = glow ? blur(A, em.w, em.h, Math.max(2, Math.round(em.w * 0.035))) : null, px = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+        const g = B ? Math.max(0, B[i] - 0.02) * 0.3 : 0, a = A[i];
+        if (a < 0.02 && g < 0.008) { px[i] = -1; continue; }
+        const c = [0, 1, 2].map((k) => { const v = bg[k] * (1 - g) + LIGHT[k] * g; return Math.min(255, Math.round((em.d[i * 4 + k] * a + v * (1 - a)) / (a > 0.02 ? Q : 2)) * (a > 0.02 ? Q : 2)); });
+        px[i] = (c[0] << 16) | (c[1] << 8) | c[2];
+    }
+    for (let y = 0; y < em.h; y++) for (let x = 0, e; x < em.w; x = e) {
+        const c = px[y * em.w + x];
+        for (e = x + 1; e < em.w && px[y * em.w + e] === c; e++);
+        if (c >= 0) out.push([x, y, e - x, [c >> 16, (c >> 8) & 255, c & 255]]);
     }
     return out;
 }
+const runsOf = {};
+function logoLayer(G, em, bg, glow) {
+    const key = ['qm.logo', em.w, em.h, bg.join('_'), glow ? 'g' : ''].join('.');
+    return G.layer(key, em.w, em.h, (c) => (runsOf[key] || (runsOf[key] = logoRuns(em, bg, glow))).forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3])));
+}
 /**
- * The big badge (badge160, 133 x 160) as a layer of runs mixed over bg (the Christmas easter egg's night sky):
+ * The big logo, h screen pixels high with its margin (the Christmas easter egg's night sky, bg) as a layer:
  * { L, w, h } to blit (scaled with the recorder's xf), or null.
  */
-const bigCache = {};
-function bigBadge(G, bg) {
-    const em = require('./qm_art').get('badge160');
-    if (!em) return null;
-    const key = 'qm.badge160.' + bg.join('_') + (em.d.length && require('./qm_mstyle').on() ? '.w' : '');
-    if (!bigCache[key]) { const R = badgeRuns(em, bg); bigCache[key] = R; }
-    const R = bigCache[key];
-    return { L: G.layer(key, em.w, em.h, (c) => R.forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3]))), w: em.w, h: em.h };
+function bigBadge(G, bg, h) {
+    const k = h / 130, em = require('./qm_art').pad(Math.round(152 * k), Math.round(h), Math.round(128 * k));
+    return em && { L: logoLayer(G, em, bg, false), w: em.w, h: em.h };
 }
-/** Each row's opaque part of the badge [left, right] (null: none), for the sweep to stay on the shield. */
+/** Each row's strokes of the logo [[left, right], ...], for the sweep to stay on them. */
 let rows = null, rowsEm = null;
-function badgeRows(em) {
+function logoRows(em) {
     if (rows && rowsEm === em) return rows;
-    rowsEm = em;
-    rows = [];
+    rowsEm = em; rows = [];
     for (let y = 0; y < em.h; y++) {
-        let l = -1, r = -1;
-        for (let x = 0; x < em.w; x++) if (em.d[(y * em.w + x) * 4 + 3] > 140) { if (l < 0) l = x; r = x + 1; }
-        rows.push(l < 0 ? null : [l, r]);
+        const out = [];
+        for (let x = 0, l = -1; x <= em.w; x++) {
+            const on = x < em.w && em.d[(y * em.w + x) * 4 + 3] > 140;
+            if (on && l < 0) l = x;
+            if (!on && l >= 0) { out.push([l, x]); l = -1; }
+        }
+        rows.push(out);
     }
     return rows;
 }
-/**
- * The glow sweep: a slanted band of light crossing the badge every few seconds (soft edges, bright core), only on
- * the shield's own pixels, row by row; a faint gold glow under the badge swells as it passes.
- */
+/** The glow sweep: a slanted band of light crossing the logo every few seconds (soft edges, bright core), only on its strokes. */
 const SWEEP_MS = 4200, PASS_MS = 1100;
-function sweep(cv, em, x0, y0, now) {
+function sweep(cv, em, now, s) {
     const t = (now % SWEEP_MS) / PASS_MS;
     if (t > 1) return;
-    const ease = t * t * (3 - 2 * t), slope = 0.45, span = em.w + em.h * slope + 40;
-    const head = -20 + ease * span;           // the band's centre at the badge's top row
+    const ease = t * t * (3 - 2 * t), slope = 0.45, span = em.w + em.h * slope + 40 * s;
+    const head = -20 * s + ease * span;           // the band's centre at the logo's top row
     const fade = Math.sin(t * Math.PI);       // in and out
-    const bands = [[13, 18], [7, 34], [2.5, 70]];     // [half width, alpha] soft to bright
-    const R = badgeRows(em);
-    for (let y = 0; y < em.h; y++) {
-        const row = R[y];
-        if (!row) continue;
+    const bands = [[13 * s, 18], [7 * s, 34], [2.5 * s, 70]];     // [half width, alpha] soft to bright
+    logoRows(em).forEach((row, y) => {
         const c = head - y * slope + em.h * slope * 0.5;
-        bands.forEach((b) => {
-            const a = Math.max(row[0], c - b[0]), z = Math.min(row[1], c + b[0]);
-            if (z > a) cv.fillRect(x0 + a, y0 + y, z - a, 1, [255, 246, 214, Math.round(b[1] * fade)]);
-        });
-    }
+        row.forEach((q) => bands.forEach((b) => {
+            const a = Math.max(q[0], Math.round(c - b[0])), z = Math.min(q[1], Math.round(c + b[0]));
+            if (z > a) cv.fillRect(a, y, z - a, 1, [225, 246, 255, Math.round(b[1] * fade)]);
+        }));
+    });
 }
 
-function badge(cv, G, x, y, glow) {
-    const em = require('./qm_art').get('badge100');
-    if (!em || typeof cv.blit !== 'function') return 0;
-    const L = G.layer('qm.side.badge', em.w, em.h, (c) => {
-        badgeRuns(em).forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3]));
-    });
-    if (glow) {     // gold glow round the shield, swelling as the sweep passes
-        const t = (Date.now() % SWEEP_MS) / PASS_MS, g = t <= 1 ? Math.sin(t * Math.PI) : 0;
-        const R = badgeRows(em), x0 = x - em.w / 2;
-        const halo = (c, ox, oy, gg) => {
-            for (let i = 3; i >= 1; i--) {
-                const grow = i * 3, col = [245, 184, 20, Math.round((8 + 22 * gg) / i)];     // (M Sport: the style turns it M blue)
-                for (let yy = -grow; yy < em.h + grow; yy++) {
-                    const row = R[Math.max(0, Math.min(em.h - 1, yy))];
-                    if (row) c.fillRect(ox + row[0] - grow, oy + yy, row[1] - row[0] + 2 * grow, 1, col);
-                }
-            }
-        };
-        // resting (most of the time): the glow from a layer drawn once; swelling during the sweep: drawn live
-        if (g > 0.01) halo(cv, x0, y, g);
-        else cv.blit(G.layer('qm.side.halo', em.w + 18, em.h + 18, (c) => halo(c, 9, 9, 0)), x0 - 9, y - 9);
-    }
-    cv.blit(L, x - em.w / 2, y);
-    if (glow) sweep(cv, em, x - em.w / 2, y, Date.now());
-    return em.h;
+/** The logo at the rail's top, 84 units wide in a box of 100, at the screen's own pixels (s a unit, oy: the page's top). */
+function badge(cv, G, x, y, glow, s, oy) {
+    const H = 100, n = Math.round(H * s), em = require('./qm_art').pad(n, n, Math.round(84 * s));
+    if (!em || typeof cv.blit !== 'function' || typeof cv.xf !== 'function') return 0;
+    cv.xf(1, Math.round((x - H / 2) * s), Math.round(oy + y * s));       // (the screen's own pixels, not the page's units)
+    cv.blit(logoLayer(G, em, railRgb(), glow), 0, 0);
+    if (glow) sweep(cv, em, Date.now(), s);
+    cv.xf(s, 0, oy);
+    return H;
 }
 
 const Motion = require('./qm_motion');
@@ -146,7 +143,7 @@ function drawSide(cv, G, o) {
     const w = o.w, top = o.top, bot = o.bottom, cx = w / 2, n = o.items.length;
     cv.fillRect(0, top, w, bot - top, BG);
     cv.fillRect(w - 1, top, 1, bot - top, [255, 255, 255, 18]);
-    const bh = badge(cv, G, cx, top + 10, o.glow !== false);
+    const bh = badge(cv, G, cx, top + 10, o.glow !== false, o.s || 1, o.oy || 0);
     // the badge is tapped too (the Christmas easter egg: 5 taps), by touch only: the controller passes it by
     if (o.logoTap && typeof cv.target === 'function') cv.target(cx - w / 2 + 8 + (o.offX || 0), top + 4, w - 16, bh + 12, o.logoTap, 'side.logo', 12, 0, 'touch');
     // icons only, evenly spaced under the badge; the open page: its icon gold, a gold bar at the rail's edge and a
