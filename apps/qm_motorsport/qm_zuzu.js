@@ -10,10 +10,10 @@
  *     const L = new Life({ dir, log });  L.feed({ d, cold (bool: over the cold zone), cool ('done' once) }, now)
  *     L.view() -> { level, title, hearts 0..5, energy 0..5, tired, sad, missed, say }
  *
- * Puppet: the picture. 17 parts (wing, body, arms and wheel, helmet and its feathers, face, each pupil, lids, scowl,
+ * Puppet: the picture. 16 parts (wing, body, arms and wheel, helmet and its feathers, face, each pupil, lids, scowl,
  *   squint, open beak, light on the visor), his five big reactions with their loose bits, and a little picture over his
  *   head. Each is an image layer of cluster-render sent ONCE; after that only small messages turn, slide and stretch
- *   them, three places a tick, which the cluster runs through itself. Everything hangs on springs: the eyes lead, the
+ *   them, each a second or half of movement planned ahead (PLAN), which the cluster plays itself. Everything hangs on springs: the eyes lead, the
  *   face turns inside the helmet, the helmet follows, the feathers trail; the g-forces, the road, the throttle, the
  *   weather and his own whims pull at them. If the cluster refuses an animation they are set to each place instead.
  *     const P = new Puppet({ log });
@@ -97,7 +97,7 @@ const FIG = { base: 446, sleep: 492, lift: 450, corner: 483, cornerR: 483, brake
 const HEAD = [248, 268], FEET = [235, 446];           // what the head turns on, and what he stands on
 // name: [z, what it follows, its own pivot (470 wide figure), picture, mirrored]
 const PARTS = {
-    wing: [3, 'wing', [150, 285]], body: [4, 'body', FEET], earR: [5, 'earR', [277, 58]], face: [6, 'face', HEAD], pupL: [7, 'eye', [247, 178]], pupR: [7, 'eye', [328, 172]],
+    wing: [3, 'wing', [150, 285]], body: [4, 'body', FEET], face: [6, 'face', HEAD], pupL: [7, 'eye', [247, 178]], pupR: [7, 'eye', [328, 172]],
     angry: [8, 'face', HEAD], beak: [8, 'face', HEAD], halfL: [9, 'face', HEAD], halfR: [9, 'face', HEAD], shutL: [9, 'face', HEAD], shutR: [9, 'face', HEAD], happy: [9, 'face', HEAD],
     helmet: [10, 'head', HEAD], glare: [11, 'glare', HEAD], earL: [11, 'earL', [173, 124]], arms: [12, 'arms', [371, 360]],
     sleep: [5, 'pose'], z1: [6, 'sleep'], z2: [6, 'sleep'], z3: [6, 'sleep'], steam: [6, 'sleep'], lift: [5, 'pose'], brake: [5, 'pose'], stars: [6, 'brake'], best: [5, 'pose'], conf: [4, 'best'],
@@ -105,8 +105,14 @@ const PARTS = {
 };
 const NAMES = Object.keys(PARTS), POSES = ['sleep', 'lift', 'corner', 'cornerR', 'brake', 'best'];
 const SELF = NAMES.slice(0, NAMES.indexOf('sleep'));       // his everyday self
-const MUST = ['wing', 'body', 'earR', 'face', 'pupL', 'pupR', 'helmet', 'earL', 'arms'];
-const STEP = 110, SUB = 3;           // ms the cluster takes over each of our ticks (100), and the places it is given on the way
+const MUST = ['wing', 'body', 'face', 'pupL', 'pupR', 'helmet', 'earL', 'arms'];
+/*
+ * Moves are planned ahead and sent as one animation of several places, not one a tick: the cluster has a small share of
+ * its link for animations and every one sent makes it work (1.1.27 sent 130 a second; on the car it lagged and the app
+ * restarted). A quiet plan covers PLAN.calm ms, a lively one PLAN.busy; each is replaced a little before it runs out,
+ * or at once when something happens.
+ */
+const PLAN = { step: 90, calm: 1080, busy: 540, spare: 360, gap: 270, most: 45 };     // (gap: least ms between plans; most: animations in any second)
 const RAD = Math.PI / 180;
 
 class Spring {
@@ -146,9 +152,11 @@ class Puppet {
         // (loose things swing more: the eyes lead, the face follows, then the helmet, the feathers and the wing trail)
         this.S = { head: S(70, 8.5), side: S(55, 9), duck: S(85, 9), faceX: S(150, 17), faceY: S(150, 17), gx: S(420, 34), gy: S(420, 34), pup: S(60, 11), ear: S(130, 5.5), wing: S(110, 6.5), arms: S(90, 11), body: S(45, 8), fat: S(260, 13), slide: S(140, 16) };
         this.gazeTo = [0, 0]; this.gazeAt = 0; this.blinkAt = 0; this.lid = 0; this.act = null; this.actAt = 0; this.actLast = '';
-        this.pose = 'base'; this.poseAt = 0; this.bestId = null; this.still = 0; this.sunAt = 0; this.sun = null; this.emAt = 0; this.weatherAt = 0; this.wasHurt = false; this.wasCheer = false; this.lastR = 0;
+        this.pose = 'base'; this.poseAt = 0; this.bestId = null; this.still = 0; this.planAt = 0; this.planEnd = 0; this.T = null; this.old = null; this.sent = 0; this.secAt = 0; this.mark = ''; this.drops = 0; this.jolt = 0; this.sunAt = 0; this.sun = null; this.emAt = 0; this.weatherAt = 0; this.wasHurt = false; this.wasCheer = false; this.lastR = 0;
     }
-    lost() { this.L = {}; this.em = null; this.place = ''; }
+    lost() { this.L = {}; this.em = null; this.place = ''; this.T = null; this.planEnd = 0; }
+    /** The cluster's service went away while he was on: twice, and he holds still (his poses and blinks stay). */
+    cut() { if (this.place && ++this.drops === 2) { this.calm = true; this.log.warn('zuzu: the cluster dropped out twice: he keeps still from here on'); } this.lost(); }
     drop(cr) { NAMES.forEach((n) => { if (this.L[n]) { try { cr.drop(this.L[n].ref); } catch (e) { /* gone */ } } }); if (this.em) { try { cr.drop(this.em.ref); } catch (e) { /* gone */ } } this.lost(); }
     refused(op) { if (op === 'animate' && !this.plain) { this.plain = true; this.log.warn('zuzu: the cluster plays no animations: set step by step'); } }
 
@@ -163,31 +171,36 @@ class Puppet {
             px: Math.round(pl.x + pv[0] * k - x), py: Math.round(pl.y - (fig - pv[1]) * k - y) });
         if (!ref) return;
         cr.pixels(ref, null, a.d);
-        this.L[n] = { ref, op: 0, r: 0, t: [0, 0], s: [1, 1], x, y, anim: {} };
+        this.L[n] = { ref, op: 0, to: [0, 0, 0, 1, 1], x, y, anim: {} };
     }
     show(cr, n, op) { const l = this.L[n]; if (l && !l.none && l.op !== op) { if (!l.op) l.back = true; cr.set(l.ref, { opacity: op }); l.op = op; } }
-    /** A part to its next places: T = SUB of [turn, x, y, stretch x, stretch y]; the cluster runs through them. */
+    /** A part along its plan: T = places [turn, x, y, stretch x, stretch y], PLAN.step apart from now on, T[0] where it is. */
     move(cr, l, T) {
         if (!l || l.none || !l.op) return;
-        // (a part that was hidden was left where it went out: it starts where it belongs now, not from there)
-        const back = l.back, Q = T[0];
-        if (back) { l.back = false; l.r = Q[0]; l.t = [Q[1], Q[2]]; l.s = [Q[3], Q[4]]; }
-        const E = T[T.length - 1], far = (i, was, eps) => back || T.some((q) => Math.abs(q[i] - was) > eps);
-        const go = (prop, from, f) => {
-            let keys = '0:' + from;
-            T.forEach((q, i) => { keys += ' ' + Math.round(STEP * (i + 1) / T.length) + ':' + f(q); });
-            l.anim[prop] = cr.animate(l.ref, { property: prop, anim: l.anim[prop], keys });
+        l.back = false;
+        const n = T.length - 1, E = this.plain ? T[1] : T[n], f2 = (v) => v.toFixed(2), f4 = (v) => v.toFixed(4);
+        // (worth a message only if it is seen: some place on the way off by eps from where the part would stay)
+        const moves = (i, eps) => Math.abs(T[0][i] - l.to[i]) > eps || T.some((q) => Math.abs(q[i] - l.to[i]) > eps);
+        const go = (prop, f) => {
+            this.sent++;
+            l.anim[prop] = cr.animate(l.ref, { property: prop, anim: l.anim[prop], keys: T.map((q, i) => (i * PLAN.step) + ':' + f(q)).join(' ') });
         };
-        const a = (v) => v.toFixed(2), b = (v) => v.toFixed(4);
-        if (far(0, l.r, 0.1)) { if (this.plain) cr.set(l.ref, { rotate: E[0] }); else go('rotate', a(l.r), (q) => a(q[0])); l.r = E[0]; }
-        if (far(1, l.t[0], 0.35) || far(2, l.t[1], 0.35)) {
-            if (this.plain) cr.set(l.ref, { x: Math.round(l.x + E[1]), y: Math.round(l.y + E[2]) }); else go('translate', a(l.t[0]) + ',' + a(l.t[1]) + ',0', (q) => a(q[1]) + ',' + a(q[2]) + ',0');
-            l.t = [E[1], E[2]];
+        if (moves(0, 0.35)) { if (this.plain) cr.set(l.ref, { rotate: E[0] }); else go('rotate', (q) => f2(q[0])); l.to[0] = E[0]; }
+        if (moves(1, 0.7) || moves(2, 0.7)) {
+            if (this.plain) cr.set(l.ref, { x: Math.round(l.x + E[1]), y: Math.round(l.y + E[2]) }); else go('translate', (q) => f2(q[1]) + ',' + f2(q[2]) + ',0');
+            l.to[1] = E[1]; l.to[2] = E[2];
         }
-        if (far(3, l.s[0], 0.002) || far(4, l.s[1], 0.002)) {
-            if (this.plain) cr.set(l.ref, { sx: E[3], sy: E[4] }); else go('scale', b(l.s[0]) + ',' + b(l.s[1]) + ',1', (q) => b(q[3]) + ',' + b(q[4]) + ',1');
-            l.s = [E[3], E[4]];
+        if (moves(3, 0.006) || moves(4, 0.006)) {
+            if (this.plain) cr.set(l.ref, { sx: E[3], sy: E[4] }); else go('scale', (q) => f4(q[3]) + ',' + f4(q[4]) + ',1');
+            l.to[3] = E[3]; l.to[4] = E[4];
         }
+    }
+    /** Room for another plan this second? (no: he holds the last one's end a moment) */
+    room(now) { if (now - this.secAt >= 1000 || now < this.secAt) { this.secAt = now; this.sent = 0; } return this.sent < PLAN.most - 15; }
+    /** A plan's rest from now: where it is now, then its later places (for a part just shown, on the plan under way). */
+    rest(T, now) {
+        const x = clamp((now - this.planAt) / PLAN.step, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(x)), f = x - i;
+        return [T[i].map((v, j) => v + (T[i + 1][j] - v) * f)].concat(T.slice(i + 1));
     }
 
     /** a little picture pops up over his head, floats and fades */
@@ -196,16 +209,18 @@ class Puppet {
         if (!this.em) {
             const w = Math.round(EM * pl.k * 0.86), x = Math.round(pl.x + 372 * pl.k), y = Math.round(pl.y - 452 * pl.k), ref = cr.image({ target: pl.target, klass: 'overlay', z: 13, x, y, w, h: w, iw: EM, ih: EM, fps: 5, sampling: 'bilinear', opacity: 0 });
             if (!ref) return;
-            this.em = { ref, op: 0, r: 0, t: [0, 0], s: [1, 1], x, y, anim: {}, kind: '' };
+            this.em = { ref, op: 0, to: [0, 0, 0, 1, 1], x, y, anim: {}, kind: '' };
             return;
         }
         const e = this.em, u = (now - this.emAt) / (this.emMs || 1), live = on && this.emWant && u < 1;
-        const op = live ? (u > 0.7 ? Math.max(0, Math.round((1 - u) / 0.3 * 5) / 5) : 1) : 0;
+        const op = live ? (u > 0.85 ? 0.35 : u > 0.7 ? 0.7 : 1) : 0;
         if (live && e.kind !== this.emWant) { cr.pixels(e.ref, null, emote(this.emWant)); e.kind = this.emWant; }
         if (e.op !== op) { cr.set(e.ref, { opacity: op }); e.op = op; }
         if (!live) { if (u >= 1) this.emWant = ''; return; }
+        if (e.at === this.emAt && !this.plain) return;
+        e.at = this.emAt;
         const T = [];
-        for (let i = 1; i <= SUB; i++) { const v = u + i / SUB * 0.1 / (this.emMs / 1000), z = v < 0.12 ? 0.3 + v / 0.12 * 0.9 : v < 0.2 ? 1.2 - (v - 0.12) / 0.08 * 0.2 : 1; T.push([6 * Math.sin(v * 9), 5 * Math.sin(v * 7) * pl.k, -34 * v * pl.k, z, z]); }
+        for (let i = 0; i * PLAN.step <= this.emMs; i++) { const v = i * PLAN.step / this.emMs, z = v < 0.12 ? 0.3 + v / 0.12 * 0.9 : v < 0.2 ? 1.2 - (v - 0.12) / 0.08 * 0.2 : 1; T.push([6 * Math.sin(v * 9), 5 * Math.sin(v * 7) * pl.k, -34 * v * pl.k, z, z]); }
         this.move(cr, e, T);
     }
 
@@ -252,6 +267,8 @@ class Puppet {
     }
 
     frame(cr, pl, s, now, o) {
+        // (the link to the cluster is behind: nothing more onto the pile; and set by set, every second tick)
+        if (cr.blocked || (this.plain && (this.odd = !this.odd))) return;
         const key = [pl.target, pl.x, pl.y, pl.k].join();
         if (key !== this.place) { if (this.place) this.drop(cr); this.place = key; this.loadAt = now + 600; }
         // his parts one after another, not all at once on the cluster's link; the big reactions after, one every 1.5 s
@@ -259,13 +276,13 @@ class Puppet {
             const next = NAMES.filter((n) => !this.L[n])[0];
             if (next) { this.make(cr, next, pl); this.loadAt = now + (POSES.indexOf(next) >= 0 ? 1500 : 100); }
         }
-        const dt = clamp((now - this.at) / 1000, 0.02, 0.2); this.at = now;
         let want = this.choose(s, now, o);
         if (want !== 'base' && (!this.L[want] || this.L[want].none)) want = 'base';
         const S = this.S;
         if (want !== this.pose) {
             this.log.info('zuzu: ' + want);
             const was = this.pose;
+            this.planEnd = 0; this.T = null;
             this.pose = want; this.poseAt = now; this.act = null; this.actAt = now + 1500;
             S.fat.x = -0.14; S.fat.v = 1.2;             // (a squash that springs back)
             S.slide.x = want === 'corner' ? 120 : want === 'cornerR' ? -120 : 0; S.slide.v = 0;
@@ -274,27 +291,51 @@ class Puppet {
             if (was === 'sleep' && want === 'base') this.start('wake', now);
             if (was === 'brake' && want === 'base') { this.start('ruffle', now); }
         }
-        const k = pl.k, z = s.zuzu || {}, max = s.boostMax || 37, on = o.hidden ? 0 : 1, base = this.pose === 'base', u0 = (now - this.poseAt) / 1000, t0 = now / 1000, d = dt / SUB;
+        const k = pl.k, z = s.zuzu || {}, on = o.hidden ? 0 : 1;
         this.float(cr, pl, now, on && this.pose !== 'sleep' && this.pose !== 'best');
         POSES.forEach((n) => this.show(cr, n, on && this.pose === n ? 1 : 0));
-        if (!base) { SELF.forEach((n) => this.show(cr, n, 0)); this.react(cr, s, on, k, u0, t0, d); return; }
+        if (this.pose !== 'base') { SELF.forEach((n) => this.show(cr, n, 0)); this.react(cr, s, on, k, now); return; }
         ['z1', 'z2', 'z3', 'steam', 'stars', 'conf'].forEach((n) => this.show(cr, n, 0));
         if (!MUST.every((n) => this.L[n])) return;
 
-        // --- his everyday self: what he wants to do this tick
-        const a = this.whim(s, now), an = a ? a.n : '', p = a ? (now - a.at) / a.ms : 0, bell = Math.sin(Math.PI * clamp(p, 0, 1)), speed = isNum(s.speed) ? s.speed : 0;
-        const push = isNum(s.boost) ? clamp(s.boost / max, 0, 1) : 0, flat = isNum(s.throttle) && s.throttle > 60;
-        const hunt = push > 0.3 && flat, brace = isNum(s.throttle) && s.throttle > 80 && push < 0.3;     // (he knows the boost is coming)
-        if (z.hurt && !this.wasHurt) { this.emAt = 0; this.pop('!', now, 2200); S.ear.v -= 500; this.act = null; this.actAt = now + 6500; }
+        // --- his everyday self
+        this.whim(s, now);
+        if (z.hurt && !this.wasHurt) { this.emAt = 0; this.pop('!', now, 2200); this.act = null; this.actAt = now + 6500; }
         if (z.cheer && !this.wasCheer) { this.emAt = 0; this.pop('heart', now, 2600); }
         this.wasHurt = z.hurt; this.wasCheer = z.cheer;
-        const amb = s.ambient, freeze = isNum(amb) && amb <= 6, hot = isNum(amb) && amb >= 36;
-        if ((freeze || hot) && now > this.weatherAt) { this.weatherAt = now + rnd(9000, 16000); this.pop(freeze ? 'puff' : 'drop', now, 2000); }
-        let tilt = 2.4 * drift(t0 * 0.45, 1) + 0.8 * drift(t0 * 1.3, 2), side = 3 * drift(t0 * 0.3, 3), down = 2 * drift(t0 * 0.4, 4), turn = 0, nod = 0;
+        const amb = s.ambient, speed = isNum(s.speed) ? s.speed : 0;
+        if (isNum(amb) && (amb <= 6 || amb >= 36) && now > this.weatherAt) { this.weatherAt = now + rnd(9000, 16000); this.pop(amb <= 6 ? 'puff' : 'drop', now, 2000); }
+        if (this.act && this.act.n === 'sing' && !this.act.two && now - this.act.at > this.act.ms / 2) { this.act.two = true; this.pop('note', now); }
+        // blinks: every 2 to 6 s, now and then two
+        if (now > this.blinkAt) { if (this.blinkAt) this.lid = now; this.blinkAt = now + (Math.random() < 0.2 ? 330 : rnd(1900, 6000) * (z.tired ? 0.6 : 1)); }
+        // light passing over his visor: a lamp or a gap in the trees, more often the faster you go
+        let glOp = 0;
+        if (!this.sun && speed > 15 && now > this.sunAt) { this.sun = { at: now, ms: clamp(26000 / speed, 400, 1100) }; this.planEnd = 0; }
+        if (this.sun) { const u = (now - this.sun.at) / this.sun.ms; if (u >= 1) { this.sun = null; this.sunAt = now + rnd(3000, 11000); } else glOp = u > 0.25 && u < 0.75 ? 0.8 : 0.4; }
+
+        // what he does now: which lids, eyes and beak show
+        const A = this.aim(s, now, true), v = A.vis;
+        // a new plan when this one runs out, or when what he is doing changes
+        const mark = [this.act ? this.act.n + this.act.at : '', A.hunt, A.brace, !!z.hurt, !!z.cheer, s.gear === 'R', this.drowsy, Math.round(clamp(isNum(s.gLat) ? s.gLat : 0, -1, 1) * 4), !!s.brake].join();
+        const fresh = this.room(now) && (now >= this.planEnd || (mark !== this.mark && now - this.planAt >= PLAN.gap));
+        if (fresh && !(this.calm && this.T)) { this.mark = mark; this.plan(s, now, k, A.busy); }
+        const want1 = (n) => (!on ? 0 : n === 'glare' ? glOp : v[n] === undefined ? 1 : v[n] ? 1 : 0);
+        SELF.forEach((n) => this.show(cr, n, want1(n)));
+        SELF.forEach((n) => { const l = this.L[n]; if (l && (this.isNew || l.back || this.plain)) this.move(cr, l, this.rest(this.T[n], now)); });
+        this.isNew = false;
+    }
+
+    /** What he wants to do at a moment t (now, or ahead for a plan): where his head, eyes, wings and arms aim. */
+    aim(s, t, real) {
+        const z = s.zuzu || {}, max = s.boostMax || 37, t0 = t / 1000, a = this.act && t - this.act.at <= this.act.ms ? this.act : null, an = a ? a.n : '', p = a ? (t - a.at) / a.ms : 0, bell = Math.sin(Math.PI * clamp(p, 0, 1));
+        const speed = isNum(s.speed) ? s.speed : 0, push = isNum(s.boost) ? clamp(s.boost / max, 0, 1) : 0, flat = isNum(s.throttle) && s.throttle > 60;
+        const hunt = push > 0.3 && flat, brace = isNum(s.throttle) && s.throttle > 80 && push < 0.3;     // (he knows the boost is coming)
+        const freeze = isNum(s.ambient) && s.ambient <= 6;
+        let tilt = 2.4 * drift(t0 * 0.45, 1) + 0.8 * drift(t0 * 1.3, 2), side = 3 * drift(t0 * 0.3, 3), down = 2 * drift(t0 * 0.4, 4), turn = 0, nod = 0, busy = false;
         let beak = false, half = z.tired || z.sad, shutL = false, shutR = false, happy = false, flap = 0, ear = 0, arms = 1.2 * drift(t0 * 0.8, 5) * clamp(speed / 60, 0, 1), big = 1, lean = 0;
-        if (now > this.gazeAt) {
-            this.gazeTo = Math.random() < 0.4 ? [0, 0] : [rnd(-5, 5), rnd(-3, 3)]; this.gazeAt = now + rnd(400, 2600);
-            if (Math.abs(this.gazeTo[0]) > 3 && Math.random() < 0.35) this.lid = now;       // (a blink often goes with a glance)
+        if (real && t > this.gazeAt) {
+            this.gazeTo = Math.random() < 0.4 ? [0, 0] : [rnd(-5, 5), rnd(-3, 3)]; this.gazeAt = t + rnd(700, 3200);
+            if (Math.abs(this.gazeTo[0]) > 3 && Math.random() < 0.35) this.lid = t;       // (a blink often goes with a glance)
         }
         let look = this.gazeTo;
         turn = look[0] * 0.5; nod = look[1] * 0.4;
@@ -308,84 +349,97 @@ class Puppet {
         if (an === 'wiggle') { tilt += 5 * Math.sin(p * 25); flap = 8 * Math.sin(p * 31); lean = 2 * Math.sin(p * 25); }
         if (an === 'ruffle') { tilt += 4.5 * Math.sin(p * 40) * (1 - p); ear = 14 * Math.sin(p * 47) * (1 - p); flap = 10 * Math.sin(p * 43) * (1 - p); shutL = shutR = p < 0.7; }
         if (an === 'chirp') { beak = Math.sin(p * 22) > 0; nod = beak ? -3 : 0; tilt += 3 * a.dir; }
-        if (an === 'sing') { beak = Math.sin(p * 30) > -0.2; tilt += 7 * Math.sin(p * 15); side = 5 * Math.sin(p * 15); lean = 1.6 * Math.sin(p * 15); happy = p > 0.1 && p < 0.9; flap = 5 * Math.sin(p * 30); if (p > 0.5 && !a.two) { a.two = true; this.pop('note', now); } }
+        if (an === 'sing') { beak = Math.sin(p * 30) > -0.2; tilt += 7 * Math.sin(p * 15); side = 5 * Math.sin(p * 15); lean = 1.6 * Math.sin(p * 15); happy = p > 0.1 && p < 0.9; flap = 5 * Math.sin(p * 30) }
         if (an === 'smile') { happy = p > 0.12 && p < 0.88; tilt += 5 * a.dir * bell; beak = p > 0.2 && p < 0.55; down = -3 * bell; }
         if (an === 'wink') { shutL = p > 0.25 && p < 0.65; tilt += -6 * bell; look = [0, 0]; turn = -3 * bell; }
         if (an === 'yawn' || an === 'wake') { beak = p > 0.22 && p < 0.72; shutL = shutR = beak; half = !beak; tilt -= 8 * bell; nod = -4 * bell; if (an === 'wake') { flap = -14 * bell; ear = -8 * bell; } }
-        if (an === 'nod' || this.drowsy) { const q = this.drowsy ? (now % 2600) / 2600 : p; shutL = shutR = q > 0.3 && q < 0.75; half = true; nod = shutL ? 7 : 2; down = shutL ? 15 : 3; tilt += shutL ? 6 : 1; ear = shutL ? 5 : 0; look = [0, 4]; }
+        if (an === 'nod' || this.drowsy) { const q = this.drowsy ? (t % 2600) / 2600 : p; shutL = shutR = q > 0.3 && q < 0.75; half = true; nod = shutL ? 7 : 2; down = shutL ? 15 : 3; tilt += shutL ? 6 : 1; ear = shutL ? 5 : 0; look = [0, 4]; }
         if (an === 'sigh') { down = 10 * bell; look = [-2, 5]; nod = 5 * bell; tilt += 4 * bell; ear = 8 * bell; }
         if (an === 'tap') { arms = 1.8 * Math.max(0, Math.sin(p * 44)); tilt += 2.5 * Math.sin(p * 22); turn = 4 * Math.sin(p * 6); }
         if (s.gear === 'R') { look = [6, 0]; turn = 10; tilt += 7; side = 9; big = 1.1; lean = 1.5; half = happy = false; }        // (looking behind)
-        if (z.cheer) { tilt += 6 * Math.sin(t0 * 9); flap = 10 * Math.sin(t0 * 16); beak = Math.sin(t0 * 13) > 0; happy = true; down = -6 * Math.abs(Math.sin(t0 * 9)); half = false; }
-        if (z.hurt) { tilt += 2.5 * Math.sin(t0 * 25); beak = Math.sin(t0 * 15) > 0; ear = -10; happy = false; }
+        if (z.cheer) { tilt += 6 * Math.sin(t0 * 9); flap = 10 * Math.sin(t0 * 12); beak = Math.sin(t0 * 13) > 0; happy = true; down = -6 * Math.abs(Math.sin(t0 * 9)); half = false; busy = true; }
+        if (z.hurt) { tilt += 4 * Math.sin(t0 * 15); beak = Math.sin(t0 * 15) > 0; ear = -10; happy = false; busy = true; }
         if (freeze && !hunt && !brace && Math.sin(t0 * 0.9) > 0.75) { side += rnd(-1.6, 1.6); flap += rnd(-3, 3); }       // (a shiver)
-        if (brace) { tilt = -5; nod = 2; down = 6; look = [5, 0]; ear = -12; big = 1.25; half = happy = beak = shutL = shutR = false; lean = -1.2; }
-        if (hunt) { tilt = -3 - 5 * push + rnd(-1.6, 1.6) * push; nod = -1; turn = 3; side = rnd(-1.5, 1.5) * push; down = rnd(-3, 3) * push; flap = rnd(-7, 7) * push; ear = -14 * push + rnd(-5, 5) * push; arms = rnd(-0.9, 0.9) * push; half = shutL = shutR = beak = happy = false; lean = -1.5 * push; }
-        // the car itself: his head swings out in bends and he steers into them, he dips under braking, the road jolts him
+        if (brace) { tilt = -5; nod = 2; down = 6; look = [5, 0]; ear = -12; big = 1.25; half = happy = beak = shutL = shutR = false; lean = -1.2; busy = true; }
+        if (hunt) { tilt = -3 - 5 * push + rnd(-2.5, 2.5) * push; nod = -1; turn = 3; side = rnd(-2, 2) * push; down = rnd(-4, 4) * push; flap = rnd(-9, 9) * push; ear = -14 * push + rnd(-6, 6) * push; arms = rnd(-1.2, 1.2) * push; half = shutL = shutR = beak = happy = false; lean = -1.5 * push; busy = true; }
+        if (/^(wiggle|ruffle|sing|tap|chirp)$/.test(an)) busy = true;
+        // the car itself: his head swings out in bends and he steers into them, he dips under braking
         const gl = clamp(isNum(s.gLat) ? s.gLat : 0, -1, 1), brk = s.brake && isNum(s.gLong) ? clamp(Math.abs(s.gLong), 0, 1) : 0;
         tilt -= gl * 12; side -= gl * 11; lean -= gl * 2.2; arms += gl * 5.5; down += brk * 12; nod += brk * 5; ear -= gl * 10;
-        if (speed > 10 && Math.random() < 0.012 + speed / 6000) { const j = rnd(20, 70); S.duck.v += j; S.ear.v -= j * 2.2; S.wing.v += j; }
-        // blinks: every 2 to 6 s, now and then two
-        if (now > this.blinkAt) { if (this.blinkAt) this.lid = now; this.blinkAt = now + (Math.random() < 0.2 ? 330 : rnd(1900, 6000) * (z.tired ? 0.6 : 1)); }
-        const b = now - this.lid;
-        if (!happy) { if (b < 90 || (b >= 190 && b < 260)) half = true; if (b >= 90 && b < 190) shutL = shutR = true; }
-        // light passing over his visor: a lamp or a gap in the trees, more often the faster you go
-        if (!this.sun && speed > 15 && now > this.sunAt) this.sun = { at: now, ms: clamp(26000 / speed, 260, 1100) };
-        let glOp = 0, glU = 0;
-        if (this.sun) { glU = (now - this.sun.at) / this.sun.ms; if (glU >= 1) { this.sun = null; this.sunAt = now + rnd(1200, 7000) * clamp(60 / speed, 0.5, 2); } else glOp = Math.round(Math.sin(Math.PI * glU) * 5) / 5; }
+        const b = t - this.lid;
+        if (!happy && real) { if (b < 90 || (b >= 190 && b < 260)) half = true; if (b >= 90 && b < 190) shutL = shutR = true; }
+        const angry = hunt || z.hurt, sL = shutL && !happy, sR = shutR && !happy;
+        return { tilt, side, down, turn, nod, look, flap, ear, arms, big, lean, hunt, brace, busy,
+            vis: { angry: angry && !(sL && sR), pupL: !angry && !happy && !sL, pupR: !angry && !happy && !sR, beak, happy: happy && !angry, halfL: half && !sL && !angry && !happy, halfR: half && !sR && !angry && !happy, shutL: sL, shutR: sR } };
+    }
 
-        // --- where that takes every part, at SUB moments of the coming tick
-        const T = {}; SELF.forEach((n) => { T[n] = []; });
-        const HX = HEAD[0], HY = HEAD[1];
-        for (let i = 1; i <= SUB; i++) {
-            const t = t0 + d * i, fat = S.fat.to(0, d), h = S.head.to(clamp(tilt, -15, 15), d), sd = S.side.to(clamp(side, -16, 16), d), dn = S.duck.to(clamp(down, -14, 18), d);
-            const fx = S.faceX.to(clamp(turn, -10, 10), d), fy = S.faceY.to(clamp(nod, -4, 6), d), gx = S.gx.to(look[0], d), gy = S.gy.to(look[1], d), pu = S.pup.to(big - 1, d) + 1;
-            const er = S.ear.to(clamp(ear - S.head.v * 0.06 - S.duck.v * 0.03, -20, 20), d), w = S.wing.to(flap + 1.5 * Math.sin(t * 2.3) - S.head.v * 0.03, d), ar = S.arms.to(clamp(arms, -4.5, 4.5), d), bd = S.body.to(lean + h * 0.07, d);
-            const br = 0.008 * Math.sin(t * (hunt ? 6 : this.drowsy ? 1.3 : 2)), sy = (1 + br) * (1 + fat), sx = 1 - fat * 0.6, up = -(FEET[1] - HY) * (sy - 1);
+    /** The springs run ahead over the next second or half: every part's places on the way, PLAN.step apart. */
+    plan(s, now, k, busy) {
+        const S = this.S, keys = Object.keys(S), len = busy ? PLAN.busy : PLAN.calm, N = Math.round((len + PLAN.spare) / PLAN.step), HX = HEAD[0], HY = HEAD[1];
+        // (from where the plan under way has him now, not from where it would have ended)
+        if (this.T && this.states) { const q = this.states[clamp(Math.round((now - this.planAt) / PLAN.step), 0, this.states.length - 1)]; keys.forEach((n, i) => { S[n].x = q[i * 2]; S[n].v = q[i * 2 + 1]; }); }
+        const from = {}; if (this.T) SELF.forEach((n) => { from[n] = this.rest(this.T[n], now)[0]; });
+        const speed = isNum(s.speed) ? s.speed : 0, T = {}, states = [], d = PLAN.step / 3000;
+        if (speed > 10 && Math.random() < 0.15 + speed / 400) { const j = rnd(20, 70); S.duck.v += j; S.ear.v -= j * 2.2; S.wing.v += j; }       // (the road jolts him)
+        SELF.forEach((n) => { T[n] = []; });
+        for (let i = 0; i <= N; i++) {
+            const at0 = now + i * PLAN.step, A = this.aim(s, at0, false), t = at0 / 1000;
+            for (let m = 0; m < 3 && i > 0; m++) {
+                S.fat.to(0, d); S.head.to(clamp(A.tilt, -15, 15), d); S.side.to(clamp(A.side, -16, 16), d); S.duck.to(clamp(A.down, -14, 18), d);
+                S.faceX.to(clamp(A.turn, -10, 10), d); S.faceY.to(clamp(A.nod, -4, 6), d); S.gx.to(A.look[0], d); S.gy.to(A.look[1], d); S.pup.to(A.big - 1, d);
+                S.ear.to(clamp(A.ear - S.head.v * 0.06 - S.duck.v * 0.03, -20, 20), d); S.wing.to(A.flap - S.head.v * 0.03, d); S.arms.to(clamp(A.arms, -4.5, 4.5), d); S.body.to(A.lean + S.head.x * 0.07, d);
+            }
+            states.push([].concat.apply([], keys.map((n) => [S[n].x, S[n].v])));
+            const fat = S.fat.x, h = S.head.x, bd = S.body.x, w = S.wing.x + 1.5 * Math.sin(t * 2.3), br = 0.008 * Math.sin(t * (A.hunt ? 6 : this.drowsy ? 1.3 : 2)), sy = (1 + br) * (1 + fat), sx = 1 - fat * 0.6, up = -(FEET[1] - HY) * (sy - 1);
             // (the body leans on his feet and carries the rest along)
-            const sway = Math.sin(bd * RAD) * (FEET[1] - HY), hx = sd + sway, hy = dn + up, c = Math.cos(h * RAD), q = Math.sin(h * RAD);
+            const sway = Math.sin(bd * RAD) * (FEET[1] - HY), hx = S.side.x + sway, hy = S.duck.x + up, c = Math.cos(h * RAD), q = Math.sin(h * RAD);
             const at = (P, ox, oy, r) => { const x = P[0] - HX + ox, y = P[1] - HY + oy; return [r, (HX + x * c - y * q + hx - P[0]) * k, (HY + x * q + y * c + hy - P[1]) * k, 1, 1]; };
             T.body.push([bd, 0, 0, sx, sy]);
             T.wing.push([w + bd, sway * 0.8 * k, up * 0.9 * k, 1, 1]);
-            T.arms.push([ar, sway * 0.35 * k, up * 0.5 * k, 1, 1]);
-            T.helmet.push(at(HEAD, 0, 0, h)); T.earL.push(at(PARTS.earL[2], 0, 0, h + er)); T.earR.push(at(PARTS.earR[2], 0, 0, h + er * 0.8));
-            const f = at(HEAD, fx, fy, h);
+            T.arms.push([S.arms.x, sway * 0.35 * k, up * 0.5 * k, 1, 1]);
+            T.helmet.push(at(HEAD, 0, 0, h)); T.earL.push(at(PARTS.earL[2], 0, 0, h + S.ear.x));
+            const f = at(HEAD, S.faceX.x, S.faceY.x, h);
             ['face', 'angry', 'beak', 'halfL', 'halfR', 'shutL', 'shutR', 'happy'].forEach((n) => T[n].push(f));
-            const L = at(PARTS.pupL[2], fx + gx, fy + gy, h), R = at(PARTS.pupR[2], fx + gx * 0.55, fy + gy * 0.8, h);
-            L[3] = L[4] = R[3] = R[4] = pu;
+            const L = at(PARTS.pupL[2], S.faceX.x + S.gx.x, S.faceY.x + S.gy.x, 0), R = at(PARTS.pupR[2], S.faceX.x + S.gx.x * 0.55, S.faceY.x + S.gy.x * 0.8, 0);
+            L[3] = L[4] = R[3] = R[4] = Math.round((1 + S.pup.x) * 25) / 25;           // (round pupils need no turn)
             T.pupL.push(L); T.pupR.push(R);
-            T.glare.push(at(HEAD, -28 + 95 * clamp(glU + i / SUB * 0.1 / ((this.sun ? this.sun.ms : 1000) / 1000), 0, 1), 0, h));
+            T.glare.push(at(HEAD, -28 + 95 * (this.sun ? clamp((at0 - this.sun.at) / this.sun.ms, 0, 1) : 0), 0, h));
         }
-        const angry = hunt || z.hurt, sL = shutL && !happy, sR = shutR && !happy, vis = { angry: angry && !(sL && sR), pupL: !angry && !happy && !sL, pupR: !angry && !happy && !sR, beak, happy: happy && !angry,
-            halfL: half && !sL && !angry && !happy, halfR: half && !sR && !angry && !happy, shutL: sL, shutR: sR };
-        SELF.forEach((n) => this.show(cr, n, !on ? 0 : n === 'glare' ? glOp * 0.8 : vis[n] === undefined ? 1 : vis[n] ? 1 : 0));
-        SELF.forEach((n) => this.move(cr, this.L[n], T[n]));
+        SELF.forEach((n) => { if (from[n]) T[n][0] = from[n]; });
+        this.T = T; this.states = states; this.planAt = now; this.planEnd = now + len; this.isNew = true;
     }
 
     /** The big reactions: one of the owner's drawings, with its loose bits (the Zs, the steam, the stars, the confetti) alive. */
-    react(cr, s, on, k, u0, t0, d) {
-        const n = this.pose, S = this.S, M = [], X = { z1: [], z2: [], z3: [], steam: [], stars: [], conf: [] }, lim = 40;
-        const cyc = (t, o, len) => ((t + o) % len) / len, rise = (v) => Math.round(clamp(Math.sin(Math.PI * v) * 1.5, 0, 1) * 5) / 5;
-        for (let i = 1; i <= SUB; i++) {
-            const u = u0 + d * i, t = t0 + d * i, fat = S.fat.to(0, d), sl = S.slide.to(0, d), dk = S.duck.to(0, d);
-            S.head.to(0, d); S.ear.to(0, d); S.wing.to(0, d); S.side.to(0, d);
-            let r = 0, y = 0, sy = 1;
-            if (n === 'sleep') { const q = Math.sin(t * 1.4); r = 1.5 * q + 0.8 * drift(t * 0.3, 8); sy = 1 + 0.014 * q; }
-            if (n === 'lift') { r = 5 * Math.sin(u * 11) * Math.exp(-u * 1.5); y = -30 * Math.abs(Math.sin(u * 5.5)) * Math.exp(-u * 1.3); }
-            if (n === 'best') { r = 4 * Math.sin(u * 6.5); y = -34 * Math.abs(Math.sin(u * 6.5)); sy = 1 + 0.04 * Math.cos(u * 13); }
-            if (n === 'corner' || n === 'cornerR') { r = (n === 'corner' ? -1 : 1) * clamp(Math.abs(s.gLat || 0) - 0.5, 0, 0.6) * 8 + 0.6 * Math.sin(t * 23); y = 1.6 * Math.sin(t * 31); }
-            if (n === 'brake') { y = dk; r = 1.2 * Math.sin(u * 9) * Math.exp(-u * 1.5); }
-            M.push([r, clamp(sl, -lim, lim) * k, Math.max(-lim, y) * k, 1 - fat * 0.7, sy * (1 + fat)]);
-            [['z1', 0], ['z2', 0.9], ['z3', 1.8]].forEach((q) => { const v = cyc(t, 3 - q[1], 3); X[q[0]].push([10 * Math.sin(v * 6 + q[1]), 9 * Math.sin(v * 5) * k, (14 - 34 * v) * k, 0.6 + 0.5 * v, 0.6 + 0.5 * v]); });
-            const v = cyc(t, 0, 2.6); X.steam.push([4 * Math.sin(t * 2.1), 3 * Math.sin(t * 1.7) * k, (6 - 12 * v) * k, 1, 0.92 + 0.16 * v]);
-            X.stars.push([7 * Math.sin(t * 4), 13 * Math.cos(t * 4) * k, 5 * Math.sin(t * 8) * k, 1, 1]);
-            X.conf.push([5 * Math.sin(u * 2.2), 6 * Math.sin(u * 3) * k, (-46 + 34 * u) * k, clamp(0.55 + u * 1.6, 0, 1), clamp(0.55 + u * 1.6, 0, 1)]);
-        }
-        this.move(cr, this.L[n], M);
-        const zz = n === 'sleep' && on;
+    react(cr, s, on, k, now) {
+        const n = this.pose, S = this.S, u0 = (now - this.poseAt) / 1000, t0 = now / 1000, lim = 40, quick = n !== 'sleep';
+        const cyc = (t, o, len) => ((t + o) % len) / len, rise = (v) => (v < 0.12 || v > 0.9 ? 0 : v < 0.25 || v > 0.75 ? 0.5 : 1), zz = n === 'sleep' && on;
         this.show(cr, 'z1', zz ? rise(cyc(t0, 3, 3)) : 0); this.show(cr, 'z2', zz ? rise(cyc(t0, 2.1, 3)) : 0); this.show(cr, 'z3', zz ? rise(cyc(t0, 1.2, 3)) : 0);
-        this.show(cr, 'steam', zz ? Math.max(0.2, rise(cyc(t0, 0, 2.6))) : 0); this.show(cr, 'stars', n === 'brake' && on ? 1 : 0); this.show(cr, 'conf', n === 'best' && on ? 1 : 0);
-        Object.keys(X).forEach((q) => this.move(cr, this.L[q], X[q]));
+        this.show(cr, 'steam', zz ? 1 : 0); this.show(cr, 'stars', n === 'brake' && on ? 1 : 0); this.show(cr, 'conf', n === 'best' && on ? 1 : 0);
+        if (((now >= this.planEnd && this.room(now)) || !this.T || !this.T[n]) && !(this.calm && this.T)) {
+            const len = quick ? 720 : 1440, N = Math.round((len + PLAN.spare) / PLAN.step), T = { z1: [], z2: [], z3: [], steam: [], stars: [], conf: [] }, d = PLAN.step / 1000, M = T[n] = [], was = this.T && this.T[n] ? this.rest(this.T[n], now)[0] : null;
+            if (was && this.states) { const q = this.states[clamp(Math.round((now - this.planAt) / PLAN.step), 0, this.states.length - 1)]; ['fat', 'slide', 'duck'].forEach((m, i) => { S[m].x = q[i * 2]; S[m].v = q[i * 2 + 1]; }); }
+            this.states = [];
+            for (let i = 0; i <= N; i++) {
+                if (i) for (let m = 0; m < 3; m++) { S.fat.to(0, d / 3); S.slide.to(0, d / 3); S.duck.to(0, d / 3); S.head.to(0, d / 3); S.ear.to(0, d / 3); S.wing.to(0, d / 3); S.side.to(0, d / 3); }
+                this.states.push([S.fat.x, S.fat.v, S.slide.x, S.slide.v, S.duck.x, S.duck.v]);
+                const u = u0 + d * i, t = t0 + d * i, fat = S.fat.x;
+                let r = 0, y = 0, sy = 1;
+                if (n === 'sleep') { const q = Math.sin(t * 1.4); r = 1.5 * q + 0.8 * drift(t * 0.3, 8); sy = 1 + 0.014 * q; }
+                if (n === 'lift') { r = 5 * Math.sin(u * 11) * Math.exp(-u * 1.5); y = -30 * Math.abs(Math.sin(u * 5.5)) * Math.exp(-u * 1.3); }
+                if (n === 'best') { r = 4 * Math.sin(u * 6.5); y = -34 * Math.abs(Math.sin(u * 6.5)); sy = 1 + 0.04 * Math.cos(u * 13); }
+                if (n === 'corner' || n === 'cornerR') { r = (n === 'corner' ? -1 : 1) * clamp(Math.abs(s.gLat || 0) - 0.5, 0, 0.6) * 8 + 0.6 * Math.sin(t * 13); y = 1.6 * Math.sin(t * 17); }
+                if (n === 'brake') { y = S.duck.x; r = 1.2 * Math.sin(u * 9) * Math.exp(-u * 1.5); }
+                M.push([r, clamp(S.slide.x, -lim, lim) * k, Math.max(-lim, y) * k, 1 - fat * 0.7, sy * (1 + fat)]);
+                [['z1', 0], ['z2', 0.9], ['z3', 1.8]].forEach((q) => { const v = cyc(t, 3 - q[1], 3); T[q[0]].push([0, 9 * Math.sin(v * 5) * k, (14 - 34 * v) * k, 1, 1]); });
+                T.steam.push([4 * Math.sin(t * 2.1), 3 * Math.sin(t * 1.7) * k, 3 * Math.sin(t * 1.1) * k, 1, 1]);
+                T.stars.push([7 * Math.sin(t * 4), 13 * Math.cos(t * 4) * k, 5 * Math.sin(t * 8) * k, 1, 1]);
+                const g = clamp(0.55 + u * 1.6, 0, 1); T.conf.push([5 * Math.sin(u * 2.2), 6 * Math.sin(u * 3) * k, (-46 + 34 * u) * k, g, g]);
+            }
+            if (was) M[0] = was;
+            this.T = T; this.planAt = now; this.planEnd = now + len; this.isNew = true;
+        }
+        Object.keys(this.T).forEach((q) => { const l = this.L[q]; if (l && (this.isNew || l.back || this.plain)) this.move(cr, l, this.rest(this.T[q], now)); });
+        this.isNew = false;
     }
     /** How he feels, in a few words, for the widget. */
     say(s) {

@@ -93,6 +93,32 @@ function span(P, y) {
     }
     return lo <= hi ? [lo, hi] : null;
 }
+/*
+ * The cluster lays a shadow of its own over the widget towards its speed and gear panels (measured from a car photo,
+ * normal layout: SHADE, how much of a colour is left at x). It can't be taken off, but the glass is dark enough to be
+ * sent brighter there, so it reaches the panels and then fades softly instead of ending at the shadow. Up to LIFT_MAX
+ * times; not in the M / sport layout (LIFT.on false), whose shadow lies elsewhere.
+ */
+const SHADE = [[440, 0.07], [520, 0.13], [600, 0.28], [680, 0.63], [760, 1], [1480, 1], [1560, 0.63], [1640, 0.28], [1720, 0.13], [1800, 0.07]], LIFT_MAX = 3.7;
+const LIFT = { on: true };
+function liftAt(x) {
+    let v = SHADE[0][1];
+    if (x >= SHADE[SHADE.length - 1][0]) v = SHADE[SHADE.length - 1][1];
+    else for (let i = 1; i < SHADE.length; i++) { const a = SHADE[i - 1], b = SHADE[i]; if (x >= a[0] && x < b[0]) { v = a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); break; } }
+    return Math.min(LIFT_MAX, 1 / v);
+}
+function liftGlass(c, ox) {
+    if (!LIFT.on) return;
+    for (let x = 0; x < c.w; x++) {
+        const g = liftAt(ox + x);
+        if (g <= 1.001) continue;
+        for (let y = 0, i = x * 4; y < c.h; y++, i += c.w * 4) {
+            // (a colour's brightest part stops at 255, the others with it, so the blue stays blue)
+            const m = Math.max(c.d[i], c.d[i + 1], c.d[i + 2]), k = m ? Math.min(g, 255 / m) : 0;
+            c.d[i] = c.d[i] * k; c.d[i + 1] = c.d[i + 1] * k; c.d[i + 2] = c.d[i + 2] * k;
+        }
+    }
+}
 /**
  * The full widget's glass (the app's M look: the panel's gradient over the whole shape, the hexagon pattern, the
  * outline, a top line and the M stripe) drawn into c, whose top left is (ox, oy) in the widget canvas: every piece is
@@ -104,6 +130,7 @@ function hexPaint(c, ox, oy) {
     if (!MSTYLE.on()) {
         SHAPE_PARTS.forEach((P) => c.fill(P.map(sh), [11, 12, 14, 240]));
         c.stroke(SHAPE.concat([SHAPE[0]]).map(sh), 2, [245, 184, 20, 70]);
+        liftGlass(c, ox);
         return true;
     }
     const T0 = QMGlass.TOP, F0 = QMGlass.FOOT, y0 = SHAPE[0][1], y1 = SHAPE[6][1], h = y1 - y0;
@@ -132,6 +159,7 @@ function hexPaint(c, ox, oy) {
     const seg = (x, len, col) => c.quad([[x + 2, y0], [x + len + 2, y0], [x + len, y0 + 3], [x, y0 + 3]].map(sh), col);
     const sx = SHAPE[0][0] + 16;
     seg(sx, 40, [47, 116, 255, 255]); seg(sx + 44, 10, [122, 72, 214, 255]); seg(sx + 58, 14, [255, 43, 61, 255]);
+    liftGlass(c, ox);
     return true;
 }
 const HUD_DEFAULT = { w: 352, h: 203 };
@@ -238,7 +266,7 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
 const BG = {};
 function background(cv, r, a, glowR, glowStep, glowA, cy) {
     // (cv.hex: the full widget's middle, at that place in the widget canvas: its slice of the whole shape)
-    const ms = MSTYLE.on(), hx = cv.hex, k = cv.w + 'x' + cv.h + (ms ? 'm' : '') + (hx ? '@' + hx.x + ',' + hx.y : '');
+    const ms = MSTYLE.on(), hx = cv.hex, k = cv.w + 'x' + cv.h + (ms ? 'm' : '') + (hx ? '@' + hx.x + ',' + hx.y + (LIFT.on ? 'l' : '') : '');
     let c = BG[k];
     if (!c) {
         c = BG[k] = new Canvas(cv.w, cv.h);
@@ -528,7 +556,7 @@ function drawTwinW(cv, s, fx) {
     const bLabels = ticks(max).map((v) => [v / max, tickTxt(v)]).concat([[1, tickTxt(max), '#ff5a4e']]);
     const tLabels = ticks(topU).map((v) => [v / topU, tickTxt(v)]).concat([[1, tickTxt(topU)]]);
     // the still parts: from the cache (a buffer copy), drawn again when the size, look, units or a scale changes
-    const bk = [W, H, MSTYLE.on() ? 'm' : '', cv.hex ? cv.hex.x + ',' + cv.hex.y : '', max, topU, bName, tName].join('|');
+    const bk = [W, H, MSTYLE.on() ? 'm' : '', cv.hex ? cv.hex.x + ',' + cv.hex.y + LIFT.on : '', max, topU, bName, tName].join('|');
     if (TWIN_BG.k !== bk) {
         const c = new Canvas(W, H);
         c.hex = cv.hex;
@@ -625,7 +653,7 @@ function drawScopeW(cv, s, fx) {
     const lo = -max * 0.35, yB = (v) => py1 - clamp((v - lo) / (max - lo), 0, 1) * ph;     // (a third of the scale below 0: the vacuum)
     // the still parts: from the cache (a buffer copy), drawn when the size, look or scale changes (they were two thirds
     // of a frame's drawing: the panel is a big see-through shape)
-    const bk = [W, H, MSTYLE.on() ? 'm' : '', cv.hex ? cv.hex.x + ',' + cv.hex.y : '', max].join('|');
+    const bk = [W, H, MSTYLE.on() ? 'm' : '', cv.hex ? cv.hex.x + ',' + cv.hex.y + LIFT.on : '', max].join('|');
     if (SCOPE_BG.k !== bk) {
         const c = new Canvas(W, H);
         c.hex = cv.hex;
@@ -1329,7 +1357,7 @@ function start(ctx, src) {
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
             out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
-        cr.on('disconnected', safe('disconnected', () => { connected = false; zuzu.lost(); out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
+        cr.on('disconnected', safe('disconnected', () => { connected = false; zuzu.cut(); out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
         cr.on('target', safe('target', (name, state, holder, reason) => {
             const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : '');
             if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); }
@@ -1722,9 +1750,10 @@ function start(ctx, src) {
             s.tqPeak = tqPeak;
             s.trace = trace;
             s.design = settings.get('clusterDesign') || 'classic';
-            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, predKey(s), s.demo, s.pUnit, s.tUnit].join('|');
+            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, predKey(s), LIFT.on, s.demo, s.pUnit, s.tUnit].join('|');
             // (Twin dials and Scope: also torque, power and intake air; the Scope's cursor five times a second)
             const look = s.design === 'twin' || s.design === 'scope' ? [s.design === 'scope' ? Math.floor(now / 200) : '', isNum(s.torque) ? Math.round(s.torque / 2) : '', isNum(s.power) ? Math.round(s.power) : '', isNum(tqPeak) ? Math.round(tqPeak) : '', s.tqUnit, s.powerU, fmt(s.iat, 0)].join(',') : '';
+            LIFT.on = !sportLayout(s);
             const zz = s.design === 'zuzu' && !coolView();
             if (s.zuzu) s.zuzu.line = zuzu.say(s);
             const zk = zz && s.zuzu ? [s.zuzu.line, s.zuzu.level, s.zuzu.hearts, s.zuzu.energy].join(',') : '';
@@ -1755,7 +1784,7 @@ function start(ctx, src) {
                     const ow = out.wings[i];
                     if (!ow.layer && Date.now() - widgetAt < 1500) return;
                     if (!ow.cur) { ow.cur = new Canvas(wg.w, wg.h); ow.prev = new Canvas(wg.w, wg.h); }
-                    push(ow, targetNow, (cv) => hexPaint(cv, wg.x, wg.y), 'wing', [[0, wg.h]], wg);
+                    push(ow, targetNow, (cv) => hexPaint(cv, wg.x, wg.y), 'wing' + LIFT.on, [[0, wg.h]], wg);
                     watch(ow, targetNow, now, true);
                 });
             } else out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
