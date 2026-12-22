@@ -37,6 +37,7 @@ const { mmss } = require('./qm_cooldown');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
 const XMAS = require('./qm_xmas');
+const QMZuzu = require('./qm_zuzu');
 const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms
 const SHIFT_TONE = { green: '#3ddc84', blue: '#5aa9ff', amber: '#f5b814', red: '#ff3b4e' };     // the upshift call's colours
 const TH = require('./qm_theme7');
@@ -261,6 +262,7 @@ function drawWidget(cv, s, fx) {
     if (s.design === 'race') return drawRaceW(cv, s, fx);
     if (s.design === 'twin') return drawTwinW(cv, s, fx);
     if (s.design === 'scope') return drawScopeW(cv, s, fx);
+    if (s.design === 'zuzu') return drawZuzuW(cv, s, fx);
     if (cv.w >= 700) return drawWide(cv, s, fx);
     const W = cv.w, H = cv.h;
     // the window: dark, a warm glow from below, a thin gold line round it (cached)
@@ -698,6 +700,49 @@ function drawScopeW(cv, s, fx) {
     if (s.demo) cv.text('DEMO', x1 - 12, cy0 + 30, 14, ORANGE, { align: 'right', font: 'bold' });
     // the readings
     readings(cv, s, W, cy1, H - cy1, [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115], ['INTAKE', s.iat, 60], ['LAMBDA', s.lambda]]);
+}
+/* ---------------------------------------------------------------- Zuzu (Settings: Cluster widget design = zuzu)
+ * The co-pilot's room: he stands on the right (his own layers, qm_zuzu.js, over this picture), the boost and how he
+ * is on the left. zuzuPlace: where he stands in the widget, and how big. */
+function zuzuPlace(G) {
+    const k = Math.min(1, (G.h - 34) / 492, G.w * 0.56 / 470);
+    return { x: Math.round(G.x + G.w - 470 * k - (G.w >= 800 ? 2 : 8)), y: Math.round(G.y + G.h - 12), k };
+}
+function heart(cv, x, y, r, c) {
+    cv.circle(x - r * 0.5, y, r * 0.56, c); cv.circle(x + r * 0.5, y, r * 0.56, c);
+    cv.triangle([[x - r * 1.0, y + r * 0.2], [x + r * 1.0, y + r * 0.2], [x, y + r * 1.25]], c);
+}
+function drawZuzuW(cv, s, fx) {
+    const W = cv.w, H = cv.h, Y = (v) => Math.round(v * H / 533), z = s.zuzu || {}, x0 = 34, x1 = W - Math.round(470 * zuzuPlace({ x: 0, y: 0, w: W, h: H }).k) - 12, lw = x1 - x0;
+    background(cv, 26, 240, 360, 30, 30, 120);
+    smallBadge(cv, x0 + 32, Y(22), 78);
+    cv.text('ZUZU', x0 + 78, Y(60), fitSize(cv, 'ZUZU', 34, lw - 78, 'bold'), CREAM, { font: 'bold', spacing: 0.1 });
+    cv.text('LV ' + (z.level || 1) + ' ' + (z.title || ''), x0 + 78, Y(60) + 26, fitSize(cv, 'LV ' + (z.level || 1) + ' ' + (z.title || ''), 15, (lw - 82) * 0.82, 'bold'), GOLD, { font: 'bold', spacing: 0.15 });
+    const b = s.boost, max = s.boostMax || 37, peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
+    cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), x0, Y(158), 16, '#bdb9b0', { font: 'bold', spacing: 0.35 });
+    const bt = hold('cl.boost', boostTxt(b, s));
+    cv.text(bt, x0 - 4, Y(258), fitSize(cv, bt, Math.round(H * 0.18), lw), peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: 'num' });
+    const pl = predLine(s), gh = s.ghost && isNum(s.ghost.delta) ? s.ghost : null;
+    if (gh) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), x0, Y(294), 18, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', spacing: 0.15 });
+    else if (pl) cv.text(pl.txt, x0, Y(294), 18, pl.col, { font: 'bold', spacing: 0.15 });
+    else if (isNum(s.peak) && s.peak > 0) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), x0, Y(294), 18, GOLD, { font: 'bold', spacing: 0.15 });
+    const N = 18, g = 4, bw = lw - 14, sw = (bw - g * (N - 1)) / N, by = Y(310), bh = 20;
+    for (let i = 0; i < N; i++) seg(cv, x0 + i * (sw + g), by, sw, bh, isNum(b) && b >= (i + 0.5) / N * max ? bcol((i + 1) / N) : '#22252a');
+    if (pl && pl.boost > 0) seg(cv, x0 + clamp(pl.boost / max, 0, 1) * bw - 2, by - 5, 5, bh + 10, pl.col);
+    // how he is
+    cv.fillRect(x0, Y(356), lw, 2, '#26292f');
+    const say = z.line || '';
+    cv.text(say, x0, Y(394), fitSize(cv, say, 21, lw, 'bold'), z.hurt ? '#ff5a4e' : CREAM, { font: 'bold', spacing: 0.08 });
+    for (let i = 0; i < 5; i++) heart(cv, x0 + 11 + i * 30, Y(416), 11, i < (z.hearts || 0) ? '#ff3b4e' : '#22252a');
+    const ex = x0 + 166, ew = Math.min(110, x1 - ex - 8);
+    if (ew > 50) for (let i = 0; i < 5; i++) cv.fillRect(ex + i * ew / 5, Y(416) - 5, ew / 5 - 3, 16, i < (z.energy || 0) ? (z.energy < 2 ? ORANGE : '#3ddc84') : '#22252a');
+    [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110]].forEach((c, i) => {
+        const x = x0 + i * Math.round(lw * 0.5), v = c[1];
+        cv.text(c[0], x, Y(466), 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
+        const w2 = cv.text(hold('cl.rd.' + c[0], isNum(v) ? fmt(s.T(v), 0) : '--'), x, Y(504), 34, isNum(v) && v >= c[2] ? '#ff5a4e' : CREAM, { font: 'num' });
+        cv.text(s.tUnit, x + w2 + 4, Y(504), 14, '#8c9097');
+    });
+    if (s.demo) cv.text('DEMO', x1 - 6, Y(158), 14, ORANGE, { align: 'right', font: 'bold' });
 }
 /**
  * The wide widget, 1140 x 480: the badge with the shift lights across the top, boost number, LED bar and a live
@@ -1204,6 +1249,7 @@ function start(ctx, src) {
     let targetNow = wTarget();
     let geoNow = geo();
     const trace = [];
+    const zuzu = new QMZuzu.Puppet({ log });
     let tqPeak = null, tqDemo = false;      // the drive's highest torque, Nm (Twin dials)
     let widgetAt = 0;
     const layerState = {}, lastRedo = {}, targetState = {};
@@ -1283,7 +1329,7 @@ function start(ctx, src) {
             log.info('cluster: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')');
             out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; out.widget.first = out.hud.first = true;
         }));
-        cr.on('disconnected', safe('disconnected', () => { connected = false; out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
+        cr.on('disconnected', safe('disconnected', () => { connected = false; zuzu.lost(); out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0; log.warn('cluster: cluster-render went away, reconnecting'); }));
         cr.on('target', safe('target', (name, state, holder, reason) => {
             const l = 'target ' + name + ' ' + state + (reason ? ' (' + reason + ')' : '');
             if (l !== lastStatus) { lastStatus = l; log.info('cluster: ' + l); }
@@ -1308,7 +1354,7 @@ function start(ctx, src) {
             const was = layerState[ref];
             if (!was || was.state !== state) { layerState[ref] = { state, since: Date.now() }; log.info('cluster: layer ' + ref + ' ' + state + (reason ? ' (' + reason + ')' : '')); }
         }));
-        cr.on('refused', safe('refused', (op, ref, reason) => log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason)));
+        cr.on('refused', safe('refused', (op, ref, reason) => { zuzu.refused(op); log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason); }));
         cr.on('error', safe('error', (e) => log.warn('cluster: ' + (e && e.message || e))));
         cr.connect();
     }
@@ -1316,7 +1362,7 @@ function start(ctx, src) {
         if (!cr) return;
         themeDrop();
         try { cr.removeAllListeners(); cr.close(); } catch (e) { /* closing */ }
-        cr = null; connected = false; out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
+        cr = null; connected = false; zuzu.lost(); out.widget.layer = 0; out.wings.forEach((ow) => { ow.layer = 0; ow.first = true; ow.key = ''; }); out.hud.layer = 0; out.guide.layer = 0; out.guide.first = true; out.glow.layer = 0; out.flash.layer = 0; out.popup.layer = 0;
         claim.hold(false);
         log.info('cluster: off');
     }
@@ -1679,7 +1725,10 @@ function start(ctx, src) {
             const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, predKey(s), s.demo, s.pUnit, s.tUnit].join('|');
             // (Twin dials and Scope: also torque, power and intake air; the Scope's cursor five times a second)
             const look = s.design === 'twin' || s.design === 'scope' ? [s.design === 'scope' ? Math.floor(now / 200) : '', isNum(s.torque) ? Math.round(s.torque / 2) : '', isNum(s.power) ? Math.round(s.power) : '', isNum(tqPeak) ? Math.round(tqPeak) : '', s.tqUnit, s.powerU, fmt(s.iat, 0)].join(',') : '';
-            const keyL = look ? key + '|' + look : key;
+            const zz = s.design === 'zuzu' && !coolView();
+            if (s.zuzu) s.zuzu.line = zuzu.say(s);
+            const zk = zz && s.zuzu ? [s.zuzu.line, s.zuzu.level, s.zuzu.hearts, s.zuzu.energy].join(',') : '';
+            const keyL = look || zk ? key + '|' + look + zk : key;
             const wide = geoNow.w >= WIDE.w, big = false, full = !!geoNow.full;
             const hh = geoNow.h, rows = [];
             for (let y = 0; y < hh; y += 48) rows.push([y, Math.min(hh, y + 48)]);      // (the other looks: even bands)
@@ -1691,10 +1740,11 @@ function start(ctx, src) {
             const hot = isNum(s.boost) ? clamp((s.boost - max * 0.45) / (max * 0.45), 0, 1) : 0;
             // (the full widget: no glow, flash or shake, which would frame and move its middle apart from the still wings;
             // the boost number, MAX BOOST and the red bar still show it)
-            const boxFx = fxOn && !full;
+            const boxFx = fxOn && !full && !zz;
             overlay(out.glow, 1, drawGlow, boxFx ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
             overlay(out.flash, 2, drawFlash, boxFx && now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
-            const sh = peakNow && !full ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
+            if (zz && o.layer) { const zp = zuzuPlace(geoNow); zp.target = targetNow; zuzu.frame(cr, zp, s, now, { hidden: covered(), psst: psst }); } else if (zuzu.place) zuzu.drop(cr);
+            const sh = peakNow && !full && !zz ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
             if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
             watch(o, targetNow, now);
@@ -1709,7 +1759,7 @@ function start(ctx, src) {
                     watch(ow, targetNow, now, true);
                 });
             } else out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
-        } else { drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); }
+        } else { if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); }
 
         // HUD
         if (w.hud !== 'off') {
