@@ -13,12 +13,12 @@
  * Puppet: the picture. 16 parts (wing, body, arms and wheel, helmet and its feathers, face, each pupil, lids, scowl,
  *   squint, open beak, light on the visor), his five big reactions with their loose bits, and a little picture over his
  *   head. Each is an image layer of cluster-render sent ONCE; after that only small messages turn, slide and stretch
- *   them, each a second or half of movement planned ahead (PLAN), which the cluster plays itself. Everything hangs on springs: the eyes lead, the
+ *   them, their moves planned a second or half ahead (PLAN) and set 25 times a second. Everything hangs on springs: the eyes lead, the
  *   face turns inside the helmet, the helmet follows, the feathers trail; the g-forces, the road, the throttle, the
- *   weather and his own whims pull at them. If the cluster refuses an animation they are set to each place instead.
+ *   weather and his own whims pull at them.
  *     const P = new Puppet({ log });
  *     P.frame(cr, { target, x, y (his feet), k (scale) }, s, now, { hidden, psst })      each cluster tick
- *     P.drop(cr)  his layers gone;  P.lost()  the renderer went away;  P.refused(op)
+ *     P.drop(cr)  his layers gone;  P.lost()  the renderer went away;
  */
 const fs = require('fs');
 const path = require('path');
@@ -107,13 +107,30 @@ const NAMES = Object.keys(PARTS), POSES = ['sleep', 'lift', 'corner', 'cornerR',
 const SELF = NAMES.slice(0, NAMES.indexOf('sleep'));       // his everyday self
 const MUST = ['wing', 'body', 'face', 'pupL', 'pupR', 'helmet', 'earL', 'arms'];
 /*
- * Moves are planned ahead and sent as one animation of several places, not one a tick: the cluster has a small share of
- * its link for animations and every one sent makes it work (1.1.27 sent 130 a second; on the car it lagged and the app
- * restarted). A quiet plan covers PLAN.calm ms, a lively one PLAN.busy; each is replaced a little before it runs out,
- * or at once when something happens.
+ * His moves are planned a second or half ahead (PLAN.step apart), and frame() puts every shown part where the plan has
+ * it, 25 times a second (qm_cluster.js), with plain sets. Not as animations the cluster plays itself: those run on the
+ * cluster's own clock, and where that is not in step with the head unit's a move is skipped or starts late (1.1.28 sent
+ * up to a second in one: he jumped from place to place).
  */
-const PLAN = { step: 90, calm: 1080, busy: 540, spare: 360, gap: 270, most: 45 };     // (gap: least ms between plans; most: animations in any second)
+const PLAN = { step: 90, calm: 1080, busy: 540, spare: 360, gap: 270 };     // (gap: least ms between plans)
+const POSE_K = 0.8;         // (the big reactions' pictures are sent a little smaller: the cluster's picture memory is shared)
 const RAD = Math.PI / 180;
+
+/** A picture k times its size (area-averaged). */
+function smaller(a, k) {
+    const w = Math.round(a.w * k), h = Math.round(a.h * k), d = Buffer.alloc(w * h * 4), fx = a.w / w, fy = a.h / h;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const x0 = x * fx, x1 = Math.min(a.w, x0 + fx), y0 = y * fy, y1 = Math.min(a.h, y0 + fy);
+        let r = 0, g = 0, b = 0, al = 0, n = 0;
+        for (let j = Math.floor(y0); j < y1; j++) for (let i = Math.floor(x0); i < x1; i++) {
+            const q = (Math.min(i + 1, x1) - Math.max(i, x0)) * (Math.min(j + 1, y1) - Math.max(j, y0)), o = (j * a.w + i) * 4, qa = q * a.d[o + 3];
+            r += a.d[o] * qa; g += a.d[o + 1] * qa; b += a.d[o + 2] * qa; al += qa; n += q;
+        }
+        const o = (y * w + x) * 4;
+        if (al > 0) { d[o] = r / al; d[o + 1] = g / al; d[o + 2] = b / al; d[o + 3] = Math.round(al / n); }
+    }
+    return { w, h, d };
+}
 
 class Spring {
     constructor(k, c) { this.k = k; this.c = c; this.x = 0; this.v = 0; }
@@ -147,18 +164,17 @@ function emote(kind) {
 class Puppet {
     constructor(o) {
         this.log = (o && o.log) || { info() {}, warn() {} };
-        this.L = {}; this.em = null; this.plain = false; this.place = ''; this.at = 0; this.loadAt = 0;
+        this.L = {}; this.em = null; this.place = ''; this.at = 0; this.loadAt = 0;
         const S = (k, c) => new Spring(k, c);
         // (loose things swing more: the eyes lead, the face follows, then the helmet, the feathers and the wing trail)
         this.S = { head: S(70, 8.5), side: S(55, 9), duck: S(85, 9), faceX: S(150, 17), faceY: S(150, 17), gx: S(420, 34), gy: S(420, 34), pup: S(60, 11), ear: S(130, 5.5), wing: S(110, 6.5), arms: S(90, 11), body: S(45, 8), fat: S(260, 13), slide: S(140, 16) };
         this.gazeTo = [0, 0]; this.gazeAt = 0; this.blinkAt = 0; this.lid = 0; this.act = null; this.actAt = 0; this.actLast = '';
-        this.pose = 'base'; this.poseAt = 0; this.bestId = null; this.still = 0; this.planAt = 0; this.planEnd = 0; this.T = null; this.old = null; this.sent = 0; this.secAt = 0; this.mark = ''; this.drops = 0; this.jolt = 0; this.sunAt = 0; this.sun = null; this.emAt = 0; this.weatherAt = 0; this.wasHurt = false; this.wasCheer = false; this.lastR = 0;
+        this.pose = 'base'; this.poseAt = 0; this.bestId = null; this.still = 0; this.planAt = 0; this.planEnd = 0; this.T = null; this.old = null; this.mark = ''; this.drops = 0; this.jolt = 0; this.sunAt = 0; this.sun = null; this.emAt = 0; this.weatherAt = 0; this.wasHurt = false; this.wasCheer = false; this.lastR = 0;
     }
     lost() { this.L = {}; this.em = null; this.place = ''; this.T = null; this.planEnd = 0; }
     /** The cluster's service went away while he was on: twice, and he holds still (his poses and blinks stay). */
     cut() { if (this.place && ++this.drops === 2) { this.calm = true; this.log.warn('zuzu: the cluster dropped out twice: he keeps still from here on'); } this.lost(); }
     drop(cr) { NAMES.forEach((n) => { if (this.L[n]) { try { cr.drop(this.L[n].ref); } catch (e) { /* gone */ } } }); if (this.em) { try { cr.drop(this.em.ref); } catch (e) { /* gone */ } } this.lost(); }
-    refused(op) { if (op === 'animate' && !this.plain) { this.plain = true; this.log.warn('zuzu: the cluster plays no animations: set step by step'); } }
 
     /** a part's layer, made and sent once */
     make(cr, n, pl) {
@@ -167,41 +183,27 @@ class Puppet {
         const pose = POSES.indexOf(n) >= 0 ? n : POSES.indexOf(P[1]) >= 0 ? P[1] : 'base', k = pl.k, q = k / a.k, fig = FIG[pose], w = a.w * q, h = a.h * q;
         const x = Math.round(pl.x + (P[4] ? 470 * k - (a.x + a.w) * q : a.x * q)), y = Math.round(pl.y - fig * k + a.y * q);
         const pv = P[2] || (P[1] === 'pose' ? [235, fig] : [(a.x + a.w / 2) / a.k, (a.y + a.h / 2) / a.k]);
-        const ref = cr.image({ target: pl.target, klass: 'overlay', z: P[0], x, y, w: Math.round(w), h: Math.round(h), iw: a.w, ih: a.h, fps: 1, sampling: 'bilinear', opacity: 0,
+        const src = POSES.indexOf(n) >= 0 ? smaller(a, POSE_K) : a;
+        const ref = cr.image({ target: pl.target, klass: 'overlay', z: P[0], x, y, w: Math.round(w), h: Math.round(h), iw: src.w, ih: src.h, fps: 1, sampling: 'bilinear', opacity: 0,
             px: Math.round(pl.x + pv[0] * k - x), py: Math.round(pl.y - (fig - pv[1]) * k - y) });
         if (!ref) return;
-        cr.pixels(ref, null, a.d);
-        this.L[n] = { ref, op: 0, to: [0, 0, 0, 1, 1], x, y, anim: {} };
+        cr.pixels(ref, null, src.d);
+        this.L[n] = { ref, op: 0, at: '', x, y };
     }
-    show(cr, n, op) { const l = this.L[n]; if (l && !l.none && l.op !== op) { if (!l.op) l.back = true; cr.set(l.ref, { opacity: op }); l.op = op; } }
-    /** A part along its plan: T = places [turn, x, y, stretch x, stretch y], PLAN.step apart from now on, T[0] where it is. */
-    move(cr, l, T) {
+    show(cr, n, op) { const l = this.L[n]; if (l && !l.none && l.op !== op) { cr.set(l.ref, { opacity: op }); l.op = op; } }
+    /** A shown part to its place q = [turn, x, y, stretch x, stretch y]: one message, and only if it moved. */
+    move(cr, l, q) {
         if (!l || l.none || !l.op) return;
-        l.back = false;
-        const n = T.length - 1, E = this.plain ? T[1] : T[n], f2 = (v) => v.toFixed(2), f4 = (v) => v.toFixed(4);
-        // (worth a message only if it is seen: some place on the way off by eps from where the part would stay)
-        const moves = (i, eps) => Math.abs(T[0][i] - l.to[i]) > eps || T.some((q) => Math.abs(q[i] - l.to[i]) > eps);
-        const go = (prop, f) => {
-            this.sent++;
-            l.anim[prop] = cr.animate(l.ref, { property: prop, anim: l.anim[prop], keys: T.map((q, i) => (i * PLAN.step) + ':' + f(q)).join(' ') });
-        };
-        if (moves(0, 0.35)) { if (this.plain) cr.set(l.ref, { rotate: E[0] }); else go('rotate', (q) => f2(q[0])); l.to[0] = E[0]; }
-        if (moves(1, 0.7) || moves(2, 0.7)) {
-            if (this.plain) cr.set(l.ref, { x: Math.round(l.x + E[1]), y: Math.round(l.y + E[2]) }); else go('translate', (q) => f2(q[1]) + ',' + f2(q[2]) + ',0');
-            l.to[1] = E[1]; l.to[2] = E[2];
-        }
-        if (moves(3, 0.006) || moves(4, 0.006)) {
-            if (this.plain) cr.set(l.ref, { sx: E[3], sy: E[4] }); else go('scale', (q) => f4(q[3]) + ',' + f4(q[4]) + ',1');
-            l.to[3] = E[3]; l.to[4] = E[4];
-        }
+        const o = { x: Math.round(l.x + q[1]), y: Math.round(l.y + q[2]), rotate: Math.round(q[0] * 10) / 10, sx: Math.round(q[3] * 250) / 250, sy: Math.round(q[4] * 250) / 250 }, at = [o.x, o.y, o.rotate, o.sx, o.sy].join();
+        if (at !== l.at) { l.at = at; cr.set(l.ref, o); }
     }
-    /** Room for another plan this second? (no: he holds the last one's end a moment) */
-    room(now) { if (now - this.secAt >= 1000 || now < this.secAt) { this.secAt = now; this.sent = 0; } return this.sent < PLAN.most - 15; }
-    /** A plan's rest from now: where it is now, then its later places (for a part just shown, on the plan under way). */
-    rest(T, now) {
-        const x = clamp((now - this.planAt) / PLAN.step, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(x)), f = x - i;
-        return [T[i].map((v, j) => v + (T[i + 1][j] - v) * f)].concat(T.slice(i + 1));
+    /** Where plan T (begun at t0) has a part now. */
+    where(T, t0, now) {
+        const x = clamp((now - t0) / PLAN.step, 0, T.length - 1), i = Math.min(T.length - 2, Math.floor(x)), f = x - i;
+        return T[i].map((v, j) => v + (T[i + 1][j] - v) * f);
     }
+    /** The step of the plan under way that a new one goes on from (its place and speed there), or -1. */
+    step(now) { return this.T && this.states && this.states.length ? clamp(Math.floor((now - this.planAt) / PLAN.step), 0, this.states.length - 1) : -1; }
 
     /** a little picture pops up over his head, floats and fades */
     pop(kind, now, ms) { if (this.em && now - this.emAt > 1500) { this.emWant = kind; this.emAt = now; this.emMs = ms || 1700; } }
@@ -209,7 +211,7 @@ class Puppet {
         if (!this.em) {
             const w = Math.round(EM * pl.k * 0.86), x = Math.round(pl.x + 372 * pl.k), y = Math.round(pl.y - 452 * pl.k), ref = cr.image({ target: pl.target, klass: 'overlay', z: 13, x, y, w, h: w, iw: EM, ih: EM, fps: 5, sampling: 'bilinear', opacity: 0 });
             if (!ref) return;
-            this.em = { ref, op: 0, to: [0, 0, 0, 1, 1], x, y, anim: {}, kind: '' };
+            this.em = { ref, op: 0, at: '', x, y, kind: '' };
             return;
         }
         const e = this.em, u = (now - this.emAt) / (this.emMs || 1), live = on && this.emWant && u < 1;
@@ -217,11 +219,12 @@ class Puppet {
         if (live && e.kind !== this.emWant) { cr.pixels(e.ref, null, emote(this.emWant)); e.kind = this.emWant; }
         if (e.op !== op) { cr.set(e.ref, { opacity: op }); e.op = op; }
         if (!live) { if (u >= 1) this.emWant = ''; return; }
-        if (e.at === this.emAt && !this.plain) return;
-        e.at = this.emAt;
-        const T = [];
+        if (e.from !== this.emAt) {
+        e.from = this.emAt;
+        const T = e.T = [];
         for (let i = 0; i * PLAN.step <= this.emMs; i++) { const v = i * PLAN.step / this.emMs, z = v < 0.12 ? 0.3 + v / 0.12 * 0.9 : v < 0.2 ? 1.2 - (v - 0.12) / 0.08 * 0.2 : 1; T.push([6 * Math.sin(v * 9), 5 * Math.sin(v * 7) * pl.k, -34 * v * pl.k, z, z]); }
-        this.move(cr, e, T);
+        }
+        this.move(cr, e, this.where(e.T, e.from, now));
     }
 
     /** What the drive calls for now: a big reaction (held at least its time), or his everyday self. */
@@ -267,8 +270,8 @@ class Puppet {
     }
 
     frame(cr, pl, s, now, o) {
-        // (the link to the cluster is behind: nothing more onto the pile; and set by set, every second tick)
-        if (cr.blocked || (this.plain && (this.odd = !this.odd))) return;
+        // (the link to the cluster is behind: nothing more onto the pile, the next frame has the newest places)
+        if (cr.blocked) return;
         const key = [pl.target, pl.x, pl.y, pl.k].join();
         if (key !== this.place) { if (this.place) this.drop(cr); this.place = key; this.loadAt = now + 600; }
         // his parts one after another, not all at once on the cluster's link; the big reactions after, one every 1.5 s
@@ -317,12 +320,11 @@ class Puppet {
         const A = this.aim(s, now, true), v = A.vis;
         // a new plan when this one runs out, or when what he is doing changes
         const mark = [this.act ? this.act.n + this.act.at : '', A.hunt, A.brace, !!z.hurt, !!z.cheer, s.gear === 'R', this.drowsy, Math.round(clamp(isNum(s.gLat) ? s.gLat : 0, -1, 1) * 4), !!s.brake].join();
-        const fresh = this.room(now) && (now >= this.planEnd || (mark !== this.mark && now - this.planAt >= PLAN.gap));
+        const fresh = (now >= this.planEnd || (mark !== this.mark && now - this.planAt >= PLAN.gap));
         if (fresh && !(this.calm && this.T)) { this.mark = mark; this.plan(s, now, k, A.busy); }
         const want1 = (n) => (!on ? 0 : n === 'glare' ? glOp : v[n] === undefined ? 1 : v[n] ? 1 : 0);
         SELF.forEach((n) => this.show(cr, n, want1(n)));
-        SELF.forEach((n) => { const l = this.L[n]; if (l && (this.isNew || l.back || this.plain)) this.move(cr, l, this.rest(this.T[n], now)); });
-        this.isNew = false;
+        SELF.forEach((n) => { if (this.L[n] && this.L[n].op) this.move(cr, this.L[n], this.where(this.T[n], this.planAt, now)); });
     }
 
     /** What he wants to do at a moment t (now, or ahead for a plan): where his head, eyes, wings and arms aim. */
@@ -376,14 +378,14 @@ class Puppet {
     /** The springs run ahead over the next second or half: every part's places on the way, PLAN.step apart. */
     plan(s, now, k, busy) {
         const S = this.S, keys = Object.keys(S), len = busy ? PLAN.busy : PLAN.calm, N = Math.round((len + PLAN.spare) / PLAN.step), HX = HEAD[0], HY = HEAD[1];
-        // (from where the plan under way has him now, not from where it would have ended)
-        if (this.T && this.states) { const q = this.states[clamp(Math.round((now - this.planAt) / PLAN.step), 0, this.states.length - 1)]; keys.forEach((n, i) => { S[n].x = q[i * 2]; S[n].v = q[i * 2 + 1]; }); }
-        const from = {}; if (this.T) SELF.forEach((n) => { from[n] = this.rest(this.T[n], now)[0]; });
+        // (from a step of the plan under way, so nothing jumps where the two meet)
+        const at = this.step(now), base = at < 0 ? now : this.planAt + at * PLAN.step, from = {};
+        if (at >= 0) { const q = this.states[at]; keys.forEach((n, i) => { S[n].x = q[i * 2]; S[n].v = q[i * 2 + 1]; }); SELF.forEach((n) => { from[n] = this.T[n][at]; }); }
         const speed = isNum(s.speed) ? s.speed : 0, T = {}, states = [], d = PLAN.step / 3000;
         if (speed > 10 && Math.random() < 0.15 + speed / 400) { const j = rnd(20, 70); S.duck.v += j; S.ear.v -= j * 2.2; S.wing.v += j; }       // (the road jolts him)
         SELF.forEach((n) => { T[n] = []; });
         for (let i = 0; i <= N; i++) {
-            const at0 = now + i * PLAN.step, A = this.aim(s, at0, false), t = at0 / 1000;
+            const at0 = base + i * PLAN.step, A = this.aim(s, at0, false), t = at0 / 1000;
             for (let m = 0; m < 3 && i > 0; m++) {
                 S.fat.to(0, d); S.head.to(clamp(A.tilt, -15, 15), d); S.side.to(clamp(A.side, -16, 16), d); S.duck.to(clamp(A.down, -14, 18), d);
                 S.faceX.to(clamp(A.turn, -10, 10), d); S.faceY.to(clamp(A.nod, -4, 6), d); S.gx.to(A.look[0], d); S.gy.to(A.look[1], d); S.pup.to(A.big - 1, d);
@@ -406,7 +408,7 @@ class Puppet {
             T.glare.push(at(HEAD, -28 + 95 * (this.sun ? clamp((at0 - this.sun.at) / this.sun.ms, 0, 1) : 0), 0, h));
         }
         SELF.forEach((n) => { if (from[n]) T[n][0] = from[n]; });
-        this.T = T; this.states = states; this.planAt = now; this.planEnd = now + len; this.isNew = true;
+        this.T = T; this.states = states; this.planAt = base; this.planEnd = now + len;
     }
 
     /** The big reactions: one of the owner's drawings, with its loose bits (the Zs, the steam, the stars, the confetti) alive. */
@@ -415,14 +417,15 @@ class Puppet {
         const cyc = (t, o, len) => ((t + o) % len) / len, rise = (v) => (v < 0.12 || v > 0.9 ? 0 : v < 0.25 || v > 0.75 ? 0.5 : 1), zz = n === 'sleep' && on;
         this.show(cr, 'z1', zz ? rise(cyc(t0, 3, 3)) : 0); this.show(cr, 'z2', zz ? rise(cyc(t0, 2.1, 3)) : 0); this.show(cr, 'z3', zz ? rise(cyc(t0, 1.2, 3)) : 0);
         this.show(cr, 'steam', zz ? 1 : 0); this.show(cr, 'stars', n === 'brake' && on ? 1 : 0); this.show(cr, 'conf', n === 'best' && on ? 1 : 0);
-        if (((now >= this.planEnd && this.room(now)) || !this.T || !this.T[n]) && !(this.calm && this.T)) {
-            const len = quick ? 720 : 1440, N = Math.round((len + PLAN.spare) / PLAN.step), T = { z1: [], z2: [], z3: [], steam: [], stars: [], conf: [] }, d = PLAN.step / 1000, M = T[n] = [], was = this.T && this.T[n] ? this.rest(this.T[n], now)[0] : null;
-            if (was && this.states) { const q = this.states[clamp(Math.round((now - this.planAt) / PLAN.step), 0, this.states.length - 1)]; ['fat', 'slide', 'duck'].forEach((m, i) => { S[m].x = q[i * 2]; S[m].v = q[i * 2 + 1]; }); }
+        if ((now >= this.planEnd || !this.T || !this.T[n]) && !(this.calm && this.T)) {
+            const len = quick ? 720 : 1440, N = Math.round((len + PLAN.spare) / PLAN.step), T = { z1: [], z2: [], z3: [], steam: [], stars: [], conf: [] }, d = PLAN.step / 1000, M = T[n] = [];
+            const at = this.T && this.T[n] ? this.step(now) : -1, base = at < 0 ? now : this.planAt + at * PLAN.step, was = at < 0 ? null : this.T[n][at], b = (base - now) / 1000;
+            if (was) { const q = this.states[at]; ['fat', 'slide', 'duck'].forEach((m, i) => { S[m].x = q[i * 2]; S[m].v = q[i * 2 + 1]; }); }
             this.states = [];
             for (let i = 0; i <= N; i++) {
                 if (i) for (let m = 0; m < 3; m++) { S.fat.to(0, d / 3); S.slide.to(0, d / 3); S.duck.to(0, d / 3); S.head.to(0, d / 3); S.ear.to(0, d / 3); S.wing.to(0, d / 3); S.side.to(0, d / 3); }
                 this.states.push([S.fat.x, S.fat.v, S.slide.x, S.slide.v, S.duck.x, S.duck.v]);
-                const u = u0 + d * i, t = t0 + d * i, fat = S.fat.x;
+                const u = u0 + b + d * i, t = t0 + b + d * i, fat = S.fat.x;
                 let r = 0, y = 0, sy = 1;
                 if (n === 'sleep') { const q = Math.sin(t * 1.4); r = 1.5 * q + 0.8 * drift(t * 0.3, 8); sy = 1 + 0.014 * q; }
                 if (n === 'lift') { r = 5 * Math.sin(u * 11) * Math.exp(-u * 1.5); y = -30 * Math.abs(Math.sin(u * 5.5)) * Math.exp(-u * 1.3); }
@@ -436,10 +439,9 @@ class Puppet {
                 const g = clamp(0.55 + u * 1.6, 0, 1); T.conf.push([5 * Math.sin(u * 2.2), 6 * Math.sin(u * 3) * k, (-46 + 34 * u) * k, g, g]);
             }
             if (was) M[0] = was;
-            this.T = T; this.planAt = now; this.planEnd = now + len; this.isNew = true;
+            this.T = T; this.planAt = base; this.planEnd = now + len;
         }
-        Object.keys(this.T).forEach((q) => { const l = this.L[q]; if (l && (this.isNew || l.back || this.plain)) this.move(cr, l, this.rest(this.T[q], now)); });
-        this.isNew = false;
+        Object.keys(this.T).forEach((q) => { if (this.L[q] && this.L[q].op) this.move(cr, this.L[q], this.where(this.T[q], this.planAt, now)); });
     }
     /** How he feels, in a few words, for the widget. */
     say(s) {

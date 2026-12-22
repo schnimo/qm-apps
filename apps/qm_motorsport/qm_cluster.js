@@ -1320,6 +1320,15 @@ function start(ctx, src) {
     let splashUntil = 0, lastReport = null, welcomed = false, connectedAt = 0;
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
+    /* Zuzu moves 25 times a second, between the cluster's own frames (tick(): 10 a second), on the last one's values. */
+    let zzAt = null;
+    const zuzuFrame = safe('zuzu', () => {
+        const z = zzAt, now = Date.now();
+        if (!z || !cr || !connected || now - z.now >= 1500) return;
+        const k = cr.sock && cr.sock.cork ? cr.sock : null;      // (a frame's messages go in one write)
+        if (k) k.cork();
+        try { zuzu.frame(cr, z.pl, z.s, now, z.o); } finally { if (k) k.uncork(); }
+    });
     // Schnimo's menu on the HUD (qm_hudmenu.js) while it is open: it takes the HUD, on or off in Settings
     const menuView = () => (typeof src.hudMenu === 'function' ? src.hudMenu() : null);
     // the turbo cool-down (qm_cooldown.js) while it counts: on the HUD (when the HUD is on) and in the widget
@@ -1380,7 +1389,7 @@ function start(ctx, src) {
             const was = layerState[ref];
             if (!was || was.state !== state) { layerState[ref] = { state, since: Date.now() }; log.info('cluster: layer ' + ref + ' ' + state + (reason ? ' (' + reason + ')' : '')); }
         }));
-        cr.on('refused', safe('refused', (op, ref, reason) => { zuzu.refused(op); log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason); }));
+        cr.on('refused', safe('refused', (op, ref, reason) => { log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason); }));
         cr.on('error', safe('error', (e) => log.warn('cluster: ' + (e && e.message || e))));
         cr.connect();
     }
@@ -1769,7 +1778,7 @@ function start(ctx, src) {
             const boxFx = fxOn && !full && !zz;
             overlay(out.glow, 1, drawGlow, boxFx ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
             overlay(out.flash, 2, drawFlash, boxFx && now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
-            if (zz && o.layer) { const zp = zuzuPlace(geoNow); zp.target = targetNow; zuzu.frame(cr, zp, s, now, { hidden: covered(), psst: psst }); } else if (zuzu.place) zuzu.drop(cr);
+            if (zz && o.layer) { const zp = zuzuPlace(geoNow); zp.target = targetNow; zzAt = { pl: zp, s, now, o: { hidden: covered(), psst: psst } }; zuzuFrame(); } else { zzAt = null; if (zuzu.place) zuzu.drop(cr); }
             const sh = peakNow && !full && !zz ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
             if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
@@ -1785,7 +1794,7 @@ function start(ctx, src) {
                     watch(ow, targetNow, now, true);
                 });
             } else out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
-        } else { if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); }
+        } else { zzAt = null; if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); }
 
         // HUD
         if (w.hud !== 'off') {
@@ -1839,13 +1848,15 @@ function start(ctx, src) {
 
     timer = setInterval(tick, FRAME_MS);
     if (timer.unref) timer.unref();
+    const zzTimer = setInterval(() => { if (zzAt) zuzuFrame(); }, 40);
+    if (zzTimer.unref) zzTimer.unref();
     settings.onChange(safe('settings', (k) => {
         if (/^hud|^clusterWidget|^boostFx|^clusterGuide/.test(k)) { out.hud.key = out.widget.key = out.guide.key = ''; }
         // (each cluster setting's change in the log: a size that seemed not to change can be followed in it)
         if (/^cluster|^hud$|^popup/.test(k)) log.info('cluster: setting ' + k + ' = ' + settings.get(k) + (k === 'clusterSize' ? ' (widget ' + geo().w + 'x' + geo().h + ')' : ''));
     }));
     return {
-        stop: () => { clearInterval(timer); disconnect(); },
+        stop: () => { clearInterval(timer); clearInterval(zzTimer); disconnect(); },
         // the Christmas easter egg's cluster and HUD parts, from now
         xmas: () => { xmasAt = Date.now(); if (!eggTimer) { eggTimer = setInterval(safe('egg', () => eggFrame(Date.now())), 50); if (eggTimer.unref) eggTimer.unref(); } },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),

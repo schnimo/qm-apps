@@ -241,7 +241,7 @@ function drawMain(cv, W, H, e, o) {
         else if (lh > 4) {
             toon(cv, 'SCHNIMO', W / 2, bcy + 20, 68, CREAMY, g, { align: 'center', outline: NAVY, pop: pp });
         }
-        if (lh > 4) drawHat(cv, lx + lw * 0.17, ly + lh * 0.11, lh / 330, -0.55 + Math.sin(t / 300) * 0.05, g);     // on the logo's top left corner
+        if (lh > 4) drawHat(cv, lx + lw * 0.47, ly + lh * 0.10, lh / 330, -0.55 + Math.sin(t / 300) * 0.05, g);     // on the logo's top left corner
         const cy = top + LH, mf = clamp((e - 1400) / 700, 0, 1);
         if (mf > 0) {
             toon(cv, 'MERRY CHRISTMAS', W / 2, cy + 58, 54, REDDY, 1, { align: 'center', outline: [255, 255, 255], ow: 3.5, spacing: 0.1, colors: [REDDY, GREENY], wave: { t, amp: 4 }, stagger: { t: e - 1400, step: 55, dur: 450 } });
