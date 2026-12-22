@@ -67,6 +67,7 @@ const QMMotion = require('./qm_motion');    // page transitions, fades, press pu
 const QMLog = require('./qm_logger');
 const QMSet = require('./qm_settings');
 const QMPull = require('./qm_pull');
+const QMPredict = require('./qm_predict');
 const QMTune = require('./qm_tune');
 const QMTrend = require('./qm_trend');
 const QMCylT = require('./qm_cyltiming');
@@ -562,7 +563,7 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
-        let logger = null, loggerSeen = 0, ambient = null, pulls = null, faults = null, lights = null;
+        let logger = null, loggerSeen = 0, ambient = null, pulls = null, predictor = null, demoPredictor = null, faults = null, lights = null;
         let showSet = false;     // the QM settings page open (page menu: SETTINGS)
         const setState = { group: 'Quick settings', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
@@ -1192,10 +1193,13 @@ mgu.run({
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
         // Pull Report + Ghost (qm_pull.js): full-throttle pulls graded, the best per gear run as a ghost
         pulls = new QMPull.PullCoach({ dir: ctx.dataDir, log });
-        if (settings.get('pullReset') === true) { pulls.reset(); settings.set('pullReset', false); }
+        // Boost Predictor (qm_predict.js): learned from this car's own pulls; the demo learns apart and saves nothing
+        predictor = new QMPredict.BoostPredictor({ dir: ctx.dataDir, log });
+        demoPredictor = new QMPredict.BoostPredictor({ dir: null });
+        if (settings.get('pullReset') === true) { pulls.reset(); predictor.reset(); settings.set('pullReset', false); }
         // the turbo cool-down: hard driving tallied, the idle time owed counted down once the car stands
         coolDown = new QMCool.CoolDown({ settings, log });
-        settings.onChange((k) => { if (k === 'pullReset' && settings.get('pullReset') === true) { pulls.reset(); settings.set('pullReset', false); log.info('pull: best pulls cleared'); } });
+        settings.onChange((k) => { if (k === 'pullReset' && settings.get('pullReset') === true) { pulls.reset(); predictor.reset(); settings.set('pullReset', false); log.info('pull: best pulls cleared'); } });
         setInterval(() => {
             try {
                 const d = data(), now = Date.now(), gr = gearText(d);
@@ -1204,6 +1208,7 @@ mgu.run({
                 coolDown.feed(usingDemo() ? { demo: true } : d, now, d.stage === 'P' || (gr && gr.letter === 'P') ? true : d.stage || gr ? false : null);
                 // (the red line and, while the oil is cold, the cold zone's start: the upshift call's measure)
                 if (settings.get('pullCoach') !== false && !usingDemo()) { const red = engine.redline(); pulls.feed(d, gr && gr.num != null ? Number(gr.num) : null, now, { red, cold: coldZone(d.oil, red) }); }
+                if (settings.get('boostPredict') !== false) (usingDemo() ? demoPredictor : predictor).feed(d, gr && gr.num ? Number(gr.num) : null, now);
             } catch (e) { log.warn('logger: ' + e.message); }
         }, 50);
         function drawSettingsPage(cv, t) {
@@ -1854,6 +1859,7 @@ mgu.run({
                 return {
                     rpm: d.rpm, speed: V(d.speed), vUnit: settings.get('speedUnit') === 'mph' ? 'mph' : 'km/h', boost: P(d.boost), peak: P((usingDemo() ? demoPeak : peak).boost),
                     ghost: pulls && settings.get('pullGhost') !== false ? (function () { const g = pulls.ghost(); return g ? { delta: g.delta, boost: P(g.boost) } : null; })() : null,
+                    predict: predictor && settings.get('boostPredict') !== false ? (function () { const q = (usingDemo() ? demoPredictor : predictor).now(); return q ? { boost: P(q.boost), secs: q.secs, sweet: q.sweet, live: q.live } : null; })() : null,
                     // the report pops up once you're off the throttle (not mid-run when the gearbox shifts into the next gear)
                     report: pulls && pulls.report() && !pulls.active() && !(G.isNum(d.throttle) && d.throttle > 40) ? Object.assign({}, pulls.report(), { peakP: P(pulls.report().peak), pUnit: pU(), tUnit: tU(), iatDelta: G.isNum(pulls.report().iatRise) ? (tU() === '°F' ? pulls.report().iatRise * 1.8 : pulls.report().iatRise) : null }) : null, boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(), iat: d.iat, throttle: d.throttle, lambda: d.lambda, brake: !usingDemo() && Date.now() - brakeAt < 2000 ? !!live.brakeOn : false,

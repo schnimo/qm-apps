@@ -301,6 +301,7 @@ function drawWidget(cv, s, fx) {
         seg(cv, gx - 3, base - gh2 - 14, 6, gh2 + 14, [255, 255, 255, 220]);
         cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
     }
+    if (!fx.psst && !peak) predMark(cv, s, bx, bw, base, cv.w >= 700 ? 24 : 26, cv.w >= 700 ? 56 : 52, max);
     cv.text(tickTxt(max), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'mslant' });
 
     // temperatures under a rule
@@ -321,6 +322,23 @@ const bcol = (f) => (f > 0.865 ? RED : f > 0.7 ? ORANGE : f > 0.32 ? GOLD : CREA
 /** Boost's decimals in the unit shown (s.pDec from the app: bar 2, psi 1, kPa 0; 1 when not given). */
 const pdec = (s) => (s && isNum(s.pDec) ? s.pDec : 1);
 const boostTxt = (b, s) => (isNum(b) ? (b < 0 ? '-' : '') + Math.abs(b).toFixed(pdec(s)) : '--');
+/** The Boost Predictor's line ("21.0 IN 0.9 S": floor it now and that is what comes) and colour (green: the sweet
+ *  spot), or null with nothing learned near here or a ghost running (its time shows there). */
+const PRED = '#5aa9ff', SWEET = '#3ddc84';
+function predLine(s) {
+    const q = s.predict;
+    if (!q || !isNum(q.boost) || !isNum(q.secs) || (s.ghost && isNum(s.ghost.delta))) return null;
+    return { txt: hold('cl.pred', q.boost.toFixed(pdec(s)) + ' IN ' + q.secs.toFixed(1) + ' S', q.live ? 100 : 400), col: q.sweet ? SWEET : PRED, boost: q.boost };
+}
+const predKey = (s) => (s.predict ? [fmt(s.predict.boost, pdec(s)), fmt(s.predict.secs, 1), s.predict.sweet].join(',') : '');
+/** Where the predicted boost lands on a slanted boost bar (Classic, Wide). */
+function predMark(cv, s, bx, bw, base, h0, h1, max) {
+    const q = predLine(s);
+    if (!q || !(q.boost > 0)) return;
+    const f = clamp(q.boost / max, 0, 1), x = bx + f * bw, h = h0 + h1 * f;
+    seg(cv, x - 3, base - h - 14, 6, h + 14, q.col);
+    cv.text(q.txt, Math.min(x + h * SK, bx + bw + 40), base - h - 20, 13, q.col, { align: 'center', font: 'bold', spacing: 0.15 });
+}
 /** A scale's numbers from 0 to below its top (the top is written apart, in red): 3 to 5 of them in round steps, so
  *  37 psi reads 0 10 20 30, 2.55 bar 0 0.5 1 1.5 2, 255 kPa 0 50 100 150 200. */
 function ticks(max) {
@@ -367,7 +385,8 @@ function drawGaugeW(cv, s, fx) {
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), cx, cy - 58, 15, '#bdb9b0', { font: 'bold', spacing: 0.4, align: 'center' });
     cv.text(fx.psst ? 'PSSHH!' : boostTxt(b, s), cx, cy + 34, fx.psst ? 40 : 92, peak ? '#ff5a4e' : warm ? GOLD : CREAM, { font: fx.psst ? 'bold' : 'num', align: 'center' });
     cv.text((isNum(rpm) ? fmt(Math.round(rpm / 50) * 50, 0) : '--') + ' RPM', cx, cy + 70, 16, flash ? '#ff5a4e' : '#bdb9b0', { font: 'bold', spacing: 0.2, align: 'center' });
-    if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), cx, cy + 96, 14, GOLD, { font: 'bold', spacing: 0.3, align: 'center' });
+    if (predLine(s)) cv.text(predLine(s).txt, cx, cy + 96, 15, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'center' });
+    else if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), cx, cy + 96, 14, GOLD, { font: 'bold', spacing: 0.3, align: 'center' });
     smallBadge(cv, cx, cy + R0 - 4, 'badge44');
     // temperatures in the corners
     tempCell(cv, s, 30, H - 62, 'OIL', s.oil, 120);
@@ -385,6 +404,7 @@ function drawDigitalW(cv, s, fx) {
     const bh = smallBadge(cv, W / 2, 46, 'badge40');
     const gh = s.ghost;
     if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 62, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', align: 'right' });
+    else if (predLine(s)) cv.text(predLine(s).txt, W - 30, 62, 16, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'right' });
     else if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), W - 30, 62, 16, GOLD, { font: 'bold', spacing: 0.2, align: 'right' });
     const b = s.boost, max = s.boostMax || 37, peak = isNum(b) && b > max * 0.89, warm = isNum(b) && b > max * 0.49;
     const top = 46 + bh + 34;
@@ -430,6 +450,7 @@ function drawRaceW(cv, s, fx) {
     tempCell(cv, s, W - 30, 200, 'COOLANT', s.coolant, 110, 'right');
     const gh = s.ghost;
     if (gh && isNum(gh.delta)) { cv.text('GHOST', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text((gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W - 30, 332, 30, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'num', align: 'right' }); }
+    else if (predLine(s)) { cv.text('IN ' + s.predict.secs.toFixed(1) + ' S', W - 30, 296, 14, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'right' }); cv.text(s.predict.boost.toFixed(pdec(s)), W - 30, 332, 30, predLine(s).col, { font: 'num', align: 'right' }); }
     else if (isNum(s.peak)) { cv.text('PEAK', W - 30, 296, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'right' }); cv.text(s.peak.toFixed(pdec(s)), W - 30, 332, 30, GOLD, { font: 'num', align: 'right' }); }
     smallBadge(cv, 30 + 19, H - 104, 'badge44');
     if (s.demo) cv.text('DEMO', W - 30, H - 70, 14, ORANGE, { align: 'right', font: 'bold' });
@@ -464,7 +485,7 @@ function twinDial(cv, d, still) {
         cv.arc(cx, cy, R0 - 3, R + 3, a, a + span - 0.9, [245, 184, 20, 40]);
         cv.arc(cx, cy, R0, R, a + 0.5, a + span - 1.3, (d.col || bcol)((i + 1) / N));
     }
-    d.marks.forEach((m) => { const a = TW_A0 + clamp(m[0], 0, 1) * (TW_A1 - TW_A0); cv.arc(cx, cy, R0 - 6, R + 6, a - 0.9, a + 0.9, m[1]); });
+    d.marks.forEach((m) => { const a = TW_A0 + clamp(m[0], 0, 1) * (TW_A1 - TW_A0); const hw = m[2] || 0.9; cv.arc(cx, cy, R0 - 6, R + (m[2] ? 12 : 6), a - hw, a + hw, m[1]); });
     if (d.inner > 0.005) cv.arc(cx, cy, ri0, ri1, TW_A0, TW_A0 + clamp(d.inner, 0, 1) * (TW_A1 - TW_A0), d.innerCol);
     // the middle: the number, the line under it; the inner ring's reading in the dial's open foot
     const big = Math.round(R * 0.44);
@@ -502,12 +523,13 @@ function drawTwinW(cv, s, fx) {
     const bMarks = [];
     if (isNum(s.peak) && s.peak > 0) bMarks.push([s.peak / max, '#f4f0e6']);
     if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) bMarks.push([s.ghost.boost / max, '#ffffff']);
-    const gh = s.ghost, ghost = gh && isNum(gh.delta);
+    const gh = s.ghost, ghost = gh && isNum(gh.delta), pl = predLine(s);
+    if (pl && pl.boost > 0) bMarks.push([pl.boost / max, pl.col, 1.8]);
     twinDial(cv, {
         cx: cxL, cy, R, ring, f: isNum(b) ? b / max : 0, marks: bMarks,
         inner: s.brake ? 1 : isNum(thr) ? thr / 100 : 0, innerCol: s.brake ? RED : isNum(thr) && thr > 90 ? ORANGE : '#cfcbc2',
         value: fx.psst ? 'PSSHH!' : hold('cl.boost', boostTxt(b, s)), word: !!fx.psst, valueCol: peak ? '#ff5a4e' : warm ? GOLD : CREAM,
-        sub: ghost ? 'GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2) : isNum(s.peak) && s.peak > 0 ? 'PEAK ' + s.peak.toFixed(pdec(s)) : '', subCol: ghost ? (gh.delta <= 0 ? '#3ddc84' : '#ff5a4e') : GOLD,
+        sub: ghost ? 'GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2) : pl ? pl.txt : isNum(s.peak) && s.peak > 0 ? 'PEAK ' + s.peak.toFixed(pdec(s)) : '', subCol: ghost ? (gh.delta <= 0 ? '#3ddc84' : '#ff5a4e') : pl ? pl.col : GOLD,
         foot: s.brake ? 'BRAKE' : 'THROTTLE ' + (isNum(thr) ? Math.round(thr) + ' %' : '--'), footCol: s.brake ? '#ff5a4e' : '#bdb9b0',
     });
     // torque, the rpm on its inner ring (flashing at the redline)
@@ -619,6 +641,7 @@ function drawScopeW(cv, s, fx) {
     smallBadge(cv, W / 2, 10, 'badge44');
     const gh = s.ghost;
     if (gh && isNum(gh.delta)) cv.text('GHOST ' + (gh.delta <= 0 ? '-' : '+') + Math.abs(gh.delta).toFixed(2), W / 2, 86, 16, gh.delta <= 0 ? '#3ddc84' : '#ff5a4e', { font: 'bold', spacing: 0.2, align: 'center' });
+    else if (predLine(s)) cv.text(predLine(s).txt, W / 2, 86, 16, predLine(s).col, { font: 'bold', spacing: 0.2, align: 'center' });
     else if (isNum(s.peak) && s.peak > 0) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), W / 2, 86, 16, GOLD, { font: 'bold', spacing: 0.25, align: 'center' });
     const k = s.tqK || 1, tq = s.torque, rpm = s.rpm, red = s.red || 7000, flash = isNum(rpm) && rpm >= red;
     cv.text('TORQUE · ' + (s.tqUnit || 'Nm').toUpperCase(), W - 30, 38, 15, '#bdb9b0', { font: 'bold', spacing: 0.4, align: 'right' });
@@ -692,6 +715,7 @@ function drawWide(cv, s, fx) {
         seg(cv, bx + i * (sw + g), base - h, sw, h, on ? c : '#22252a');
     }
     ticks(max).forEach((v) => cv.text(tickTxt(v), bx + v / max * bw, base + 26, 15, '#8c9097', { font: 'mslant' }));      // (scale numbers: M slanted)
+    if (!fx.psst && !peak) predMark(cv, s, bx, bw, base, cv.w >= 700 ? 24 : 26, cv.w >= 700 ? 56 : 52, max);
     cv.text(tickTxt(max), bx + bw, base + 26, 15, '#ff5a4e', { align: 'right', font: 'mslant' });
     if (s.ghost && isNum(s.ghost.boost) && s.ghost.boost > 0) {
         const gx = bx + clamp(s.ghost.boost / max, 0, 1) * bw, gh2 = 24 + 56 * clamp(s.ghost.boost / max, 0, 1);
@@ -971,6 +995,8 @@ function drawHud(cv, s, o, flash) {
     const rpmCol = (f) => (f >= 0.875 ? RED : f >= 0.75 ? ORANGE : f >= 0.5 ? GOLD : CREAM);
     if (o.shift !== false) hbar(6, isNum(rpm) ? rpm / red : 0, rpmCol, 'RPM', shift);
     if (o.boost) hbar(22, isNum(s.boost) ? s.boost / max : 0, (f) => (f >= 0.865 ? RED : f >= 0.7 ? ORANGE : f >= 0.32 ? GOLD : CREAM), 'BOOST', false);
+    const pl = o.boost ? predLine(s) : null;
+    if (pl && pl.boost > 0) seg(cv, 52 + clamp(pl.boost / max, 0, 1) * (W - 70) - 3, 19, 5, 17, pl.col);      // (where the boost would land)
     const lx = 12, rx = W - 12, y0 = 58;
     // the left column (RPM, boost) and the right (temperatures) set the room the middle has: nothing overlaps
     const rpmTxt = hold('hud.rpm', isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '--'), bTxt = hold('hud.boost', isNum(s.boost) ? s.boost.toFixed(1) : '--');
@@ -1001,6 +1027,7 @@ function drawHud(cv, s, o, flash) {
     // (for 3 s after a full-throttle upshift: its call in its colour)
     if (s.shiftCall) cv.text(s.shiftCall.word + ' · ' + fmt(s.shiftCall.rpm, 0), cx, y0 + 86, 14, SHIFT_TONE[s.shiftCall.tone] || CREAM, { align: 'center', font: 'bold', spacing: 0.25 });
     else if (s.ghost && isNum(s.ghost.delta)) cv.text('GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', cx, y0 + 86, 15, s.ghost.delta <= 0 ? '#3ddc84' : '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.2 });
+    else if (pl) cv.text(pl.txt, cx, y0 + 86, 15, pl.col, { align: 'center', font: 'bold', spacing: 0.15 });
     else cv.text((s.vUnit || 'km/h').toUpperCase() + ' · GEAR', cx, y0 + 84, 11, '#c8d2dd', { align: 'center', font: 'bold', spacing: 0.4 });
     // right: temperatures
     if (o.temps) {
@@ -1630,7 +1657,7 @@ function start(ctx, src) {
             s.tqPeak = tqPeak;
             s.trace = trace;
             s.design = settings.get('clusterDesign') || 'classic';
-            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, s.demo, s.pUnit, s.tUnit].join('|');
+            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, predKey(s), s.demo, s.pUnit, s.tUnit].join('|');
             // (Twin dials and Scope: also torque, power and intake air; the Scope's cursor five times a second)
             const look = s.design === 'twin' || s.design === 'scope' ? [s.design === 'scope' ? Math.floor(now / 200) : '', isNum(s.torque) ? Math.round(s.torque / 2) : '', isNum(s.power) ? Math.round(s.power) : '', isNum(tqPeak) ? Math.round(tqPeak) : '', s.tqUnit, s.powerU, fmt(s.iat, 0)].join(',') : '';
             const keyL = look ? key + '|' + look : key;
@@ -1691,7 +1718,7 @@ function start(ctx, src) {
                 const key = 'menu|' + (mv ? [mv.sel, mv.result || '', mv.busy, mv.items.map((it) => it.label + (it.on ? '*' : '')).join(',')].join('|') : '');
                 push(o, 'hud', (cv) => QMHudMenu.drawHudMenu(cv, mv), key, [[0, sz.h]], hg.place);
             } else {
-                const key = [s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
+                const key = [predKey(s), s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]], hg.place);
             }
             claim.hold(true);
