@@ -237,9 +237,12 @@ function changedBoxes(a, b, w, h, bands) {
     });
     return out;
 }
+let packBuf = null;
 function packRects(d, w, rs) {
     let n = 0; rs.forEach((r) => { n += r.w * r.h * 4; });
-    const out = Buffer.alloc(n), src = asBuffer(d);
+    // (one buffer used again for every update: cr.pixels copies out of it straight away)
+    if (!packBuf || packBuf.length < n) packBuf = Buffer.allocUnsafe(Math.max(n, 262144));
+    const out = packBuf.slice(0, n), src = asBuffer(d);
     let off = 0;
     rs.forEach((r) => { for (let y = 0; y < r.h; y++) { src.copy(out, off, ((r.y + y) * w + r.x) * 4, ((r.y + y) * w + r.x + r.w) * 4); off += r.w * 4; } });
     return out;
