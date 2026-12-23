@@ -63,6 +63,8 @@ const QMGuard = require('./qm_guard');
 // exhaust flap and MHD tune: the MGU App Kit's Live Adjustments (MIT), unchanged: controller / adapters / auto / tune
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
 const { TuneControl } = require('./tune');
+const { mhdMemory } = require('./mhd');
+const QMFind = require('./qm_mhdfind');
 const { AutoFlap } = require('./auto');
 QM.registerTheme(require('./kit/themes'));
 require('./qm_fontswap').install();      // Schnimo's type in the M-cluster style (Michroma + Inter), this app only
@@ -646,7 +648,7 @@ mgu.run({
         let cylView = 'mis', ignLogged = false;
         // the knock warning (qm_knock.js): the mean retard alone, read on load only, while a warning could show
         const knockW = new QMKnock.KnockWatch();
-        let knockT = 0, knockBusy = false;
+        let knockT = 0, knockBusy = false, mhdTurn = null;      // mhdTurn: what is due from MHD's memory (set with the tune, below)
         const KNOCK_EVERY = 450;
         const knockDue = () => !!(dme.ignCyl && dme.ignCyl.knock) && settings.get('popups') !== false && settings.get('popupKnock') !== false
             && !usingDemo() && !QMShare.state().shared && Date.now() - knockT >= KNOCK_EVERY && knockW.wants(data());
@@ -851,6 +853,8 @@ mgu.run({
                     const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : [], egsNow ? ['egs'] : [], ignNow ? ['ignCyl'] : []);
                     for (const k of keys) {
                         if (knockDue()) await readKnock();
+                        const mt = mhdTurn && !sharing && mhdTurn();
+                        if (mt) await mt();
                         if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
                         fuelTry[k] = Date.now();
                         if (k === 'lmv') { await readLmv(); continue; }
@@ -877,10 +881,12 @@ mgu.run({
         fuelTimer = setTimeout(pollFuel, 1000);
         // between the slow rounds (no page or gauge asking for more): the knock reading alone
         setInterval(() => {
-            if (fuelBusy || knockBusy || !link.available || !knockDue() || linkHeld()) return;
+            if (fuelBusy || knockBusy || !link.available) return;
+            const run = knockDue() ? readKnock : mhdTurn && !QMShare.state().shared && mhdTurn();
+            if (!run || linkHeld()) return;
             knockBusy = true;
             const done = () => { knockBusy = false; };
-            readKnock().then(done, (e) => { done(); log.warn('knock: ' + (e && e.message || e)); });
+            run().then(done, (e) => { done(); log.warn('engine unit: ' + (e && e.message || e)); });
         }, 250).unref();
         /** Page opened: don't wait for the slow timer. */
         const kickFuel = () => { if (!fuelBusy && Date.now() - fuelLast > 600) { clearTimeout(fuelTimer); fuelTimer = setTimeout(pollFuel, 0); } };
@@ -1085,6 +1091,25 @@ mgu.run({
         flap.setMode = (m) => (stopAllOn && m !== 'OEM' ? Promise.resolve(flap.state) : setMode0(m));
         const tune = new TuneControl(ctx, { rpm: liveRpm });
         tuneBusy = () => tune.busy || !!(flap.state && flap.state.busy);       // (the fuel poll steps aside for a flap command too)
+        // MHD's active map and flap setting as the engine unit has them (mhd.js; its own menu changes them too): every 2 s with
+        // the Exhaust & Tune page on, every 15 s otherwise, in the engine unit poll's turn; and the finder (qm_mhdfind.js)
+        const finder = new QMFind.Finder({ log, dir: path.join(ctx.dataDir, 'logs'), link: () => tune.link });
+        let mhdT = 0, mhdSeen = 0, mhdFlap = null, mhdFlapT = 0, mhdNamed = false;
+        async function readMhd() {
+            mhdT = Date.now();
+            await tune.readMap();
+            // (software MHD's addresses are not known for: its number to the log, once)
+            if (tune.link && mhdMemory(tune.link).known === false && !mhdNamed) { mhdNamed = true; await QMFind.logSoftware(tune.link, log); }
+            const m = tune.link && tune.link.available ? await mhdMemory(tune.link).read('flap') : null;
+            if (m !== null) { mhdFlap = ['OEM', 'OPEN', 'CLOSED'][m]; mhdFlapT = Date.now(); } else if (Date.now() - mhdFlapT > 30000) mhdFlap = null;
+        }
+        mhdTurn = () => {
+            const now = Date.now();
+            if (stopAllOn || usingDemo() || tune.tuner !== 'mhd' || !tune.link || !tune.link.available || tune.busy) return null;
+            if (finder.due(now)) return () => finder.sweep(() => { const d = data(); return { rpm: d.rpm, boost: d.boost, throttle: d.throttle, speed: d.speed, lpfp: d.lpfp, ethanol: d.ethanol }; }).then(() => { if (!finder.on && settings.get('mhdFind')) settings.set('mhdFind', false, 'app'); });
+            return now - mhdT >= (now - mhdSeen < 1500 ? 2000 : 15000) ? readMhd : null;
+        };
+        const finderSet = () => { const on = settings.get('mhdFind') === true && settings.get('portInjection') === 'fitted'; if (on && !finder.on) finder.start(); else if (!on) finder.stop(); };
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
         let flapAngle = 0.18;
         const flapPress = (mode) => () => (stopAllOn && mode !== 'OEM' ? Promise.resolve() : autoFlap.press(mode)).catch((e) => log.warn('flap: ' + (e && e.message || e)));
@@ -1146,6 +1171,7 @@ mgu.run({
                 }
                 if (action === 'map') {
                     if (!tune.armed) return 'MHD is off in Settings';
+                    await tune.readMap().catch(() => false);      // (it may have been changed in MHD's own menu)
                     const a = +settings.get('wheelMapA') || 1, b = +settings.get('wheelMapB') || 2, n = tune.map === a ? b : a;
                     await tune.setMap(n);
                     return 'map ' + n;
@@ -1327,7 +1353,8 @@ mgu.run({
             const v = flap.view(), tgt = QMEx.targetAngle(v);
             flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
             v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
-            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on' };
+            mhdSeen = Date.now();
+            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on', mhdFlap: tune.tuner === 'mhd' ? mhdFlap : null };
             if (side) {     // full screen, right of the rail
                 { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
@@ -1347,6 +1374,8 @@ mgu.run({
             statusFESVehicleDynamicSwitchHMI: (s) => { driveNow = s ? s.actualValueModeDrivingExperience : null; const p = autoFlap.driveMode(s && s.actualValueModeDrivingExperience); if (p && p.catch) p.catch(() => {}); },
         }, log).then((sub) => { fesSub = sub; }).catch(() => {});
         setInterval(() => { autoFlap.tick().catch((e) => log.warn('flap rpm: ' + e)); }, 250);
+        settings.onChange((key) => { if (key === 'mhdFind' || key === 'portInjection') finderSet(); });
+        finderSet();
         settings.onChange((key) => Promise.resolve(FLAP_KEYS.indexOf(key) >= 0 && flap.refresh())
             .then(() => key === 'tuner' && tune.refresh()).then(() => autoFlap.settingsChanged(key))
             .catch((e) => log.warn('exhaust settings: ' + e)));
@@ -1383,7 +1412,7 @@ mgu.run({
             };
             const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat'), ethanol: fresh('ethanol'),
                 wg: fresh('wg'), wgDuty: fresh('wgDuty') });
-            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', sensorFaults: engineCodes(),
+            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', find: settings.get('mhdFind') === true && tune.tuner !== 'mhd' ? { state: 'tuner' } : finder.view(), sensorFaults: engineCodes(),
                 lpWhy: !G.isNum(v.lpfp) && !usingDemo() ? fuelWhy('lpfp') : null, etWhy: !G.isNum(v.ethanol) && !usingDemo() ? fuelWhy('ethanol') : null };     // (why the low pressure fuel is missing, as on the Fuel page)
             const now = Date.now() / 1000;
             if (side) {     // full screen, right of the rail

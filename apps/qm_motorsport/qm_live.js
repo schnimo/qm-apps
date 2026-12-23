@@ -422,6 +422,11 @@ function spray(cv, tx, ty, nx, ny, len, t, seed, a, open) {
     for (let i = 0; i < 7; i++) cv.circle(m[0], m[1] - len * 0.03 * i, len * (0.46 - i * 0.05), [125, 230, 250, Math.round(15 * a)]);
 }
 
+/** The MHD finder's line (qm_mhdfind.js) for the injector check: what it is doing and what it still needs. */
+const FIND = { tuner: 'Finder: set Tuning software to MHD', waiting: 'Finder: waiting for the engine unit', engine: 'Finder on · start the engine', software: 'Finder: this engine software is not known yet',
+    silent: 'Finder: no answer from the engine unit', refused: 'Finder: the engine unit refused it', done: 'Finder done · send the QR log' };
+const findNote = (f) => (!f || f.state === 'off' ? null : f.state === 'running' ? 'Finder: cruise ' + f.off + '/' + f.needOff + ' · on boost ' + f.load + '/' + f.needLoad : FIND[f.state] || null);
+
 function drawPort(cv, t, d, st, o, box, cols) {
     const art = artOf();
     const pd = o.port || (o.demo ? portSim(t, d) : null);
@@ -515,9 +520,9 @@ function drawPort(cv, t, d, st, o, box, cols) {
             cv.polyline([[tx - 6, ty], [tx - 2, ty + 4], [tx + 6, ty - 5]], 2.4, GREEN);
         }
     }
-    const note = !pd ? 'In the MHD + ReFlex tune: not readable yet' : faults.length ? 'Injector ' + faults[0] + ': open circuit · check plug + wiring' : 'All six working';
+    const fnote = !pd ? findNote(o.find) : null, note = fnote ? fnote : !pd ? 'Find it: Settings > Live view > MHD finder' : faults.length ? 'Injector ' + faults[0] + ': open circuit · check plug + wiring' : 'All six working';
     const nz = Math.max(10, Math.min(14, Math.floor(14 * (c2.w - 40) / Math.max(1, cv.textWidth(note, 14)))));     // (fitted to the panel)
-    cv.text(note, c2.x + 20, c2.y + hk - 12, nz, !pd ? DIM : faults.length ? RED : GREEN);
+    cv.text(note, c2.x + 20, c2.y + hk - 12, nz, fnote ? CYAN : !pd ? DIM : faults.length ? RED : GREEN);
     card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'PORT DUTY', value: pd ? String(Math.round(duty)) : '--', unit: '%', bar: pd ? duty / 100 : null, barColor: CYAN, color: pd && duty > 85 ? ORANGE : CREAM, sub: pd ? '' : 'not readable yet' });
     // ethanol: the port controller's when there is one, else the engine unit's own value (550D / PID 52), which the tune
     // fills only if it feeds the sensor into the DME's ethanol value: 0 there means the tune keeps E% to itself

@@ -83,6 +83,8 @@ function drawExhaust(cv, t, v, acts, G, L) {
     const note = f.note && f.note.text ? f.note.text : v.armed ? 'Closed · back to the car above the set rpm' : 'Nothing is sent to the car';
     cv.text(note, lx + 24, bot - 22, 17, f.note && f.note.warn ? ORANGE : DIM);
 
+    if (v.mhdFlap) cv.text('MHD setting: ' + (v.mhdFlap === 'OEM' ? 'car' : v.mhdFlap.toLowerCase()), lx + lw - 24, bot - 22, 15, '#34d399', { align: 'right' });
+
     /* ---- right: MHD map, Max Cooling ---- */
     const rx = lx + lw + 24, rw = W - 24 - rx;
     if (!mhd) { drawMhdCard(cv, rx, top, rw, bot - top, tn, acts); return; }
@@ -90,24 +92,28 @@ function drawExhaust(cv, t, v, acts, G, L) {
     panel(cv, rx, top, rw, mapH);
     label(cv, 'MHD MAP', rx + 24, top + 34);
     // (the note beside the title, its right end kept clear for the EXHAUST / LIGHTS tabs main.js draws there)
-    const mn = mhd ? (tn.map ? 'Map ' + tn.map + ' accepted by the DME' : 'Tap a map, any time') : 'Turn on MHD in Settings';
-    cv.text(mn, rx + 150, top + 34, 15, DIM);
+    const mn = mhd ? (tn.map ? 'Map ' + tn.map + (tn.mapConfirmed ? ' · live from the engine' + (tn.info && tn.info.name ? ' · ' + tn.info.name : '') : ' accepted by the DME') : 'Tap a map, any time') : 'Turn on MHD in Settings';
+    let mt = mn;
+    while (mt.length > 12 && cv.textWidth(mt, 15) > rw - 640) mt = mt.replace(/.…?$/, '') + '…';
+    cv.text(mt, rx + 150, top + 34, 15, tn.mapConfirmed ? '#34d399' : DIM);
     const tw = (rw - 48 - 3 * 14) / 4;
     for (let n = 1; n <= 4; n++) {
         const x = rx + 24 + (n - 1) * (tw + 14), on = mhd && tn.map === n;
         button(cv, x, top + 62, tw, 76, 'MAP ' + n, on, acts.map ? acts.map(n) : null, 'map.' + n, !mhd || tn.busy);
+        const mi = tn.info && tn.info.maps && tn.info.maps[n - 1];       // (an MHD multi-map says each map's fuel and power)
+        if (mi) cv.text(mi.fuel.split(' / ')[0] + ' · ' + mi.power + ' %', x + tw / 2 + 9, top + 130, 12, on ? '#111111' : DIM, { align: 'center' });
     }
     const y2 = top + mapH + 16, h2 = bot - y2, cw = rw, bw2 = Math.min(240, (cw - 62) / 2);
     panel(cv, rx, y2, cw, h2);
     label(cv, 'MAX COOLING', rx + 24, y2 + 34);
-    const cOn = mhd && tn.cooling === true;
+    const cOn = mhd && tn.cooling === 'ON';
     // a fan (turning while on) beside the state: radiator fan and water pump flat out
     fan(cv, rx + 70, y2 + 104, 34, cOn ? Date.now() / 160 : 0.4, cOn ? GOLD : mhd ? CREAM : '#4a4e55');
     cv.text(mhd ? (cOn ? 'ON' : 'OFF') : 'NEEDS MHD', rx + 130, y2 + (mhd ? 122 : 112), mhd ? 52 : 28, cOn ? GOLD : mhd ? CREAM : '#6b6f76', { font: 'num' });      // (an indicator: the M face)
     cv.text(mhd ? 'Fan + water pump flat out · engine running' : 'Fan + water pump flat out', rx + 130, y2 + (mhd ? 146 : 138), 15, DIM);
     const engineOn = typeof tn.rpm === 'number' && tn.rpm > (tn.minCoolingRpm || 500);
     button(cv, rx + 24, y2 + h2 - 76, bw2, 52, 'ON', cOn, acts.cooling ? acts.cooling(true) : null, 'cool.on', !mhd || !engineOn || tn.busy);
-    button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === false, acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
+    button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === 'OFF', acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
 
     if (tn.note) cv.text(String(tn.note).slice(0, 70), rx + 24, top + mapH - 12, 15, tn.noteType === 'warn' ? ORANGE : DIM);
 }

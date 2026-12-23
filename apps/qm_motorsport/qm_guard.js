@@ -13,15 +13,24 @@
  *   2F 01 00..03                    MHD map 1-4
  *   2F 02 00..02                    MHD flap: OEM / open / closed
  *   2F 03 00..01                    MHD Max Cooling off / on
- * (No memory reads or writes, routines, coding, resets or BM3 memory patches.)
+ * and, reads only, to 0x12:
+ *   23 24 <address> <length>        memory inside AREA: MHD's own settings (mhd.js) and what lies around them (qm_mhdfind.js)
+ *   31 01 02 05 <8 bytes>           the calibration's info text (the tune's name, mhd.js)
+ * (No memory writes, other routines, coding, resets or BM3 memory patches.)
  *
  *   require('./qm_guard').guard(diag, log [, WRITES])
  */
 const READ = new Set([0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x19, 0x22, 0x3E]);
 
 /** The exhaust & tune writes, exactly (target, sid, data bytes). */
+const AREA = { from: 0xB0005F00, to: 0xB0006300 };       // (to: not included)
 function WRITES(target, sid, data) {
     const t = (target | 0) & 0xFFFF, d = Array.prototype.slice.call(data || []);
+    if (t === 0x12 && (sid & 0xFF) === 0x23) {
+        const at = ((d[1] << 24) | (d[2] << 16) | (d[3] << 8) | d[4]) >>> 0, n = (d[5] << 8) | d[6];
+        return d.length === 7 && d[0] === 0x24 && n >= 1 && n <= 0x40 && at >= AREA.from && at + n <= AREA.to;
+    }
+    if (t === 0x12 && (sid & 0xFF) === 0x31) return d.length === 11 && d[0] === 0x01 && d[1] === 0x02 && d[2] === 0x05;
     if ((t !== 0x12 && t !== 0x13) || (sid & 0xFF) !== 0x2F) return false;
     const is = (a, b) => d.length === b && d[0] === a[0] && d[1] === a[1];
     if (is([0x60, 0xFD], 5) && d[2] === 0x03) return true;
