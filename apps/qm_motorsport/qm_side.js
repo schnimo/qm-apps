@@ -43,7 +43,10 @@ function pen(cx, cy, k) {
 /**
  * The logo as a layer of filled runs (one row of same-colour pixels each, pre-mixed over the ground's colour): the
  * kit's renderer (mgu-render/1) takes no pixel images, so the picture is drawn as rectangles once, into a layer.
- * em: the logo at the very pixels it takes on the screen (blitted at scale 1); glow (rail): a soft light round the strokes.
+ * em: the logo at the very pixels it takes on the screen. The renderer draws every layer at the screen's own scale
+ * (cv.place.scale: s) and puts it down 1:1, whatever cv.xf says, so its runs are recorded in units of 1 / s: each lands
+ * on whole pixels, and the logo is em.w pixels wide. (1.2.2 recorded pixels: the logo came out s times too big.)
+ * glow (rail): a soft light round the strokes.
  */
 const LIGHT = [30, 150, 255];
 const railRgb = () => (require('./qm_mstyle').on() ? [6, 10, 19] : [8, 9, 11]);      // (the rail's colour as it is shown)
@@ -80,17 +83,18 @@ function logoRuns(em, bg, glow) {
     return out;
 }
 const runsOf = {};
-function logoLayer(G, em, bg, glow) {
-    const key = ['qm.logo', em.w, em.h, bg.join('_'), glow ? 'g' : ''].join('.');
-    return G.layer(key, em.w, em.h, (c) => (runsOf[key] || (runsOf[key] = logoRuns(em, bg, glow))).forEach((r) => c.fillRect(r[0], r[1], r[2], 1, r[3])));
+function logoLayer(G, em, bg, glow, s) {
+    const key = ['qm.logo', em.w, em.h, bg.join('_'), glow ? 'g' : '', s].join('.');
+    return G.layer(key, em.w / s, em.h / s, (c) => (runsOf[key] || (runsOf[key] = logoRuns(em, bg, glow))).forEach((r) => c.fillRect(r[0] / s, r[1] / s, r[2] / s, 1 / s, r[3])));
 }
 /**
  * The big logo, h screen pixels high with its margin (the Christmas easter egg's night sky, bg) as a layer:
- * { L, w, h } to blit (scaled with the recorder's xf), or null.
+ * { L, w, h } (screen pixels) to blit at a corner given by cv.xf, or null. s: the screen's scale. It can't be drawn
+ * smaller or bigger than that: layers ignore the xf's scale.
  */
-function bigBadge(G, bg, h) {
+function bigBadge(G, bg, h, s) {
     const k = h / 130, em = require('./qm_art').pad(Math.round(152 * k), Math.round(h), Math.round(128 * k));
-    return em && { L: logoLayer(G, em, bg, false), w: em.w, h: em.h };
+    return em && { L: logoLayer(G, em, bg, false, s), w: em.w, h: em.h };
 }
 /** Each row's strokes of the logo [[left, right], ...], for the sweep to stay on them. */
 let rows = null, rowsEm = null;
@@ -130,8 +134,8 @@ function sweep(cv, em, now, s) {
 function badge(cv, G, x, y, glow, s, oy) {
     const H = 100, n = Math.round(H * s), em = require('./qm_art').pad(n, n, Math.round(84 * s));
     if (!em || typeof cv.blit !== 'function' || typeof cv.xf !== 'function') return 0;
-    cv.xf(1, Math.round((x - H / 2) * s), Math.round(oy + y * s));       // (the screen's own pixels, not the page's units)
-    cv.blit(logoLayer(G, em, railRgb(), glow), 0, 0);
+    cv.xf(1, Math.round((x - H / 2) * s), Math.round(oy + y * s));       // (the sweep: the screen's own pixels, not the page's units)
+    cv.blit(logoLayer(G, em, railRgb(), glow, s), 0, 0);
     if (glow) sweep(cv, em, Date.now(), s);
     cv.xf(s, 0, oy);
     return H;

@@ -1779,12 +1779,13 @@ mgu.run({
             warmPages(cv, t, d);
             // the Christmas easter egg over the whole screen, 10 s
             if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
-                    // the badge: a layer of runs over the night sky's middle colour, scaled up with the recorder's xf
-                    const logo = (c, x, y, h) => {
-                        const B = QMSide.bigBadge(G, [13, 32, 66], Math.round(Math.round((side ? side.bottom : H) * 0.40) * s0));      // (at the pixels it ends at)
-                        if (!B || typeof c.blit !== 'function') return;
-                        const k = h / B.h;
-                        c.xf(s0 * k, ox0 + x * s0, oy0 + y * s0); c.blit(B.L, 0, 0); c.xf(s0, ox0, oy0);
+                    // the logo: a layer of runs over the night sky's middle colour. A layer has one size (the renderer
+                    // doesn't scale it), so it is put down whole, on its middle, once the pop has nearly grown to it
+                    const LH = Math.round((side ? side.bottom : H) * 0.40), logo = (c, x, y, h) => {
+                        if (typeof c.blit !== 'function' || h < LH * 0.85) return;
+                        const B = QMSide.bigBadge(G, [13, 32, 66], Math.round(LH * s0), cv.place && cv.place.scale > 0 ? cv.place.scale : s0);
+                        if (!B) return;
+                        c.xf(s0, Math.round(ox0 + (x + h * 152 / 130 / 2) * s0 - B.w / 2), Math.round(oy0 + (y + h / 2) * s0 - B.h / 2)); c.blit(B.L, 0, 0); c.xf(s0, ox0, oy0);
                     };
                     const XW = side ? side.W : W, XH = side ? side.bottom : H;
                     // the still sky, moon and hills: one layer, drawn once for this size
