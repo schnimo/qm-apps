@@ -111,6 +111,14 @@ function slantPts(x, y, w, h, sl, d, closed) {
     return p;
 }
 
+/** (Schnimo patch) words copied into `old`'s memory when it has the room: a page's frame is tens of KB, 15 times a
+ *  second, and Node 8 frees such buffers late (the app's memory then grew past the platform's limit). */
+function into(old, words) {
+    const n = words.length, buf = old && old.buffer.byteLength >= n * 4 ? old.buffer : new ArrayBuffer(Math.ceil(n * 1.25) * 4), out = new Uint32Array(buf, 0, n);
+    out.set(words);
+    return out;
+}
+
 class Display {
     constructor(ui, log, spec, settings, themeFn) {
         this.ui = ui; this.log = log; this.spec = spec; this.settings = settings; this.theme = themeFn;
@@ -348,7 +356,7 @@ class Display {
     /** Draw sheet over the page until it closes (sheet.js). false: not possible now. */
     openSheet(sheet) {
         if (!this.canSheet()) return false;
-        if (!this.sheet) this.saved = this.app;          // the app's last frame, back when the sheet closes
+        if (!this.sheet) { this.saved = this.app; this._appWords = null; }          // the app's last frame, back when the sheet closes
         this.sheetHead = false;
         const head = this.noHead();
         this.sheet = sheet; this.sheetDown = -1;
@@ -825,7 +833,7 @@ class Display {
             if (this.place.full && r.chrome) {
                 // keep the app's own part: the display redraws the header and bar over it by itself
                 this.app = {
-                    name, softImage, w: r.w, h: r.h, textScale: r.textScale, words: new Uint32Array(r.words()),
+                    name, softImage, w: r.w, h: r.h, textScale: r.textScale, words: (this._appWords = into(this._appWords, r.words())),
                     atlases: new Set(r.atlases), ramps: new Set(r.ramps), layersUsed: new Set(r.layersUsed || []), images: new Set(r.images || []), tabs: r.chrome.tabs,
                     reaches: r.extraUsed,
                 };
@@ -846,6 +854,7 @@ class Display {
             return Promise.resolve();
         }
         this.app = null;
+        this.lastWords = null;                  // (it looks at the kept copy, which is another frame now)
         this._keep(name, r, softImage);
         // an HMI popup covers the screen the kit runs: the HMI's image stays plain (_lost) meanwhile
         if (this.ownable() && !this.blocked && this.gpu.visible === false && this.ui.isVisible(this.screen.name)) return Promise.resolve();
@@ -863,8 +872,9 @@ class Display {
         if (!force && this.lastWords && now - this.lastSent < 1000 && this.lastWords.length === w.byteLength && Buffer.from(w.buffer, w.byteOffset, w.byteLength).equals(this.lastWords)) return;
         this.lastSent = now;
         this.gpu.frame(out);
-        this.lastWords = Buffer.from(Buffer.from(w.buffer, w.byteOffset, w.byteLength));
         this._keep(name, out, softImage);
+        const k = this.last.frame.words();      // (Schnimo patch: one kept copy for both, not a new one each a frame)
+        this.lastWords = Buffer.from(k.buffer, k.byteOffset, k.byteLength);
         this._stats();
     }
 
@@ -907,7 +917,7 @@ class Display {
 
     /** Remember the last frame: resent as keepalive, or drawn in software when the GPU goes. */
     _keep(name, r, softImage) {
-        const words = new Uint32Array(r.words());
+        const words = this._kept = into(this._kept, r.words());
         this.last = {
             name, softImage, w: r.w, h: r.h,
             frame: { words: () => words, atlases: new Set(r.atlases), ramps: new Set(r.ramps), layersUsed: new Set(r.layersUsed || []), images: new Set(r.images || []) },

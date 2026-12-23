@@ -554,10 +554,14 @@ function ladder(cv, G, x, y0, y1, w, o) {
  * to y1: the same glass fill, top sheen, outline, chamfered corners and accent bar for every panel on the page.
  */
 function gpanel(cv, L, R, y0, y1, acc, style) {
+    require('./qm_mglass').once(cv, ['p', L(y0), L(y1), R(y0), R(y1), y0, y1, acc || '', style || ''].join(), () => drawGpanel(cv, L, R, y0, y1, acc, style));
+    return { L, R, y: y0, b: y1, h: y1 - y0, w: R(y0) - L(y0) };
+}
+function drawGpanel(cv, L, R, y0, y1, acc, style) {
     const c = 9, h = y1 - y0, field = style === 'field';
     const pts = [[L(y0) + c, y0], [R(y0) - c, y0], [R(y0 + c), y0 + c], [R(y1 - c), y1 - c], [R(y1) - c, y1], [L(y1) + c, y1], [L(y1 - c), y1 - c], [L(y0 + c), y0 + c]];
     // deep-blue glass: a vertical gradient (slices between the two edges), lit at the top, near black at the foot
-    const top = field ? [18, 52, 128, 235] : [21, 36, 70, 240], foot = field ? [5, 12, 30, 235] : [7, 11, 22, 240], N = Math.max(16, Math.min(64, Math.round(h / 5)));
+    const top = field ? [18, 52, 128, 235] : [21, 36, 70, 240], foot = field ? [5, 12, 30, 235] : [7, 11, 22, 240], N = Math.max(16, Math.min(cv.recording ? 36 : 64, Math.round(h / 5)));
     cv.fill(pts, foot);
     for (let i = 0; i < N; i++) {
         const ya = Math.floor(y0 + (h * i) / N), yb = Math.min(y1, Math.ceil(y0 + (h * (i + 1)) / N) + 1), k = Math.pow(1 - (i + 0.5) / N, 1.6);
@@ -569,7 +573,6 @@ function gpanel(cv, L, R, y0, y1, acc, style) {
     cv.stroke(pts.concat([pts[0]]), 1.2, field ? [90, 150, 255, 40] : [120, 165, 235, 34]);
     cv.stroke([[L(y0) + c, y0 + 1], [R(y0) - c, y0 + 1]], 1.5, [150, 195, 255, field ? 80 : 60]);
     if (acc) cv.stroke([[L(y0) + c + 2, y0 + 1.5], [L(y0) + c + 58, y0 + 1.5]], 2.5, acc);
-    return { L, R, y: y0, b: y1, h, w: R(y0) - L(y0) };
 }
 const line = (x0, y0) => (yy) => x0 - (yy - y0) * MSL;     // a slanted edge through (x0, y0)
 const upright = (x) => () => x;

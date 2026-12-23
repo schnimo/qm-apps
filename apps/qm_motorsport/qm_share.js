@@ -13,17 +13,25 @@
  *   - commands (the flap, MHD maps, the lights) go first, with quick retries (250 ms steps) instead of 1 - 4 s;
  *   - main.js reads only what it cannot get from the car's own signals, and slower (qm_share.state().shared).
  *
- * Seen as: 3 or more of (a gateway "busy" verdict, a DME read with no answer, an NRC 21 busy, a DME answer over
- * 1.5 s) within 20 s. Ends after 60 s with none. Setting obdShare: auto (default) / on (always) / off (never).
+ * Seen as: 8 or more signs (WEIGHT) spread over at least 8 s within 20 s, none of them from Schnimo's own scans, its
+ * commands or two of its own requests at once. Ends after 60 s with none. Setting obdShare: auto (default) / on
+ * (always) / off (never).
  *
  *   require('./qm_share').install(Diag, settings, log)    once, before any request
  *   require('./qm_share').state()                          { shared, events, since }
  */
-const WINDOW = 20000, NEED = 3, CALM = 60000, SLOW = 1500, GAP = 300;
+const WINDOW = 20000, NEED = 8, SPAN = 8000, CALM = 60000, SLOW = 1500, GAP = 300;
+// How much each sign says. A tool that logs asks all the time, so the gateway or the engine unit is busy again and
+// again; a late or missing answer alone (the engine unit waking up or asleep, a busy head unit) hardly counts. Three of
+// any kind in 20 s used to be enough, and it saw a tool with nothing plugged in.
+const WEIGHT = { 'the gateway was busy': 1, busy: 1, 'no answer': 0.25, 'slow answer': 0.25 };
 const ENGINE = new Set([0x12, 0x13]);
 const READS = new Set([0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x19, 0x22, 0x3E]);
 
-const st = { events: [], sharedSince: 0, lastEvent: 0, commands: 0, lastRead: 0, settings: null, log: null };
+// Schnimo's own scan of every unit, or a command (codes cleared, a function started), keeps the gateway busy for a
+// while itself: what is slow or busy then is no sign of another tool
+const OWN = 15000, ALL = 0xDF;
+const st = { ownTill: 0, open: new Map(), sending: 0, events: [], sharedSince: 0, lastEvent: 0, commands: 0, lastRead: 0, settings: null, log: null };
 
 function mode() { return st.settings ? (st.settings.get('obdShare') || 'auto') : 'auto'; }
 function shared(now) {
@@ -37,12 +45,20 @@ function shared(now) {
     }
     return !!st.sharedSince;
 }
+/** Schnimo's own requests under way: those waiting for an answer, and sends that are not part of one. */
+function inFlight() { let n = st.sending; st.open.forEach((v) => { n += v; }); return n; }
+const keyOf = (target, sid, data) => [target & 0xFF, sid & 0xFF].concat(Array.from(data || [])).join(' ');
 function event(why) {
     const now = Date.now();
-    st.lastEvent = now;
-    st.events.push(now);
-    while (st.events.length && now - st.events[0] > WINDOW) st.events.shift();
-    if (!st.sharedSince && st.events.length >= NEED && mode() === 'auto') {
+    if (now < st.ownTill) return;
+    if (inFlight() > 1) return;                    // (two of Schnimo's own requests at once: they met each other)
+    st.events.push([now, WEIGHT[why] || 1]);
+    while (st.events.length && now - st.events[0][0] > WINDOW) st.events.shift();
+    const sum = st.events.reduce((a, e) => a + e[1], 0);
+    // still there: any clear sign keeps it; free again after CALM without one
+    if (st.sharedSince) { if (WEIGHT[why] >= 1) st.lastEvent = now; return; }
+    if (sum >= NEED && now - st.events[0][0] >= SPAN && mode() === 'auto') {
+        st.lastEvent = now;
         st.sharedSince = now;
         if (st.log) st.log.warn('obd share: another tool is using the engine unit (' + why + '): reading less, commands first');
     }
@@ -67,17 +83,28 @@ function install(Diag, settings, log) {
             opts = Object.assign({}, opts, { maxRetries: 0, callTimeoutMs: 1500 });
         } else if (!read && sh) opts = Object.assign({ maxRetries: 8, retryBaseMs: 250 }, opts);
         const b0 = this.busy || 0;
+        if (!st.sharedSince && (!read || (target & 0xFF) === ALL)) st.ownTill = Date.now() + OWN;
         if (!read) st.commands++;
+        const lone = !st.open.get(keyOf(target, sid, data));
+        if (lone) st.sending++;
         try { return await send.call(this, target, sid, data, opts); } finally {
             if (!read) st.commands--;
-            if ((this.busy || 0) > b0) event('the gateway was busy');
+            // (each turned-away try is one sign: with a tool logging, one request can be turned away several times)
+            for (let i = Math.min(3, (this.busy || 0) - b0); i > 0; i--) event('the gateway was busy');
+            if (lone) st.sending--;
         }
     };
     P.physical = async function (target, sid, data, timeoutMs, accept, opts) {
         const read = READS.has(sid & 0xFF), t0 = Date.now();
         if (read && shared()) timeoutMs = Math.min(timeoutMs || 4000, 1000);
         const held = typeof this.parked === 'function' && this.parked();       // (the kit's sleep guard holds it: not another tool)
-        const r = await physical.call(this, target, sid, data, timeoutMs, accept, opts);
+        const key = keyOf(target, sid, data);
+        st.open.set(key, (st.open.get(key) || 0) + 1);
+        let r;
+        try { r = await physical.call(this, target, sid, data, timeoutMs, accept, opts); } finally {
+            const n = st.open.get(key) - 1;
+            if (n > 0) st.open.set(key, n); else st.open.delete(key);
+        }
         if (ENGINE.has(target & 0xFF) && !held) {
             if (!r || !r.length) event('no answer');
             else if (r[0] === 0x7F && r[2] === 0x21) event('busy');
@@ -87,6 +114,6 @@ function install(Diag, settings, log) {
     };
 }
 
-function state() { const now = Date.now(); while (st.events.length && now - st.events[0] > WINDOW) st.events.shift(); return { shared: shared(now), events: st.events.length, since: st.sharedSince, mode: mode() }; }
+function state() { const now = Date.now(); while (st.events.length && now - st.events[0][0] > WINDOW) st.events.shift(); return { shared: shared(now), events: st.events.length, since: st.sharedSince, mode: mode() }; }
 
 module.exports = { install, state, _st: st };

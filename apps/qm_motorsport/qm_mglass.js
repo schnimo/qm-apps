@@ -97,26 +97,54 @@ function facets(cv, P) {
     if (typeof cv.stroke === 'function') g.lines.forEach((l) => cv.stroke(l[0], l[2], LINE.concat(l[1])));
 }
 
+/*
+ * A panel's drawing on the GPU page (a Recorder), made once and copied into every frame after (its own words): a panel
+ * is a hundred shapes, a page a dozen panels, 15 times a second. Not while a page fades (its colours change then).
+ */
+const MADE = new Map();
+function once(cv, key, draw) {
+    if (!cv.recording || typeof cv._grow !== 'function' || Motion.fadeNow(cv) < 1) { draw(); return; }
+    const w = MADE.get(key);
+    if (w) { cv._grow(w.length); cv.u.set(w, cv.n); cv.n += w.length; return; }
+    const n0 = cv.n;
+    draw();
+    if (MADE.size > 160) MADE.clear();
+    MADE.set(key, cv.u.slice(n0, cv.n));
+}
+/** The glass colour t of the way down (0 the top, 1 the foot). */
+const shade = (t) => { const k = Math.pow(Math.max(0, 1 - t), 1.6); return [0, 1, 2].map((j) => Math.round(FOOT[j] + (TOP[j] - FOOT[j]) * k)).concat(255); };
+
 function glass(cv, x, y, w, h, k, acc) {
     if (!S.on()) return false;
     k = k == null ? 22 : k;
     if (k <= 0) k = 0.001;
-    const L = (yy) => (yy > y + h - k ? x + (yy - (y + h - k)) : x);
-    const R = (yy) => (yy < y + k ? x + w - k + (yy - y) : x + w);
     const pts = [[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]];
     rects.push({ cv, x, y, w, h, pts }); if (rects.length > 64) rects.shift();
+    once(cv, ['g', x, y, w, h, k, acc === false ? 'no' : acc || ''].join(), () => drawGlass(cv, x, y, w, h, k, acc, pts));
+    return true;
+}
+function drawGlass(cv, x, y, w, h, k, acc, pts) {
+    const L = (yy) => (yy > y + h - k ? x + (yy - (y + h - k)) : x);
+    const R = (yy) => (yy < y + k ? x + w - k + (yy - y) : x + w);
     cv.fill(pts, FOOT.concat(240));
     // the gradient as slices between the edges (breaks at the corners, so the slices follow the cut)
-    const ys = [];
+    let ys = [];
     const N = Math.max(12, Math.min(64, Math.round(h / 5)));     // fine steps: no visible bands
     for (let i = 0; i <= N; i++) ys.push(y + (h * i) / N);
     ys.push(y + k, y + h - k); ys.sort((a, b) => a - b);
+    // on the GPU page the part between the cut corners is one gradient (the renderer's own): slices only at the corners
+    const ga = Math.ceil(y + k), gb = Math.floor(y + h - k), one = cv.recording && typeof cv.gradientRect === 'function' && gb - ga > 12;
+    if (one) ys = ys.filter((v) => v <= ga || v >= gb).concat([ga, gb]).sort((a, b) => a - b);
     for (let i = 0; i < ys.length - 1; i++) {
+        if (one && ys[i] >= ga && ys[i + 1] <= gb) continue;
         const ya = Math.floor(ys[i]), yb = Math.min(y + h, Math.ceil(ys[i + 1]) + 1);
         if (yb <= ya) continue;
-        const t = Math.pow(1 - ((ya + yb) / 2 - y) / h, 1.6);
-        const c = [0, 1, 2].map((j) => Math.round(FOOT[j] + (TOP[j] - FOOT[j]) * t)).concat(255);
-        cv.quad([[L(ya), ya], [R(ya), ya], [R(yb), yb], [L(yb), yb]], c);
+        cv.quad([[L(ya), ya], [R(ya), ya], [R(yb), yb], [L(yb), yb]], shade(((ya + yb) / 2 - y) / h));
+    }
+    if (one) {
+        const st = [];
+        for (let i = 0; i <= 14; i++) st.push([i / 14, shade((ga + (gb - ga) * i / 14 - y) / h)]);
+        cv.gradientRect(x, ga, w, gb - ga, st);
     }
     facets(cv, pts);
     cv.stroke(pts.concat([pts[0]]), 1.2, [120, 165, 235, 34]);
@@ -127,8 +155,9 @@ function glass(cv, x, y, w, h, k, acc) {
         if (acc) seg(x + 10, 60, acc);
         else { seg(x + 10, 40, [47, 116, 255, 255]); seg(x + 54, 10, [122, 72, 214, 255]); seg(x + 68, 14, [255, 43, 61, 255]); }
     }
-    return true;
 }
+/** What can be made again, let go (qm_mem.js: the app's memory is short). */
+function release() { MADE.clear(); BACK.clear(); backBytes = 0; }
 
 /* ---- pictures on glass: Schnimo's drawings are pre-mixed over the old flat panel (#15171b) and draw opaque; on the
  * glass their background is moved, row by row, to the glass colour behind it, so they sit on the panel with no box. ---- */
@@ -200,7 +229,7 @@ function backdrop(w, h, x, y, dw, dh, r) {
 }
 /*
  * The backdrop depends only on where a picture sits, not on the picture: an animation's frames (the turbo's wheel and
- * arm, the exhaust tips' flap) share one. Kept per place, the last few (at most about 12 MB of them).
+ * arm, the exhaust tips' flap) share one. Kept per place, the last few (at most about 3 MB of them).
  */
 const BACK = new Map();
 let backBytes = 0;
@@ -210,7 +239,7 @@ function backdropAt(w, h, x, y, dw, dh, r) {
     if (bg) { BACK.delete(key); BACK.set(key, bg); return bg; }
     bg = backdrop(w, h, x, y, dw, dh, r);
     BACK.set(key, bg); backBytes += bg.length * 4;
-    while (backBytes > 12e6 && BACK.size > 1) { const k = BACK.keys().next().value; backBytes -= BACK.get(k).length * 4; BACK.delete(k); }
+    while (backBytes > 3e6 && BACK.size > 1) { const k = BACK.keys().next().value; backBytes -= BACK.get(k).length * 4; BACK.delete(k); }
     return bg;
 }
 /**
@@ -267,8 +296,10 @@ function openOf(src, w, h) {
     }
     // (inside the open background it stays whole; only its edge is softened)
     for (let p = 0; p < n; p++) if (seen[p]) a[p] = Math.max(a[p], 0.5 + a[p] / 2);
-    OPEN.set(src, { w, h, a });
-    return a;
+    const u8 = new Uint8Array(n);      // (0..255: a quarter of the memory, kept as long as the picture)
+    for (let p = 0; p < n; p++) u8[p] = Math.round(a[p] * 255);
+    OPEN.set(src, { w, h, a: u8 });
+    return u8;
 }
 /** src RGBA (w x h) drawn at x, y, dw x dh over panel r -> a copy with its background moved to the panel's look
  * behind it: the glass colour everywhere the drawing is background-dark, and the line pattern too where that is open
@@ -291,7 +322,7 @@ function rekey(src, w, h, y, dh, r, x, dw) {
             if (d2 < 0) d2 = -d2;
             const d = d0 > d1 ? (d0 > d2 ? d0 : d2) : (d1 > d2 ? d1 : d2);
             if (d >= 26) continue;                                      // (the drawing itself: unchanged)
-            const k = d <= 4 ? 1 : 1 - (d - 4) / 22, a = open[p], b = p * 3;
+            const k = d <= 4 ? 1 : 1 - (d - 4) / 22, a = open[p] / 255, b = p * 3;
             out[i] = c8(src[i] + (g0 + (pat[b] - g0) * a - B0) * k);
             out[i + 1] = c8(src[i + 1] + (g1 + (pat[b + 1] - g1) * a - B1) * k);
             out[i + 2] = c8(src[i + 2] + (g2 + (pat[b + 2] - g2) * a - B2) * k);
@@ -360,4 +391,4 @@ function frameX(cv, xl, xr, top, bot) {
         cv.quad([[x - 1.25, top + 24], [x + 1.25, top + 24], [x + 1.25, bot - 10], [x - 1.25, bot - 10]], c.concat(230));
     });
 }
-module.exports = { glass, facets, facetsOf, installImages, rekey, frame, frameX, TOP, FOOT };
+module.exports = { glass, facets, facetsOf, installImages, rekey, frame, frameX, TOP, FOOT, once, release };

@@ -89,6 +89,8 @@ const W = 1600, H = 520;
 const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
 const PAGES = ['qm', 'exhaust', 'live', 'thermal', 'fuel', 'logger', 'tune', 'faults'];
 const { blend } = require('./blend');
+/** Least ms between two readings of a slow value on the pages (pollFuel). */
+const SLOW = { iat: 4000, lpfp: 4000, ethanol: 20000 };
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
 const PAIR = { boostCtl: ['boostTarget', 'boostActual'], load: ['loadTarget', 'loadActual'] };
@@ -542,6 +544,7 @@ mgu.run({
         const twin = new TwinDme(link, { dataDir: ctx.dataDir, log, vin: true });
         // a V8's own Auto redline for the tach (6500 an N63, 7200 an M car's S63 / S68), once its engine units are known
         engine.setAuto(twin.redline);
+        require('./qm_mem').watch({ log, limitMB: 288, release: [() => QMGlass.release(), () => { if (QMXmas.release) QMXmas.release(); }] });
         const twinRed = setInterval(() => { twin.on(); engine.setAuto(twin.redline); }, 5000);
         if (twinRed.unref) twinRed.unref();
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
@@ -804,11 +807,19 @@ mgu.run({
                 fast = logKeys && logKeys.length ? logKeys : onFuelPage ? FUEL.filter(want) : liveKeys && liveKeys.length ? liveKeys : engineKeys.length && (now - engineSeen < 1500 || now - qmSeen < 1500) ? engineKeys : null;
                 if (!fast && (pollFuel.n || 0) % 6 !== 0) { pollFuel.n = (pollFuel.n || 0) + 1; fuelBusy = false; fuelTimer = setTimeout(pollFuel, 5000); return; }
             }
-            // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
+            // misfire counts change slowly: every 8th fast round on its page (six readings, ~10 s), every slow round otherwise
             pollFuel.n = (pollFuel.n || 0) + 1;
-            const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 4 === 0));
+            const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 8 === 0));
             // timing per cylinder: only while its side of the Misfires tile shows, every other fast round (7 identifiers)
             const ignNow = onFuelPage && cylView === 'ign' && ignOn() && !sharing && pollFuel.n % 2 === 0;
+            // values that change slowly are asked for every 5th fast round only, so the quick ones come round sooner
+            // (all of them each round for a recording or a pull)
+            if (fast && !(logKeys && logKeys.length)) { const q = fast.filter((k) => !(SLOW[k] && fuelT[k] && now - fuelT[k] < SLOW[k])); if (q.length) fast = q; }
+            // the Fuel & ignition page: fuel pressure and timing, the quickest to move, twice a round (before each pair)
+            if (onFuelPage && fast && !sharing && !(logKeys && logKeys.length)) {
+                const quick = fast.filter((k) => k === 'hpfp' || k === 'timing'), rest = fast.filter((k) => quick.indexOf(k) < 0), out = [];
+                if (quick.length) { rest.forEach((k) => { if (PAIR[k]) out.push.apply(out, quick); out.push(k); }); fast = out.length > rest.length ? out : quick.concat(rest); }
+            }
             // the gearbox oil from the EGS, every 4th fast round too (~2 s) while the car's own field has none: the fast
             // rounds (Dash, Datalogger) used to leave it out altogether, so it never showed there
             const egsNow = fast && want('egs') && fast.indexOf('egs') < 0 && pollFuel.n % 4 === 0 && !(G.isNum(live.gearbox) && trusted('gearbox'));
@@ -837,7 +848,7 @@ mgu.run({
                 }
             } catch (e) { log.warn('engine unit poll: ' + e); }
             fuelBusy = false;
-            fuelTimer = setTimeout(pollFuel, sharing ? (fast ? 900 : 5000) : pulls && pulls.active() ? 20 : fast ? 400 : 5000);     // during a pull: as fast as the link goes (sharing: gently)
+            fuelTimer = setTimeout(pollFuel, sharing ? (fast ? 900 : 5000) : pulls && pulls.active() ? 20 : fast ? 80 : 5000);     // during a pull: as fast as the link goes (sharing: gently)
         }
         fuelTimer = setTimeout(pollFuel, 1000);
         /** Page opened: don't wait for the slow timer. */
