@@ -55,6 +55,7 @@ const QMZuzu = require('./qm_zuzu');
 const QMTune = require('./qm_tune');
 const QMTrend = require('./qm_trend');
 const QMCylT = require('./qm_cyltiming');
+const QMKnock = require('./qm_knock');
 const QMFaults = require('./qm_faults');
 const QMLights = require('./qm_lights');
 const QMMusic = require('./qm_music');
@@ -544,7 +545,9 @@ mgu.run({
         const twin = new TwinDme(link, { dataDir: ctx.dataDir, log, vin: true });
         // a V8's own Auto redline for the tach (6500 an N63, 7200 an M car's S63 / S68), once its engine units are known
         engine.setAuto(twin.redline);
-        require('./qm_mem').watch({ log, limitMB: 288, release: [() => QMGlass.release(), () => { if (QMXmas.release) QMXmas.release(); }] });
+        const letGo = [() => QMGlass.release(), () => { if (QMXmas.release) QMXmas.release(); }];
+        require('./qm_mem').watch({ log, limitMB: 288, release: letGo, shown: () => ui.isVisible('MAIN'), back: () => { warm.i = 0; warm.at = Date.now(); },
+            hidden: letGo.concat([() => require('./qm_live').release(), () => require('./qm_exhaust').release(), () => { const g = ctx.display && ctx.display.gpu; if (g && g.freeBuffers) g.freeBuffers(); }]) });
         const twinRed = setInterval(() => { twin.on(); engine.setAuto(twin.redline); }, 5000);
         if (twinRed.unref) twinRed.unref();
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
@@ -641,6 +644,23 @@ mgu.run({
          */
         const cylT = new QMCylT.CylTiming();
         let cylView = 'mis', ignLogged = false;
+        // the knock warning (qm_knock.js): the mean retard alone, read on load only, while a warning could show
+        const knockW = new QMKnock.KnockWatch();
+        let knockT = 0, knockBusy = false;
+        const KNOCK_EVERY = 450;
+        const knockDue = () => !!(dme.ignCyl && dme.ignCyl.knock) && settings.get('popups') !== false && settings.get('popupKnock') !== false
+            && !usingDemo() && !QMShare.state().shared && Date.now() - knockT >= KNOCK_EVERY && knockW.wants(data());
+        async function readKnock() {
+            knockT = Date.now();
+            if ((fuelFail.knock || 0) >= 3 && knockT - (fuelTry.knock || 0) < 30000) return;
+            fuelTry.knock = knockT;
+            const v = await rd.value('ignKnock', [Object.assign({ at: 0, offset: 0 }, dme.ignCyl.knock)]);
+            if (v === null) { fuelFail.knock = (fuelFail.knock || 0) + 1; return; }
+            fuelFail.knock = 0;
+            const was = knockW.at;
+            knockW.feed(v, data(), Date.now());
+            if (knockW.at !== was) logRaw('knock retard on load', v);
+        }
         const ignOn = () => !!(dme.ignCyl && Array.isArray(dme.ignCyl.dids) && dme.ignCyl.dids.length);
         async function readIgnCyl() {
             const c = dme.ignCyl, n = Math.min(c.dids.length, misCyl || c.dids.length), ang = [];
@@ -769,10 +789,13 @@ mgu.run({
          * Fast (~2/s) for the values of the page on screen (Fuel & ignition, or boost on Engine when it
          * comes from the engine unit), all of them every 5 s otherwise so the history keeps filling.
          */
+        /** The link is another part's just now: the Fault codes page, the light control, a tune command, the easter egg's cabin light. */
+        const linkHeld = () => !!(stopAllOn || (faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy() || (xmasAt && Date.now() - xmasAt < QMXmas.MS));
         async function pollFuel() {
             // the Fault codes page scanning or clearing: hold off (the transport takes one request at a time)
             // (also while the light control is being found or runs, and while a tune command goes to the engine unit)
-            if (stopAllOn || (faults && faults.busy) || (lights && (lights.running || lights.finding)) || tuneBusy() || (xmasAt && Date.now() - xmasAt < QMXmas.MS)) { fuelTimer = setTimeout(pollFuel, 500); return; }      // (the easter egg: its cabin light has the link)
+            if (knockBusy) { fuelTimer = setTimeout(pollFuel, 40); return; }      // (one request at a time)
+            if (linkHeld()) { fuelTimer = setTimeout(pollFuel, 500); return; }
             fuelBusy = true; fuelLast = Date.now();
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
@@ -827,6 +850,7 @@ mgu.run({
                 if (link.available) {
                     const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : [], egsNow ? ['egs'] : [], ignNow ? ['ignCyl'] : []);
                     for (const k of keys) {
+                        if (knockDue()) await readKnock();
                         if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
                         fuelTry[k] = Date.now();
                         if (k === 'lmv') { await readLmv(); continue; }
@@ -851,6 +875,13 @@ mgu.run({
             fuelTimer = setTimeout(pollFuel, sharing ? (fast ? 900 : 5000) : pulls && pulls.active() ? 20 : fast ? 80 : 5000);     // during a pull: as fast as the link goes (sharing: gently)
         }
         fuelTimer = setTimeout(pollFuel, 1000);
+        // between the slow rounds (no page or gauge asking for more): the knock reading alone
+        setInterval(() => {
+            if (fuelBusy || knockBusy || !link.available || !knockDue() || linkHeld()) return;
+            knockBusy = true;
+            const done = () => { knockBusy = false; };
+            readKnock().then(done, (e) => { done(); log.warn('knock: ' + (e && e.message || e)); });
+        }, 250).unref();
         /** Page opened: don't wait for the slow timer. */
         const kickFuel = () => { if (!fuelBusy && Date.now() - fuelLast > 600) { clearTimeout(fuelTimer); fuelTimer = setTimeout(pollFuel, 0); } };
         /** Why a fuel value is missing, for its tile. */
@@ -1460,7 +1491,8 @@ mgu.run({
          *  new high or low read since its last sample is in the range too, never "4277, max 4021"). */
         const mm = (h, f, dec, what, now) => {
             const v = h.filter(G.isNum).concat(G.isNum(now) ? [now] : []);
-            return v.length ? (what || 'last 5 min') + '  ·  min ' + G.fmt(f(Math.min.apply(null, v)), dec) + '  max ' + G.fmt(f(Math.max.apply(null, v)), dec) : (what || 'last 5 min');
+            const wide = v.length && Math.abs(f(Math.max.apply(null, v))) >= 1000;      // (four digits: a shorter label, inside the tile)
+            return v.length ? (what || (wide ? '5 min' : 'last 5 min')) + '  ·  min ' + G.fmt(f(Math.min.apply(null, v)), dec) + '  max ' + G.fmt(f(Math.max.apply(null, v)), dec) : (what || 'last 5 min');
         };
         /** Draw the tiles of a page; a page with nothing to show says so. */
         function drawTiles(cv, t, tiles) {
@@ -1848,6 +1880,7 @@ mgu.run({
                     // the report pops up once you're off the throttle (not mid-run when the gearbox shifts into the next gear)
                     report: pulls && pulls.report() && !pulls.active() && !(G.isNum(d.throttle) && d.throttle > 40) ? Object.assign({}, pulls.report(), { peakP: P(pulls.report().peak), pUnit: pU(), tUnit: tU(), iatDelta: G.isNum(pulls.report().iatRise) ? (tU() === '°F' ? pulls.report().iatRise * 1.8 : pulls.report().iatRise) : null }) : null, boostMax: pu === 'psi' ? bm[1] : pu === 'kpa' ? bm[2] : bm[0], pUnit: pU(),
                     oil: d.oil, coolant: d.coolant, gearbox: G.isNum(d.gearbox) ? d.gearbox : d.egs, T, tUnit: tU(), iat: d.iat, throttle: d.throttle, lambda: d.lambda, brake: !usingDemo() && Date.now() - brakeAt < 2000 ? !!live.brakeOn : false,
+                    knock: usingDemo() ? null : knockW.view(Date.now()),
                     shiftCall: pulls && settings.get('pullCoach') !== false ? pulls.call() : null,
                     gear: gr ? (gr.num || gr.letter) : '', red: engine.redline(), demo: usingDemo(), ambient: d.ambient, torque: d.torque, driveName: require('./auto').modeName(driveNow),
                     // (the cluster's Twin dials and Scope: torque comes in Nm, shown in the unit picked; the power as the app's)

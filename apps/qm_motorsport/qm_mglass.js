@@ -337,6 +337,8 @@ function installImages(R, C) {
     // GPU: pictures by id. Keep each id's own pixels; re-send it re-keyed for where it is drawn (only when that changes)
     const SRC = new Map(), KEYED = new Map(), CHURN = new Map(), MULTI = new Set(), origSet = R.setImage;
     R.setImage = function (id, w, h, data) { SRC.set(id, { w, h, data }); KEYED.delete(id); return origSet.call(this, id, w, h, data); };
+    const origDrop = R.dropImage;
+    if (origDrop) R.dropImage = function (id) { SRC.delete(id); KEYED.delete(id); CHURN.delete(id); return origDrop.call(this, id); };
     const P = R.Recorder && R.Recorder.prototype;
     if (P && typeof P.image === 'function') {
         const oi = P.image;

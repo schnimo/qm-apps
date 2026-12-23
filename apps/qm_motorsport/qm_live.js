@@ -185,6 +185,7 @@ function phaseOf(d) {
 /* the hot side's glow: the same recolour qm_live_art's heat steps were made with, for the wastegate arm's pictures
  * (drawn over the heat, so they must glow alike): copper-coloured metal takes a blackbody colour by its brightness */
 const armHot = {};
+let armGen = 0;       // (goes up when the pictures were let go: the arm's is sent again)
 function heatPx(src, lv, ramp) {
     const s = lv[0], kb = lv[1], d = new Uint8Array(src.length);
     for (let o = 0; o < src.length; o += 4) {
@@ -297,7 +298,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
                 const key = ai + ':' + hl, art2 = require('./qm_live_art');
                 if (!armHot[key]) { const p = art2.pic('ta' + ai, A.frames[ai]); if (p) armHot[key] = heatPx(p.d, H.lv[hl - 1], H.ramp); }
                 if (armHot[key] && typeof cv.image === 'function') {
-                    if (st.armKey !== key) { require('./kit/record').setImage(ID + 0x3f, A.w, A.h, armHot[key]); st.armKey = key; }
+                    if (st.armKey !== key || st.armGen !== armGen) { require('./kit/record').setImage(ID + 0x3f, A.w, A.h, armHot[key]); st.armKey = key; st.armGen = armGen; }
                     cv.image(ID + 0x3f, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
                 } else if (armHot[key]) cv.drawImage(armHot[key], A.w, A.h, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
             } else pic(cv, 0x30 + ai, 'ta' + ai, A.frames[ai], F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
@@ -547,4 +548,12 @@ function drawLive(cv, t, d, st, G, L, o) {     // t: seconds (the animations' cl
     if (st.tab === 'port') drawPort(cv, t, d, st, o, box, cols); else drawTurbo(cv, t, d, st, o, box, cols);
 }
 
-module.exports = { drawLive, wgEstimate, pressureRatio, turboSpeed };
+/** The pictures let go while the screen is hidden (qm_mem.js): the next view decodes and sends them again. */
+function release() {
+    const R = require('./kit/record');
+    Object.keys(sent).forEach((id) => { R.dropImage(ID + +id); delete sent[id]; });
+    R.dropImage(ID + 0x3f); armGen++;
+    Object.keys(armHot).forEach((k) => delete armHot[k]);
+    const art = artOf(); if (art && art.release) art.release();
+}
+module.exports = { release, drawLive, wgEstimate, pressureRatio, turboSpeed };

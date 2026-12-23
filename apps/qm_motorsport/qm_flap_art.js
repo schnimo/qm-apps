@@ -118,3 +118,5 @@ module.exports.frame = (tip, i) => {
     const T = module.exports['tip' + tip], f = T && T.frames[i] && dec(T.frames[i]);
     return (cache[k] = f ? clean(Object.assign(f, { x: T.x, y: T.y }), T.x, T.y) : null);
 };
+/** the decoded pictures let go (decoded again when next drawn) */
+module.exports.release = () => { Object.keys(cache).forEach((k) => delete cache[k]); SRC = null; FAR = null; };

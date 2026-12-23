@@ -68,6 +68,8 @@ function setImage(id, w, h, data) {
     imageById.set(id, im);
     return im;
 }
+/** Let picture `id`'s pixels go (its version is kept, so the next setImage is sent as a new one). */
+function dropImage(id) { const im = imageById.get(id); if (im) im.data = null; }
 
 // cached layers (static parts of widgets): drawn once, used by id
 let layerSeq = 0;
@@ -446,4 +448,4 @@ function play(words, real) {
     return real;
 }
 
-module.exports = { triangulate, stripTris, Recorder, OP, pack, unpack, rampId, rampList, atlasId, atlasList, atlasById, makeLayer, dropLayer, layerById, play, softLayer, setImage, imageById };
+module.exports = { triangulate, stripTris, Recorder, OP, pack, unpack, rampId, rampList, atlasId, atlasList, atlasById, makeLayer, dropLayer, layerById, play, softLayer, setImage, dropImage, imageById };

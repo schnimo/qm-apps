@@ -127,6 +127,7 @@ class Canvas {
         const sa = (c[3] / 255) * cov;
         if (sa <= 0) return;
         const i = (y * this.w + x) * 4, d = this.d;
+        if (sa >= 1) { d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; return; }      // (opaque: the colour itself)
         const da = d[i + 3] / 255;
         const oa = sa + da * (1 - sa);
         if (oa <= 0) return;
@@ -135,6 +136,20 @@ class Canvas {
         d[i + 1] = (c[1] * sa + d[i + 1] * k) / oa;
         d[i + 2] = (c[2] * sa + d[i + 2] * k) / oa;
         d[i + 3] = oa * 255;
+    }
+
+    /** Pixels a..b-1 of row y wholly covered by colour c (inside the canvas): as _blend at 1 each, an opaque one filled. */
+    _run(a, b, y, c) {
+        if (b <= a) return;
+        if (c[3] >= 255) {
+            const i = (y * this.w + a) * 4, d = this.d;
+            if (b - a < 8) { for (let j = i, e = i + (b - a) * 4; j < e; j += 4) { d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; d[j + 3] = 255; } return; }
+            if (!this.d32) this.d32 = new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
+            d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+            this.d32.fill(this.d32[i >> 2], i >> 2, (i >> 2) + b - a);
+            return;
+        }
+        for (let px = a; px < b; px++) this._blend(px, y, c, 1);
     }
 
     fillRect(x, y, w, h, c) {
@@ -306,10 +321,22 @@ class Canvas {
         const y0 = Math.max(0, Math.floor(by0 - 1)), y1 = Math.min(this.h, Math.ceil(by1 + 1));
         const mid = ((a0 + a1) / 2) * RAD, half = ((a1 - a0) / 2) * RAD;
         const skipOf = opts && opts.skip;
+        // well inside or well outside the sector (more than half a pixel from its edges) is told from the direction's
+        // dot product with the sector's middle; only the pixels at the edges need their angle
+        const mx = Math.sin(mid), my = -Math.cos(mid), del = 0.5 / Math.max(r0 - 0.5, 1) + 1e-6;
+        const cosIn = half - del > 0 ? Math.cos(Math.min(Math.PI, half - del)) + 1e-9 : 2, cosOut = half + del < Math.PI ? Math.cos(half + del) - 1e-9 : -2;
+        const ro = r1 + 0.5, ri = r0 > 0.5 ? r0 - 0.5 : 0;
         for (let py = y0; py < y1; py++) {
             const dy = py + 0.5 - cy, sk = skipOf ? skipOf(py) : null;
+            // the part of the row inside the outer circle, and the hole of the inner one
+            const o2 = ro * ro - dy * dy;
+            if (o2 <= 0) continue;
+            const xo = Math.sqrt(o2), i2 = ri * ri - dy * dy, xi = i2 > 0 ? Math.sqrt(i2) : 0;
+            const xa = Math.max(x0, Math.floor(cx - xo - 0.5)), xb = Math.min(x1, Math.ceil(cx + xo + 0.5));
+            const ha = xi > 2 ? Math.ceil(cx - xi + 0.5) : 0, hb = xi > 2 ? Math.floor(cx + xi - 0.5) : 0;
             let si = 0;
-            for (let px = x0; px < x1; px++) {
+            for (let px = xa; px < xb; px++) {
+                if (hb > ha && px >= ha && px < hb) { px = hb - 1; continue; }
                 if (sk) {
                     while (si < sk.length && sk[si][1] <= px) si++;
                     if (si < sk.length && px >= sk[si][0]) { px = sk[si][1] - 1; continue; }
@@ -320,15 +347,20 @@ class Canvas {
                 let cov = clamp01(r1 - dd + 0.5) * (r0 > 0 ? clamp01(dd - r0 + 0.5) : 1);
                 if (cov <= 0) continue;
                 if (!full) {
-                    // angle of the pixel, measured relative to the sector middle
-                    let ang = Math.atan2(dx, -dy) - mid;
-                    while (ang > Math.PI) ang -= 2 * Math.PI;
-                    while (ang < -Math.PI) ang += 2 * Math.PI;
-                    const outside = (Math.abs(ang) - half) * Math.max(dd, 1);   // px beyond the edge
-                    let v = cov * clamp01(0.5 - outside);
+                    const dot = dx * mx + dy * my;
+                    let v;
+                    if (dot >= cosIn * dd) v = cov;
+                    else if (dot <= cosOut * dd) { if (!round) continue; v = 0; } else {
+                        // angle of the pixel, measured relative to the sector middle
+                        let ang = Math.atan2(dx, -dy) - mid;
+                        while (ang > Math.PI) ang -= 2 * Math.PI;
+                        while (ang < -Math.PI) ang += 2 * Math.PI;
+                        const outside = (Math.abs(ang) - half) * Math.max(dd, 1);   // px beyond the edge
+                        v = cov * clamp01(0.5 - outside);
+                    }
                     if (round && v < 1) {
-                        for (const p of caps) {
-                            const ex = px + 0.5 - p[0], ey = py + 0.5 - p[1];
+                        for (let q = 0; q < 2; q++) {
+                            const p = caps[q], ex = px + 0.5 - p[0], ey = py + 0.5 - p[1];
                             v = Math.max(v, clamp01(hw - Math.sqrt(ex * ex + ey * ey) + 0.5));
                         }
                     }
@@ -386,11 +418,26 @@ class Canvas {
             if (l > 1e-6) { const nx = -ey / l * s, ny = ex / l * s; E.push([nx, ny, -(nx * a[0] + ny * a[1])]); }
             x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); y0 = Math.min(y0, a[1]); y1 = Math.max(y1, a[1]);
         }
-        for (let py = Math.max(0, Math.floor(y0) - 1); py < Math.min(this.h, Math.ceil(y1) + 1); py++) {
-            for (let px = Math.max(0, Math.floor(x0) - 1); px < Math.min(this.w, Math.ceil(x1) + 1); px++) {
-                const qx = px + 0.5, qy = py + 0.5;
+        const bx0 = Math.max(0, Math.floor(x0) - 1), bx1 = Math.min(this.w, Math.ceil(x1) + 1), by1 = Math.min(this.h, Math.ceil(y1) + 1), m = E.length;
+        for (let py = Math.max(0, Math.floor(y0) - 1); py < by1; py++) {
+            const qy = py + 0.5;
+            // each edge cuts the row to the side it covers: only that part is looked at
+            // (il..ir: the part every edge covers whole)
+            let l = bx0, r = bx1, off = false, il = bx0, ir = bx1;
+            for (let k = 0; k < m; k++) {
+                const e = E[k], v = e[1] * qy + e[2] + 0.5;
+                if (e[0] > 1e-9) { l = Math.max(l, Math.floor(-v / e[0]) - 1); il = Math.max(il, Math.ceil((1 - v) / e[0]) + 1); }
+                else if (e[0] < -1e-9) { r = Math.min(r, Math.ceil(-v / e[0]) + 1); ir = Math.min(ir, Math.floor((1 - v) / e[0]) - 1); } else if (v <= -1e-3) off = true;
+                else if (v < 1 + 1e-6) ir = il = bx0;
+            }
+            if (off) continue;
+            const solid = ir - il > 2;
+            if (solid) this._run(il, ir, py, c);
+            for (let px = l; px < r; px++) {
+                if (solid && px === il) { px = ir - 1; continue; }
+                const qx = px + 0.5;
                 let cov = 1;
-                for (let k = 0; k < E.length && cov > 0; k++) cov *= clamp01(E[k][0] * qx + E[k][1] * qy + E[k][2] + 0.5);
+                for (let k = 0; k < m && cov > 0; k++) cov *= clamp01(E[k][0] * qx + E[k][1] * qy + E[k][2] + 0.5);
                 if (cov > 0) this._blend(px, py, c, cov);
             }
         }
@@ -420,10 +467,19 @@ class Canvas {
         const S = 4, acc = new Float32Array(X1 - X0), xs = [];
         const span = (l, r) => {
             l = Math.max(l, X0); r = Math.min(r, X1);
-            for (let px = Math.floor(l); px < r; px++) acc[px - X0] += Math.min(r, px + 1) - Math.max(l, px);
+            if (!(r > l)) return;
+            const a = Math.floor(l), b = Math.ceil(r) - 1;
+            if (a < lo) lo = a;
+            if (b > hi) hi = b;
+            if (a >= b) { acc[a - X0] += r - l; return; }
+            acc[a - X0] += a + 1 - l;
+            for (let px = a + 1; px < b; px++) acc[px - X0] += 1;
+            acc[b - X0] += r - b;
         };
+        let lo = X1, hi = X0 - 1;          // the part of the row covered
         for (let py = Y0; py < Y1; py++) {
-            acc.fill(0);
+            if (hi >= lo) acc.fill(0, lo - X0, hi - X0 + 1);
+            lo = X1; hi = X0 - 1;
             for (let k = 0; k < S; k++) {
                 const sy = py + (k + 0.5) / S;
                 xs.length = 0;
@@ -437,7 +493,11 @@ class Canvas {
                 xs.sort((p, q) => p - q);
                 for (let j = 0; j + 1 < xs.length; j += 2) span(xs[j], xs[j + 1]);
             }
-            for (let px = X0; px < X1; px++) { const cov = acc[px - X0] / S; if (cov > 0.002) this._blend(px, py, c, Math.min(1, cov)); }
+            for (let px = lo; px <= hi; px++) {
+                if (acc[px - X0] === S) { const a = px; while (px < hi && acc[px + 1 - X0] === S) px++; this._run(a, px + 1, py, c); continue; }
+                const cov = acc[px - X0] / S;
+                if (cov > 0.002) this._blend(px, py, c, Math.min(1, cov));
+            }
         }
         return this;
     }
@@ -454,15 +514,34 @@ class Canvas {
         pts.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
         x0 = Math.max(0, Math.floor(x0 - hw - 1)); x1 = Math.min(this.w, Math.ceil(x1 + hw + 1));
         y0 = Math.max(0, Math.floor(y0 - hw - 1)); y1 = Math.min(this.h, Math.ceil(y1 + hw + 1));
+        if (x1 <= x0) return this;
+        // row by row, each piece looks only at the pixels it can reach (within R of it); the nearest piece counts
+        const n = pts.length - 1, R = hw + 0.5, W = x1 - x0, near = new Float64Array(W).fill(Infinity);
         for (let py = y0; py < y1; py++) {
-            for (let px = x0; px < x1; px++) {
-                let d2 = Infinity;
-                for (let i = 1; i < pts.length; i++) {
-                    const xa = pts[i - 1][0], ya = pts[i - 1][1], vx = pts[i][0] - xa, vy = pts[i][1] - ya;
-                    const qx = px + 0.5 - xa, qy = py + 0.5 - ya, t = clamp01((qx * vx + qy * vy) / (vx * vx + vy * vy || 1));
-                    const ex = qx - vx * t, ey = qy - vy * t;
-                    d2 = Math.min(d2, ex * ex + ey * ey);
+            const cy = py + 0.5;
+            let lo = x1, hi = x0;
+            for (let i = 0; i < n; i++) {
+                const xa = pts[i][0], ya = pts[i][1], vx = pts[i + 1][0] - xa, vy = pts[i + 1][1] - ya, qy = cy - ya;
+                // the stretch of the piece no further than R above or below this row
+                let t0 = 0, t1 = 1;
+                if (Math.abs(vy) > 1e-9) {
+                    const u = (qy - R) / vy, w = (qy + R) / vy;
+                    t0 = Math.max(0, Math.min(u, w)); t1 = Math.min(1, Math.max(u, w));
+                    if (t0 > t1) continue;
+                } else if (Math.abs(qy) > R + 1e-6) continue;
+                const xl = xa + vx * t0, xr = xa + vx * t1;
+                const l = Math.max(x0, Math.floor(Math.min(xl, xr) - R - 0.5)), r = Math.min(x1, Math.ceil(Math.max(xl, xr) + R + 0.5)), len2 = vx * vx + vy * vy || 1;
+                if (l < lo) lo = l;
+                if (r > hi) hi = r;
+                for (let px = l; px < r; px++) {
+                    const qx = px + 0.5 - xa, t = clamp01((qx * vx + qy * vy) / len2), ex = qx - vx * t, ey = qy - vy * t, d2 = ex * ex + ey * ey;
+                    if (d2 < near[px - x0]) near[px - x0] = d2;
                 }
+            }
+            for (let px = lo; px < hi; px++) {
+                const d2 = near[px - x0];
+                if (d2 === Infinity) continue;
+                near[px - x0] = Infinity;
                 const cov = clamp01(hw - Math.sqrt(d2) + 0.5);
                 if (cov > 0) this._blend(px, py, c, cov);
             }

@@ -16,3 +16,5 @@ function dec(a) {
 }
 /** pic(key, a) -> { w, h, d } decoded once (key names the picture), or null. */
 module.exports.pic = (key, a) => (cache[key] !== undefined ? cache[key] : (cache[key] = a ? dec(a) : null));
+/** the decoded pictures let go (decoded again when next drawn) */
+module.exports.release = () => { Object.keys(cache).forEach((k) => delete cache[k]); };

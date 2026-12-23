@@ -258,6 +258,8 @@ class RenderClient extends EventEmitter {
         }
         return b;
     }
+    /** the kept picture buffers let go (the next picture makes its own again) */
+    freeBuffers() { if (this.imgPool) this.imgPool.clear(); }
     _u32msg(type, arr) { const u = new Uint32Array(arr); return msg(type, words(u)); }
 
     _data(d) {

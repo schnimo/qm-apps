@@ -241,4 +241,9 @@ function targetAngle(v) {
     return s === 'OPEN' ? 1 : s === 'CLOSED' ? 0 : s === 'OEM' ? 0.18 : 0.5;
 }
 
-module.exports = { drawExhaust, targetAngle, drawTips, drawTipsArt };
+/** The pictures let go while the screen is hidden (qm_mem.js). */
+function release() {
+    if (artSet) { const R = require('./kit/record'); for (let i = 0; i < 48; i++) R.dropImage(ART_ID + i); artSet = false; }
+    try { require('./qm_flap_art').release(); } catch (e) { /* no pictures */ }
+}
+module.exports = { release, drawExhaust, targetAngle, drawTips, drawTipsArt };

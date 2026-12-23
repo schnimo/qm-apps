@@ -214,8 +214,11 @@ function changedBox(a, b, w, h, xa, xb) {
     for (let y = 0; y < h; y++) {
         const row = y * w;
         let l = -1, r = -1;
-        for (let i = i0; i < i1; i++) if (A[row + i] !== B[row + i]) { if (l < 0) l = i; r = i; }
+        for (let i = i0; i < i1; i++) if (A[row + i] !== B[row + i]) { l = i; break; }
         if (l < 0) continue;
+        // (from the other end: only as far as a box already this wide needs)
+        const stop = Math.max(l, x1);
+        for (r = i1 - 1; r > stop && A[row + r] === B[row + r]; r--);
         if (y0 < 0) y0 = y;
         y1 = y;
         if (l < x0) x0 = l;
@@ -1090,7 +1093,8 @@ function drawHud(cv, s, o, flash) {
         cv.text(s.pUnit || 'psi', lx + bw2 + 4, y0 + 82, 12, '#c8d2dd', { font: 'bold' });
     }
     // (for 3 s after a full-throttle upshift: its call in its colour)
-    if (s.shiftCall) cv.text(s.shiftCall.word + ' · ' + fmt(s.shiftCall.rpm, 0), cx, y0 + 86, 14, SHIFT_TONE[s.shiftCall.tone] || CREAM, { align: 'center', font: 'bold', spacing: 0.25 });
+    if (s.knock) cv.text('KNOCK -' + s.knock.deg.toFixed(1) + '°', cx, y0 + 87, 19, '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.1 });
+    else if (s.shiftCall) cv.text(s.shiftCall.word + ' · ' + fmt(s.shiftCall.rpm, 0), cx, y0 + 86, 14, SHIFT_TONE[s.shiftCall.tone] || CREAM, { align: 'center', font: 'bold', spacing: 0.25 });
     else if (s.ghost && isNum(s.ghost.delta)) cv.text('GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', cx, y0 + 86, 15, s.ghost.delta <= 0 ? '#3ddc84' : '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.2 });
     else if (pl) cv.text(pl.txt, cx, y0 + 86, 15, pl.col, { align: 'center', font: 'bold', spacing: 0.15 });
     else cv.text((s.vUnit || 'km/h').toUpperCase() + ' · GEAR', cx, y0 + 84, 11, '#c8d2dd', { align: 'center', font: 'bold', spacing: 0.4 });
@@ -1289,7 +1293,7 @@ function start(ctx, src) {
     // boost effects: blow-off flash after a quick drop from high boost
     const fxs = { peakAt: 0, peak: 0, psstUntil: 0, last: null };
     // popups: the start badge once per head-unit start (a marker on tmpfs), warnings each with its own pause
-    const PAUSE = { overboost: 20000, oil: 60000, coolant: 60000, warmup: 45000 };
+    const PAUSE = { knock: 20000, overboost: 20000, oil: 60000, coolant: 60000, warmup: 45000 };
     const lastPop = {};
     let splashUntil = 0, lastReport = null, welcomed = false, connectedAt = 0;
 
@@ -1653,6 +1657,7 @@ function start(ctx, src) {
         const onW = { overboost: settings.get('popupBoost') !== false, oil: settings.get('popupHot') !== false, coolant: settings.get('popupHot') !== false, warmup: settings.get('popupWarmup') !== false };
         const max = s.boostMax || 37;
         if (isNum(s.boost) && s.boost >= max * 0.97 && onW.overboost && due('overboost')) return fire('overboost', { title: 'OVERBOOST', value: s.boost.toFixed(1), unit: (s.pUnit || 'psi').toUpperCase(), note: 'LIMIT ' + max.toFixed(0) + ' ' + (s.pUnit || 'psi').toUpperCase(), colour: RED });
+        if (s.knock && due('knock')) return fire('knock', { title: 'KNOCK', value: '-' + s.knock.deg.toFixed(1), unit: '°', note: 'TIMING PULLED · EASE OFF', colour: RED });
         if (isNum(s.oil) && s.oil >= 125 && onW.oil && due('oil')) return fire('oil', { title: 'OIL HOT', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
         if (isNum(s.coolant) && s.coolant >= 113 && onW.coolant && due('coolant')) return fire('coolant', { title: 'COOLANT HOT', value: fmt(s.T(s.coolant), 0), unit: s.tUnit, note: 'EASE OFF AND LET IT COOL', colour: RED });
         if (isNum(s.oil) && s.oil < 60 && isNum(s.rpm) && s.rpm > 4500 && onW.warmup && due('warmup')) return fire('warmup', { title: 'WARM UP', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'OIL COLD · KEEP UNDER 4500 RPM', colour: '#5aa9ff' });
@@ -1796,7 +1801,7 @@ function start(ctx, src) {
                 const key = 'menu|' + (mv ? [mv.sel, mv.result || '', mv.busy, mv.items.map((it) => it.label + (it.on ? '*' : '')).join(',')].join('|') : '');
                 push(o, 'hud', (cv) => QMHudMenu.drawHudMenu(cv, mv), key, [[0, sz.h]], hg.place);
             } else {
-                const key = [predKey(s), s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
+                const key = [s.knock ? s.knock.deg : '', predKey(s), s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', opts.logoSize, opts.splash, s.gear, isNum(s.speed) ? Math.round(s.speed) : '', isNum(s.rpm) ? Math.round(s.rpm / 10) : '', fmt(s.boost, 1), fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), isNum(s.rpm) && s.rpm >= s.red ? flash : '', JSON.stringify(opts)].join('|');
                 push(o, 'hud', (cv) => drawHud(cv, s, opts, flash), key, [[0, 30], [30, sz.h - 30], [sz.h - 30, sz.h]], hg.place);
             }
             claim.hold(true);
