@@ -103,7 +103,8 @@ function drawExhaust(cv, t, v, acts, G, L) {
         const mi = tn.info && tn.info.maps && tn.info.maps[n - 1];       // (an MHD multi-map says each map's fuel and power)
         if (mi) cv.text(mi.fuel.split(' / ')[0] + ' · ' + mi.power + ' %', x + tw / 2 + 9, top + 130, 12, on ? '#111111' : DIM, { align: 'center' });
     }
-    const y2 = top + mapH + 16, h2 = bot - y2, cw = rw, bw2 = Math.min(240, (cw - 62) / 2);
+    const eth = mhd ? v.mhdEth : null, y2 = top + mapH + 16, h2 = bot - y2, cw = eth ? Math.round((rw - 16) * 0.6) : rw, bw2 = Math.min(240, (cw - 62) / 2);
+    if (eth) drawFlex(cv, rx + cw + 16, y2, rw - cw - 16, h2, eth);
     panel(cv, rx, y2, cw, h2);
     label(cv, 'MAX COOLING', rx + 24, y2 + 34);
     const cOn = mhd && tn.cooling === 'ON';
@@ -116,6 +117,23 @@ function drawExhaust(cv, t, v, acts, G, L) {
     button(cv, rx + 24 + bw2 + 14, y2 + h2 - 76, bw2, 52, 'OFF', mhd && tn.cooling === 'OFF', acts.cooling ? acts.cooling(false) : null, 'cool.off', !mhd || tn.busy);
 
     if (tn.note) cv.text(String(tn.note).slice(0, 70), rx + 24, top + mapH - 12, 15, tn.noteType === 'warn' ? ORANGE : DIM);
+}
+
+/** Flex fuel (MHD, mhd.js): the ethanol the sensor reads, a bar with the tune's own value marked on it, and what that means. */
+function drawFlex(cv, x, y, w, h, e) {
+    const s = e.sensor, a = e.active, big = s !== null ? s : a, off = a !== null && s !== null && Math.abs(a - s) >= 10, idle = a !== null && a < 1;
+    const c = idle ? DIM : off ? ORANGE : '#34d399';
+    panel(cv, x, y, w, h);
+    label(cv, 'FLEX FUEL', x + 24, y + 34);
+    const vw = cv.text(String(Math.round(big)), x + 24, y + 116, 56, CREAM, { font: 'num' });
+    cv.text('% E', x + 34 + vw, y + 116, 22, DIM, { font: 'bold' });
+    if (s !== null) cv.text('sensor', x + w - 24, y + 34, 15, DIM, { align: 'right' });
+    const bx = x + 24, bw = w - 48, by = y + h - 98;
+    cv.fillRect(bx, by, bw, 8, '#22252a');
+    cv.fillRect(bx, by, Math.max(2, bw * Math.min(1, big / 100)), 8, c);
+    if (a !== null && s !== null) cv.fillRect(bx + bw * Math.min(1, a / 100) - 2, by - 7, 4, 22, CREAM);
+    cv.text(a === null ? 'Read live from the engine' : idle ? 'This map ignores ethanol' : off ? 'Tune still on E' + Math.round(a) : 'Tune runs on E' + Math.round(a), bx, y + h - 50, 18, c, { font: 'bold' });
+    cv.text(off && !idle ? 'Let it blend before a pull' : 'Live from the engine', bx, y + h - 24, 15, DIM);
 }
 
 /** A fan (Max Cooling's mark): a ring and five blades, turned by spin (radians). */

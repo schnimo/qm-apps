@@ -265,7 +265,7 @@ function drawTune(cv, t, G, ui, lay) {
     // the chart over rpm: boost (gold) vs target (white), lambda (blue), timing (green)
     cv.text('OVER RPM', rx + 26, top + 40, 16, DIM, { font: 'bold', spacing: 0.3 });
     [['BOOST', GOLD], ['TARGET', CREAM], ['LAMBDA', BLUE], ['TIMING', GREEN]].forEach((l, i) => {
-        const x = rx + rw - 410 + i * 100;
+        const x = rx + 142 + i * 92;       // (the right end is kept for the page's tabs, main.js)
         cv.fillRect(x, top + 33, 16, 4, l[1]);
         cv.text(l[0], x + 22, top + 40, 13, '#cfcbc2', { font: 'bold', spacing: 0.15 });
     });

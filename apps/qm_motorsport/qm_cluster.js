@@ -977,7 +977,10 @@ function drawPopup(cv, p) {
     const bd = ART.get('badge100');
     if (bd) cv.blit(bd, 22, 18);
     if (p.icon === 'cool') coolDial(cv, W / 2, 136, 46, 9, p.dial || { state: 'done' });       // the cool-down's dial
-    else {     // warning sign
+    else if (p.icon === 'flag') {       // a chequered flag: a drag run's time
+        for (let i = 0; i < 24; i++) if ((i % 6 + Math.floor(i / 6)) % 2 === 0) cv.fillRect(W / 2 - 54 + (i % 6) * 18, 96 + Math.floor(i / 6) * 18, 18, 18, CREAM);
+        cv.strokeRoundRect(W / 2 - 56, 94, 112, 76, 2, 2, c);
+    } else {     // warning sign
         cv.triangle([[W / 2, 92], [W / 2 + 46, 172], [W / 2 - 46, 172]], c);
         cv.fillRect(W / 2 - 4, 112, 8, 36, [11, 12, 14, 255]);
         cv.fillRect(W / 2 - 4, 154, 8, 9, [11, 12, 14, 255]);
@@ -1650,6 +1653,8 @@ function start(ctx, src) {
         const ce = typeof src.coolEvent === 'function' ? src.coolEvent() : null;
         if (ce === 'start') { const cv0 = coolView(); showPopup({ kind: 'warn', icon: 'cool', dial: cv0, title: 'COOL DOWN', value: cv0 ? mmss(cv0.left) : '', unit: '', note: 'IDLE BEFORE SWITCHING OFF', colour: COOL_C }, 4000); return; }
         if (ce === 'done') { showPopup({ kind: 'warn', icon: 'cool', dial: { state: 'done' }, title: 'COOLED DOWN', value: 'OK', unit: '', note: 'SAFE TO SWITCH OFF', colour: COOL_OK }, 4000); return; }
+        const de = typeof src.dragEvent === 'function' ? src.dragEvent() : null;
+        if (de && settings.get('dragPopup') !== false) { showPopup(de, 7000); return; }
         if (s.report && s.report.id !== lastReport) {
             lastReport = s.report.id;
             if (settings.get('pullPopup') !== false) { showPopup({ kind: 'pull', r: s.report }, 7000); return; }

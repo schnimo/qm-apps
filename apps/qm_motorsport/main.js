@@ -65,6 +65,7 @@ const QMGuard = require('./qm_guard');
 const { Controller: FlapController, REFRESH_KEYS: FLAP_KEYS } = require('./controller');
 const { TuneControl } = require('./tune');
 const { mhdMemory } = require('./mhd');
+const QMDrag = require('./qm_drag');
 const QMFind = require('./qm_mhdfind');
 const { AutoFlap } = require('./auto');
 QM.registerTheme(require('./kit/themes'));
@@ -89,8 +90,9 @@ const W = 1600, H = 520;
 /*
  * iDrive 8: BMW's change notifications often don't fire on the MGU, so the getters are also read on a timer
  * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
+ * (Vehicle2, the speed: 8 a second, for the drag timer.)
  */
-const POLL_MS = { CDS: 150, Vehicle2: 250, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
+const POLL_MS = { CDS: 150, Vehicle2: 125, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
 const PAGES = ['qm', 'exhaust', 'live', 'thermal', 'fuel', 'logger', 'tune', 'faults'];
 const { blend } = require('./blend');
 /** Least ms between two readings of a slow value on the pages (pollFuel). */
@@ -401,7 +403,7 @@ mgu.run({
                     log.info('car units: pressure ' + (press || '?') + ', temperature ' + (temp || '?'));
                 },
             }],
-            ['de.bmw.infotainment.vehicle.Vehicle2', Object.assign({ statusCarSpeed2: (v) => put('speed', sc('speed', v.speedVehicleCentreOfGravity)) }, engine.handlers())],
+            ['de.bmw.infotainment.vehicle.Vehicle2', Object.assign({ statusCarSpeed2: (v) => { const s = sc('speed', v.speedVehicleCentreOfGravity); put('speed', s); if (drag && s !== null) drag.speed(s); } }, engine.handlers())],
             ['de.bmw.infotainment.drivingexcitement.FES', {
                 statusSwitchDriveDynamicSport2: (v) => {
                     logRaw('FES boost', v.displayBoostPressure);
@@ -556,7 +558,7 @@ mgu.run({
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
         let chassisSeen = 0, lmvAt = 0;
-        let logger = null, loggerSeen = 0, ambient = null, pulls = null, predictor = null, demoPredictor = null, zuzu = null, demoZuzu = null, zuzuCool = '', faults = null, lights = null;
+        let logger = null, loggerSeen = 0, ambient = null, pulls = null, drag = null, dragShown = 0, predictor = null, demoPredictor = null, zuzu = null, demoZuzu = null, zuzuCool = '', faults = null, lights = null;
         let showSet = false;     // the Schnimo settings page open (page menu: SETTINGS)
         const setState = { group: 'Quick settings', page: 0 };     // the Datalogger (set up with the pages below)
         const fuelT = {}, fuelFail = {}, fuelTry = {};
@@ -1093,9 +1095,9 @@ mgu.run({
         const tune = new TuneControl(ctx, { rpm: liveRpm });
         tuneBusy = () => tune.busy || !!(flap.state && flap.state.busy);       // (the fuel poll steps aside for a flap command too)
         // MHD's active map and flap setting as the engine unit has them (mhd.js; its own menu changes them too): every 2 s with
-        // the Exhaust & Tune page on, every 15 s otherwise, in the engine unit poll's turn; and the finder (qm_mhdfind.js)
+        // the Exhaust & Tune page on, every 6 s with the Port tab, every 15 s otherwise, in the engine unit poll's turn; and the finder (qm_mhdfind.js)
         const finder = new QMFind.Finder({ log, dir: path.join(ctx.dataDir, 'logs'), link: () => tune.link });
-        let mhdT = 0, mhdSeen = 0, mhdFlap = null, mhdFlapT = 0, mhdNamed = false;
+        let mhdT = 0, mhdSeen = 0, mhdPort = 0, mhdFlap = null, mhdFlapT = 0, mhdNamed = false, mhdEth = null, mhdEthT = 0;
         async function readMhd() {
             mhdT = Date.now();
             await tune.readMap();
@@ -1103,12 +1105,23 @@ mgu.run({
             if (tune.link && mhdMemory(tune.link).known === false && !mhdNamed) { mhdNamed = true; await QMFind.logSoftware(tune.link, log); }
             const m = tune.link && tune.link.available ? await mhdMemory(tune.link).read('flap') : null;
             if (m !== null) { mhdFlap = ['OEM', 'OPEN', 'CLOSED'][m]; mhdFlapT = Date.now(); } else if (Date.now() - mhdFlapT > 30000) mhdFlap = null;
+            // (its flex fuel values: the share of ethanol the sensor reads and the one the tune runs on)
+            const mm = tune.link && tune.link.available ? mhdMemory(tune.link) : null, active = mm ? await mm.read('active') : null, sensor = mm ? await mm.read('sensor') : null;
+            if (active !== null || sensor !== null) {
+                if (!mhdEth) log.info('MHD ethanol: tune ' + active + ' %, sensor ' + sensor + ' %');
+                mhdEth = { active, sensor }; mhdEthT = Date.now();
+            }
         }
+        /** MHD's ethanol values while they are fresh: { active, sensor } (either may be null) or null. No sensor and no flex fuel: null. */
+        const ethNow = () => {
+            if (usingDemo()) return tune.tuner === 'mhd' ? { active: 58, sensor: 60 } : null;
+            return tune.tuner === 'mhd' && mhdEth && Date.now() - mhdEthT < 45000 && (mhdEth.active || mhdEth.sensor) ? mhdEth : null;
+        };
         mhdTurn = () => {
             const now = Date.now();
             if (stopAllOn || usingDemo() || tune.tuner !== 'mhd' || !tune.link || !tune.link.available || tune.busy) return null;
-            if (finder.due(now)) return () => finder.sweep(() => { const d = data(); return { rpm: d.rpm, boost: d.boost, throttle: d.throttle, speed: d.speed, lpfp: d.lpfp, ethanol: d.ethanol }; }).then(() => { if (!finder.on && settings.get('mhdFind')) settings.set('mhdFind', false, 'app'); });
-            return now - mhdT >= (now - mhdSeen < 1500 ? 2000 : 15000) ? readMhd : null;
+            if (finder.due(now)) return () => finder.sweep(() => { const d = data(); return { rpm: d.rpm, boost: d.boost, throttle: d.throttle, speed: d.speed, lpfp: d.lpfp, ethanol: ethNow() ? ethNow().sensor : d.ethanol }; }).then(() => { if (!finder.on && settings.get('mhdFind')) settings.set('mhdFind', false, 'app'); });
+            return now - mhdT >= (now - mhdSeen < 1500 ? 2000 : now - mhdPort < 1500 ? 6000 : 15000) ? readMhd : null;
         };
         const finderSet = () => { const on = settings.get('mhdFind') === true && settings.get('portInjection') === 'fitted'; if (on && !finder.on) finder.start(); else if (!on) finder.stop(); };
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
@@ -1246,6 +1259,10 @@ mgu.run({
         logger = new QMLog.Logger({ dir: ctx.dataDir, settings, log });
         // Pull Report + Ghost (qm_pull.js): full-throttle pulls graded, the best per gear run as a ghost
         pulls = new QMPull.PullCoach({ dir: ctx.dataDir, log });
+        // the drag timer (qm_drag.js): fed by the speed signal itself, above
+        drag = new QMDrag.Drag({ dir: ctx.dataDir, log });
+        if (settings.get('dragReset') === true) { drag.reset(); settings.set('dragReset', false); }
+        settings.onChange((k) => { if (k === 'dragReset' && settings.get('dragReset') === true) { drag.reset(); settings.set('dragReset', false); log.info('drag: times cleared'); } });
         // Boost Predictor (qm_predict.js): learned from this car's own pulls; the demo learns apart and saves nothing
         predictor = new QMPredict.BoostPredictor({ dir: ctx.dataDir, log });
         demoPredictor = new QMPredict.BoostPredictor({ dir: null });
@@ -1260,6 +1277,7 @@ mgu.run({
             try {
                 const d = data(), now = Date.now(), gr = gearText(d);
                 logger.feed(d, gr, now);
+                drag.tick(usingDemo() ? null : d.throttle);
                 // (only in Park: the selector's P; where the gear can't be read, standing still)
                 coolDown.feed(usingDemo() ? { demo: true } : d, now, d.stage === 'P' || (gr && gr.letter === 'P') ? true : d.stage || gr ? false : null);
                 // (the red line and, while the oil is cold, the cold zone's start: the upshift call's measure)
@@ -1289,17 +1307,42 @@ mgu.run({
             } else QMFaults.drawFaults(cv, t, G, faults, null, faultState);
         }
         let tuneSeen = 0;
-        const tuneState = { sel: 0 };
+        const tuneState = { sel: 0 }, tuneTab = { tab: 'pulls' }, dragState = { sel: 0, id: 0 };
+        let dragDemo = null;
+        /** PULLS | DRAG TIMES, top right of the page (slanted tabs as the rest of the app) */
+        function tuneTabs(cv, W, top) {
+            const items = [['PULLS', 'pulls', 84], ['DRAG TIMES', 'drag', 124]];
+            let x = W - 24 - 22 - 84 - 124 - 20;
+            items.forEach((it) => {
+                const on = tuneTab.tab === it[1], y = top + 14, h = 32, w = it[2];
+                cv.quad([[x + 8, y], [x + w + 8, y], [x + w, y + h], [x, y + h]], on ? '#f5b814' : '#24272c');
+                cv.text(it[0], x + w / 2 + 4, y + 22, 14, on ? '#111111' : '#f4f0e6', { align: 'center', font: 'bold', spacing: 0.2 });
+                if (typeof cv.target === 'function') cv.target(x + (side ? side.w - side.mL : 0), y, w + 8, h, () => { tuneTab.tab = it[1]; }, 'tune.tab.' + it[1], 6, 8, null, on);
+                x += w + 12;
+            });
+        }
         function drawTunePage(cv, t) {
             tuneSeen = Date.now();
+            const W = side ? Math.max(1600, side.W - side.w) : 1600;
+            if (tuneTab.tab === 'drag') {
+                const v = usingDemo() ? dragDemo || (dragDemo = QMDrag.demo()) : drag.view();
+                if (v.runs.length && dragState.id !== v.runs[0].id) { dragState.id = v.runs[0].id; dragState.sel = 0; }
+                const ui = { v, mph: settings.get('speedUnit') === 'mph', state: dragState };
+                if (side) { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, W, G.TOP, side.bottom); }
+                QMDrag.drawDrag(cv, t, G, ui, side ? { W, bottom: side.bottom, offX: side.w - side.mL } : null);
+                tuneTabs(cv, W, G.TOP + 18);
+                if (side) cv.xf();
+                return;
+            }
             const list = pulls ? pulls.pulls() : [];
             if (list.length && tuneState.id !== list[0].report.id) { tuneState.id = list[0].report.id; tuneState.sel = 0; }    // a new pull: show it
             const ui = { pulls: list, state: tuneState, active: !!(pulls && pulls.active()), P, pU: pU(), T, tU: tU(), oil: data().oil };
             if (side) {
                 { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMTune.drawTune(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
+                tuneTabs(cv, W, G.TOP + 18);
                 cv.xf();
-            } else QMTune.drawTune(cv, t, G, ui);
+            } else { QMTune.drawTune(cv, t, G, ui); tuneTabs(cv, W, G.TOP + 18); }
         }
         /** A logged channel's value now as the graph's chips show it: in the app's units, [text, unit]. */
         const TEMPS = ['iat', 'oil', 'coolant', 'gearbox', 'ambient'];
@@ -1355,7 +1398,7 @@ mgu.run({
             flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
             v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
             mhdSeen = Date.now();
-            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on', mhdFlap: tune.tuner === 'mhd' ? mhdFlap : null };
+            const ex = { flap: v, tune: tune.view(), armed: settings.get('arm') === 'on', mhdFlap: tune.tuner === 'mhd' ? mhdFlap : null, mhdEth: ethNow() };
             if (side) {     // full screen, right of the rail
                 { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
@@ -1413,7 +1456,8 @@ mgu.run({
             };
             const v = Object.assign({}, d, { boostTarget: fresh('boostTarget'), lpfp: fresh('lpfp'), hpfp: fresh('hpfp'), iat: G.isNum(d.iat) ? d.iat : fresh('iat'), ethanol: fresh('ethanol'),
                 wg: fresh('wg'), wgDuty: fresh('wgDuty') });
-            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, portFitted: settings.get('portInjection') === 'fitted', find: settings.get('mhdFind') === true && tune.tuner !== 'mhd' ? { state: 'tuner' } : finder.view(), sensorFaults: engineCodes(),
+            if (liveSt.tab === 'port') mhdPort = Date.now();
+            const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, mhdEth: ethNow(), portFitted: settings.get('portInjection') === 'fitted', find: settings.get('mhdFind') === true && tune.tuner !== 'mhd' ? { state: 'tuner' } : finder.view(), sensorFaults: engineCodes(),
                 lpWhy: !G.isNum(v.lpfp) && !usingDemo() ? fuelWhy('lpfp') : null, etWhy: !G.isNum(v.ethanol) && !usingDemo() ? fuelWhy('ethanol') : null };     // (why the low pressure fuel is missing, as on the Fuel page)
             const now = Date.now() / 1000;
             if (side) {     // full screen, right of the rail
@@ -1706,7 +1750,7 @@ mgu.run({
         function drawMix(cv, t) {
             const tank = num('tankSize', 60), liveL = G.isNum(tankLive) && Date.now() - tankT < 120000 && tankLive <= tank + 5 ? Math.min(tankLive, tank) : null;
             const nowL = liveL !== null ? liveL : handL !== null ? handL : Math.round(tank / 4);
-            const nowE = num('mixNow', 10), target = num('mixTarget', 30), e85 = num('e85Share', 85), pump = num('pumpShare', 10);
+            const mE = ethNow(), carE = mE && G.isNum(mE.sensor) && mE.sensor > 0 ? mE.sensor : null, nowE = carE !== null ? carE : num('mixNow', 10), target = num('mixTarget', 30), e85 = num('e85Share', 85), pump = num('pumpShare', 10);
             const r = blend({ tank, now: nowL, nowE, target, e85, pump });
             const step = (k, by, lo, hi, d) => () => { settings.set(k, Math.max(lo, Math.min(hi, num(k, d) + by))); return render(); };
             // (the number font has digits only: the unit beside it in the text font)
@@ -1722,7 +1766,7 @@ mgu.run({
             row(G.TOP + 56, 'Fuel in the tank', Math.round(nowL), 'l', liveL !== null ? 'from the car, of ' + tank + ' l' : 'set by hand (the car sent none), of ' + tank + ' l',
                 liveL === null ? () => { handL = Math.max(0, nowL - 5); return render(); } : null,
                 liveL === null ? () => { handL = Math.min(tank, nowL + 5); return render(); } : null, 'mix-l');
-            row(G.TOP + 156, 'Ethanol in it now', nowE, '%', 'the mix you last filled', step('mixNow', -5, 0, 100, 10), step('mixNow', 5, 0, 100, 10), 'mix-now');
+            row(G.TOP + 156, 'Ethanol in it now', nowE, '%', carE !== null ? 'live from the flex fuel sensor (MHD)' : 'the mix you last filled', carE !== null ? null : step('mixNow', -5, 0, 100, 10), carE !== null ? null : step('mixNow', 5, 0, 100, 10), 'mix-now');
             row(G.TOP + 256, 'Target', target, '%', 'E30 = 30 %', step('mixTarget', -5, 0, 100, 30), step('mixTarget', 5, 0, 100, 30), 'mix-target');
             cv.text('E85 at the pump: ' + e85 + ' % ethanol, pump fuel: ' + pump + ' %, tank ' + tank + ' l (Settings)', 44, G.TOP + 392, 18, t.dim);
             cv.text('E85 is often 70 - 85 % (less in winter): check the station\'s label.', 44, G.TOP + 420, 18, t.dim);
@@ -1930,6 +1974,13 @@ mgu.run({
             hudMenu: () => (hudMenu ? hudMenu.view() : null),
             // the turbo cool-down while it counts (HUD and widget), and its start / done once each (pop-ups)
             cool: () => (coolDown ? coolDown.view() : null),
+            // a drag run's time, once, when the run has ended
+            dragEvent: () => {
+                const r = drag && drag.done();
+                if (!r || r.id === dragShown) return null;
+                dragShown = r.id;
+                return Date.now() - r.id < 30000 ? QMDrag.popup(r, settings.get('speedUnit') === 'mph') : null;
+            },
             coolEvent: () => (coolDown ? coolDown.take() : null),
         };
         clusterOut = QMCluster.start(ctx, clusterSrc);

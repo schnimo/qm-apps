@@ -35,8 +35,8 @@ Third-party parts
 - kit/: the MGU App Kit, Copyright (c) 2026 cauliflowermossgrape and contributors, MIT (kit/LICENSE).
 - Files under apps/ whose header says they are adapted from, or contain code from, the MGU App Kit's apps
   (cauliflowermossgrape/idrive7-apps), Exterior Lights by Paget96 or Light Show by NamelsMissing (both through the
-  kit), or mfreitas84/id8_motorsportDash: the parts that come from those projects stay under their MIT licence
-  (below). Schnimo's own changes and additions in those files are Schnimo's work.
+  kit), mfreitas84/id8_motorsportDash, or Flex Fuel (alexpereap/pereaperformance-idrive7-apps): the parts that come
+  from those projects stay under their MIT licence (below). Schnimo's own changes and additions in those files are Schnimo's work.
 - apps/qm_motorsport/cluster_render_client.js: cluster-render's client, Copyright (C) 2026 Robert Nisipeanu,
   Mozilla Public License 2.0 (see the file's header). The whole file, Schnimo's changes included, stays under MPL-2.0.
 - apps/qm_motorsport/qm_font_m.js: the Michroma and Inter typefaces, SIL Open Font License 1.1 (the licence texts
@@ -47,6 +47,7 @@ The MIT licence of the MIT parts above:
   Copyright (c) 2026 cauliflowermossgrape and contributors (MGU App Kit, M Vitals, Live Adjustments, Ambient
   config, Engine Config; light sequences by Paget96 and NamelsMissing)
   Copyright (c) 2026 mfreitas84 (id8_motorsportDash)
+  Copyright (c) 2026 Alex Perea (Flex Fuel)
 
   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
   documentation files (the "Software"), to deal in the Software without restriction, including without limitation

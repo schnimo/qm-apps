@@ -1,8 +1,8 @@
 {
   "id": "qm_motorsport",
   "title": "Schnimo",
-  "description": "Race dash with live boost, custom clusters, HUD, shift lights and Zuzu, your animated co-pilot. Light shows and Light Music (parked, private property), cabin lights that follow boost, exhaust flap and MHD map control, datalogger, pull grading, tune analyser, live turbo view and fault codes. For iDrive 7 and 8.",
-  "version": "1.2.7",
+  "description": "Race dash with live boost, custom clusters, HUD, shift lights and Zuzu, your animated co-pilot. Light shows and Light Music (parked, private property), cabin lights that follow boost, exhaust flap and MHD map control, datalogger, drag times, pull grading, tune analyser, live turbo view and fault codes. For iDrive 7 and 8.",
+  "version": "1.3.0",
   "memoryKB": 294912,
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Schnimo",
@@ -1538,6 +1538,20 @@
           true
         ]
       }
+    },
+    {
+      "key": "dragPopup",
+      "label": "Show the drag time on the cluster after a run",
+      "type": "bool",
+      "default": true,
+      "group": "Pull Report"
+    },
+    {
+      "key": "dragReset",
+      "label": "Clear my drag times",
+      "type": "bool",
+      "default": false,
+      "group": "Pull Report"
     },
     {
       "key": "pullReset",

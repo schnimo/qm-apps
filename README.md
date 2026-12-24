@@ -10,13 +10,14 @@ Apps for BMW iDrive 7 and iDrive 8 head units, installed with [MGU Store](https:
 ## Apps
 | App | id | Version |
 |---|---|---|
-| Schnimo | `qm_motorsport` | 1.2.7 |
+| Schnimo | `qm_motorsport` | 1.3.0 |
 
 **Schnimo** (iDrive 7 and iDrive 8):
 - **Dash**: a full-screen race dash: shift lights, boost, rev counter, lambda, oil / coolant / intake temperatures, g-meter, throttle and braking. Engine, Thermals, Fuel & ignition pages.
-- **Exhaust & Tune**: exhaust flap control (open / closed / the car's own), hand back to the car when the driving mode changes, MHD map switching and Max Cooling. Disarmed and simulated until you arm it in Settings.
+- **Exhaust & Tune**: exhaust flap control (open / closed / the car's own), hand back to the car when the driving mode changes, MHD map switching and Max Cooling, live flex fuel values (MHD on engine software 5D55). Disarmed and simulated until you arm it in Settings.
 - **Steering-wheel shortcut** (off by default): hold the cruise control's Cancel key to switch the exhaust or the MHD map.
 - **Datalogger**: 20 channels, USB export, automatic pull grading with a ghost of your best run, and a **Tune Analyser**.
+- **Drag times**: 0-100, 100-200, 1/8 and 1/4 mile (or 0-60 and 60-130 mph) from the car's own speed signal, with your best kept.
 - **Fault codes**: read and clear every control unit's fault memory.
 - **Cluster**: a Schnimo cluster widget on iDrive 8 (normal or big, following the cluster's layouts), F1-style shift lights over the map, popups; on iDrive 7 a whole Schnimo cluster design (race dash, ring or dials). **HUD** with boost, temperatures and a shift bar.
 - **Lights**: boost light (the ambient light follows boost), cabin light in any colour by zone (breathing, rainbow, cycle, flashing, boost-reactive), and for private property only, parked: light shows and **Light Music** (your own 16-step shows to a tempo, every outside light plus hazards).
