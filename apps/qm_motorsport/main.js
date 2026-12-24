@@ -56,6 +56,7 @@ const QMTune = require('./qm_tune');
 const QMTrend = require('./qm_trend');
 const QMCylT = require('./qm_cyltiming');
 const QMKnock = require('./qm_knock');
+const QMMis = require('./qm_misfire');
 const QMFaults = require('./qm_faults');
 const QMLights = require('./qm_lights');
 const QMMusic = require('./qm_music');
@@ -597,9 +598,9 @@ mgu.run({
             }
             return false;
         }
-        // when the misfire counts are coloured: the total from MIS_WARN (yellow) and MIS_CRIT (red), a cylinder from
-        // MIS_CYL_WARN
-        const MIS_WARN = 100, MIS_CRIT = 500, MIS_CYL_WARN = 50;
+        // the engine's combustions beside its misfires (qm_misfire.js): how many are normal depends on how far it has run
+        const misTally = new QMMis.Tally();
+        setInterval(() => { misTally.turn(live.rpm, Date.now()); }, 1000).unref();
         // the second engine unit's misfire monitor ids (its own list, MID A0): null = not asked yet, false = it has none
         let misSlave = null, misSlaveT = 0, misSlaveFails = 0;
         const SLAVE_RETRY_MS = 60000;
@@ -869,7 +870,7 @@ mgu.run({
                             if (!ignLogged) { ignLogged = true; logRaw('ignition per cylinder', v.ang.map((a) => (G.isNum(a) ? a.toFixed(1) : '-')).join(' ') + ' · knock retard ' + v.knock); }
                             cylT.feed(v, data(), Date.now()); continue;
                         }
-                        if (k === 'misfire') { logRaw('misfires', v); live.misfire = v; lastCar = Date.now(); remember(['misfire']); }
+                        if (k === 'misfire') { logRaw('misfires', v); live.misfire = v; misTally.counts(v); lastCar = Date.now(); remember(['misfire']); }
                         else if (PAIR[k]) { put(PAIR[k][0], v.target); if (v.actual !== null) put(PAIR[k][1], v.actual); else delete live[PAIR[k][1]]; }
                         else put(k === 'boost' ? 'boostDme' : k, v);
                     }
@@ -1583,21 +1584,27 @@ mgu.run({
         function misfireTile(cv, t, x, y, w, h, raw) {
             const p = G.panel(cv, t, x, y, w, h, 'Misfires'), yb = p.y + p.h;       // (a bottom tile's panel goes on down)
             const { counts, since } = misShown(raw);
-            const ok = Array.isArray(counts) && counts.length, big = h > 200 ? 100 : 64;
-            const total = ok ? counts.reduce((a, c) => a + (c || 0), 0) : null;
-            // a healthy engine counts a few each drive; the engine unit only flags misfires at ~1-2 % of revolutions,
-            // so small counts are shown as normal (issue #191)
-            const col = !ok ? t.dim : total === 0 ? GO : total < MIS_WARN ? t.text : total < MIS_CRIT ? t.warn : t.crit;
-            // (the caption placed by textWidth, which measures the face drawn: text()'s return is the kit font's narrower width)
-            const ts = ok ? String(total) : '--', tw = cv.textWidth(ts, big, { font: 'num' });
-            cv.text(ts, x + 18, y + 52 + big * 0.78, big, col, { font: 'num' });
+            const ok = Array.isArray(counts) && counts.some(G.isNum), big = h > 200 ? 64 : 48;
+            // the verdict big, the count small under it: a healthy engine counts a few each drive (issue #191)
+            const v = ok ? QMMis.judge(counts, misTally.rate()) : null, rate = misTally.rate();
+            const col = !ok ? t.dim : v.level === 'ok' ? GO : v.level === 'watch' ? t.warn : t.crit;
+            const cellY = yb - 12 - 74 - G.clamp(yb - Math.round(y + h), 0, 16), wy = Math.min(y + 64 + big * 0.78, cellY - 40);       // (the cylinders' cells below: the line and the word above them)
+            const word = !ok ? '--' : v.level === 'ok' ? 'NORMAL' : v.cyl ? (v.level === 'bad' ? 'MISFIRE CYL ' : 'WATCH CYL ') + v.cyl : v.level === 'watch' ? 'ABOVE NORMAL' : 'MISFIRING';
+            // (placed by textWidth, which measures the face drawn; smaller when it would not fit)
+            const ww = cv.textWidth(word, big, { font: 'num' }) || 1, ws = Math.min(big, Math.floor((wy - y - 58) / 0.74), Math.floor(big * (w - 36) / ww));
+            cv.text(word, x + 18, wy, ws, col, { font: 'num' });
             const at = since ? new Date(since) : null, pad = (n) => (n < 10 ? '0' : '') + n;
-            cv.text(!ok ? '' : at ? translate('since reset') + ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes()) : 'this drive',
-                x + 28 + tw, y + 52 + big * 0.78, 24, t.dim);
+            if (ok) {
+                const when = at ? translate('since reset') + ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes()) : translate('this drive');
+                const note = v.level === 'ok' && rate > 0 ? 'about 1 in ' + G.fmt(Math.round(1 / rate / 1000) || 1, 0) + ',000' : v.cyl ? 'check its plug + coil' : v.level === 'watch' || v.level === 'bad' ? 'check the plugs + coils' : '';
+                let line = !v.show ? when + '  ·  under 15 a cylinder' : v.total + ' ' + when + (note ? '  ·  ' + note : '');
+                if (cv.textWidth(line, 20) > w - 36) line = v.show ? v.total + ' ' + when : when;
+                cv.text(line, x + 18, wy + 28, 20, t.dim);
+            }
             // Reset: the counts from now on (asks once more: Confirm); only while there are counts to reset
             if (ok) {
                 G.button(cv, t, x + w - 18 - 132, y + 14, 132, 40, 'Reset', () => {
-                    saveMisBase({ counts: raw.slice(), t: Date.now() });
+                    saveMisBase({ counts: raw.slice(), t: Date.now() }); misTally.clear(); misTally.counts(raw);
                     log.info('misfire counter reset at ' + raw.join(', '));
                     return render();
                 }, { key: 'misfire', confirm: true });
@@ -1607,10 +1614,12 @@ mgu.run({
             // panel stretched) up to 16 higher, nearer the other tiles' graphs and lines
             const n = counts.length, gap = 8, cw = (w - 36 - gap * (n - 1)) / n, ch = 74, cy = yb - 12 - ch - G.clamp(yb - Math.round(y + h), 0, 16);
             counts.forEach((c, i) => {
-                const cx = x + 18 + i * (cw + gap), hit = G.isNum(c) && c >= MIS_CYL_WARN;
+                const cx = x + 18 + i * (cw + gap), hit = v.cyl === i + 1;
                 cv.roundRect(cx, cy, cw, ch, 8, withAlpha(hit ? t.warn : t.track, hit ? 0.18 : 0.9));
                 cv.text((cw > 84 ? 'Cyl ' : '') + (i + 1), cx + cw / 2, cy + 26, 22, t.dim, { align: 'center', font: 'bold' });
-                cv.text(G.isNum(c) ? String(c) : '-', cx + cw / 2, cy + ch - 10, 34, !G.isNum(c) ? t.dim : hit ? t.warn : t.text, { align: 'center', font: 'num' });
+                if (G.isNum(c) && !v.show) { cv.text('OK', cx + cw / 2, cy + ch - 14, 22, GO, { align: 'center', font: 'bold' }); return; }
+                const cs = G.isNum(c) ? String(c) : '-', cz = Math.min(34, Math.floor(34 * (cw - 8) / (cv.textWidth(cs, 34, { font: 'num' }) || 1)));
+                cv.text(cs, cx + cw / 2, cy + ch - 10, cz, !G.isNum(c) ? t.dim : hit ? t.warn : t.text, { align: 'center', font: 'num' });
             });
         }
 
