@@ -48,7 +48,7 @@ function start(o) {
     let timer = null;
     const tick = () => {
         timer = null;
-        const now = Date.now(), day = today(now);
+        const now = new Date().getTime(), day = today(now);
         if (!STATS_URL || o.settings.get('statsShare') === 'off') { st.pending = false; return later(DAY); }
         if (st.day === day) return later(DAY);
         const first = !st.sent, firstMonth = st.month !== day.slice(0, 7);

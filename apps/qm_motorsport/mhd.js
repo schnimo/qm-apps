@@ -74,6 +74,7 @@ class MhdMemory {
         this.dyn = false;                       // memory reads (23) refused: through an identifier
         this.ready = false;                     // F303 is defined
         this.waitUntil = 0;
+        this.romAt = 0;                         // no answer to that: not asked before then
         this.recent = null;                     // { at, v }: the last F303 reply, all its values at once
     }
 
@@ -219,7 +220,8 @@ class MhdMemory {
     }
 
     async _knownRom() {
-        if (this.known === null) {
+        // (no answer: not asked again by the next three reads right after, with every other reading behind them)
+        if (this.known === null && mono() >= this.romAt) {
             // (a refusal is not taken: it does not say which 22 it is for, and others are asked at the same time)
             const r = await this.link.diag.physical(DME, 0x22, [0xF1, 0x01], TIMEOUT_MS,
                 (u) => u[0] === 0x62 && u[1] === 0xF1 && u[2] === 0x01);
@@ -230,7 +232,7 @@ class MhdMemory {
                 for (let i = LIST_AT; i + ENTRY <= r.length; i += ENTRY) if (r[i] === CALIBRATION) this.calibration = Array.prototype.slice.call(r, i, i + ENTRY);
                 if (this.known && this.link.log) this.link.log.info('MHD: engine software ' + (this.flex ? '5D55, ethanol known' : '5C64, ethanol not known'));
                 if (!this.known && this.link.log) this.link.log.info('MHD: other DME software than 5C64 / 5D55, its settings are not read');
-            }
+            } else this.romAt = mono() + 8000;
         }
         return this.known;
     }

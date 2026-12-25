@@ -31,7 +31,10 @@ function registerTheme(themes) { themes.THEMES.qm_gold = QM_GOLD; themes.THEMES.
 
 const QMStyle = require('./qm_mstyle');
 const QMMotion = require('./qm_motion');     // fades, the welcome sweep, press pulses
+const { lam: lamT, isCut } = require('./qm_hold');
 const hold = require('./qm_hold').txt;      // steady numbers: digits change at most every 200 ms (bars stay live)
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 const MS = () => QMStyle.on();
 const MRED = '#c8102e', MSTRIPE = ['#1f6fe0', '#5a3aa0', '#e4002b'];   // M Sport: the tach side, the M stripes
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', ORANGE = '#ff7a1a', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84';
@@ -45,7 +48,7 @@ function ledColour(f) { return f > 0.85 ? RED : f > 0.7 ? ORANGE : f > 0.35 ? GO
 /** Panel with the design's cut corners (top right, bottom left) and the short gold edge at the top left. */
 function panel(cv, G, x, y, w, h, c, acc) {
     const k = c || 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k, acc && acc !== GOLD ? acc : null)) return;
+    if (mglass().glass(cv, x, y, w, h, k, acc && acc !== GOLD ? acc : null)) return;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fill([[x, y], [x + w - k, y], [x + w - k + 2, y + 2], [x, y + 2]], '#1f2226');
     cv.fillRect(x, y, 96, 3, acc || GOLD);
@@ -263,8 +266,8 @@ function drawQm(cv, t, d, o) {
     // lambda tile
     const lam = d.lambda;
     tile(cv, G, lx, mid, lw, tileH, {
-        label: 'LAMBDA', value: G.isNum(lam) ? G.fmt(lam, 2) : '--', unit: '',
-        state: !G.isNum(lam) ? 'NO DATA' : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
+        label: 'LAMBDA', value: lamT(lam), unit: '',
+        state: !G.isNum(lam) ? (isCut() ? 'FUEL CUT' : 'NO DATA') : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
         stateColour: !G.isNum(lam) ? DIM : lam > 1.05 && G.isNum(d.boost) && d.boost > 0.5 ? RED : lam < 0.95 ? GOLD : GREEN,
         hist: sample('lambda', lam),
     });
@@ -554,7 +557,7 @@ function ladder(cv, G, x, y0, y1, w, o) {
  * to y1: the same glass fill, top sheen, outline, chamfered corners and accent bar for every panel on the page.
  */
 function gpanel(cv, L, R, y0, y1, acc, style) {
-    require('./qm_mglass').once(cv, ['p', L(y0), L(y1), R(y0), R(y1), y0, y1, acc || '', style || ''].join(), () => drawGpanel(cv, L, R, y0, y1, acc, style));
+    mglass().once(cv, ['p', L(y0), L(y1), R(y0), R(y1), y0, y1, acc || '', style || ''].join(), () => drawGpanel(cv, L, R, y0, y1, acc, style));
     return { L, R, y: y0, b: y1, h: y1 - y0, w: R(y0) - L(y0) };
 }
 function drawGpanel(cv, L, R, y0, y1, acc, style) {
@@ -569,7 +572,7 @@ function drawGpanel(cv, L, R, y0, y1, acc, style) {
         const inset = (yy) => (yy < y0 + c ? c - (yy - y0) : yy > y1 - c ? c - (y1 - yy) : 0);
         cv.quad([[L(ya) + inset(ya), ya], [R(ya) - inset(ya), ya], [R(yb) - inset(yb), yb], [L(yb) + inset(yb), yb]], col);
     }
-    require('./qm_mglass').facets(cv, pts);      // the page's line pattern through the glass
+    mglass().facets(cv, pts);      // the page's line pattern through the glass
     cv.stroke(pts.concat([pts[0]]), 1.2, field ? [90, 150, 255, 40] : [120, 165, 235, 34]);
     cv.stroke([[L(y0) + c, y0 + 1], [R(y0) - c, y0 + 1]], 1.5, [150, 195, 255, field ? 80 : 60]);
     if (acc) cv.stroke([[L(y0) + c + 2, y0 + 1.5], [L(y0) + c + 58, y0 + 1.5]], 2.5, acc);
@@ -732,8 +735,8 @@ function drawQmM(cv, t, d, o) {
         const bb = gpanel(cv, line(xs + g / 2, yM2), aL, yM2, bot, BLUE);
         const lam = d.lambda, lamS = G.isNum(lam) ? G.smooth('qm.lamM', lam) : lam;
         tileM(cv, G, lb, {
-            label: 'LAMBDA', value: G.isNum(lamS) ? G.fmt(lamS, 2) : '--', sweep: SW,
-            state: !G.isNum(lam) ? 'NO DATA' : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
+            label: 'LAMBDA', value: lamT(lamS), sweep: SW,
+            state: !G.isNum(lam) ? (isCut() ? 'FUEL CUT' : 'NO DATA') : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
             stateColour: !G.isNum(lam) ? MZ.dim : lam > 1.05 && G.isNum(d.boost) && d.boost > 0.5 ? RED : MZ.green,
             level: G.isNum(lamS) ? (lamS - 0.65) / 0.6 : null, barColour: MZ.cyan, marker: true,
         });
@@ -883,8 +886,8 @@ function throttleStrip(cv, G, b, d, y, SW) {
 function tileSpec(G, d, o, name, SW) {
     if (name === 'LAMBDA') {
         const lam = d.lambda, lamS = G.isNum(lam) ? G.smooth('qm.lamM', lam) : lam;
-        return { label: 'LAMBDA', value: G.isNum(lamS) ? G.fmt(lamS, 2) : '--', sweep: SW,
-            state: !G.isNum(lam) ? 'NO DATA' : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
+        return { label: 'LAMBDA', value: lamT(lamS), sweep: SW,
+            state: !G.isNum(lam) ? (isCut() ? 'FUEL CUT' : 'NO DATA') : lam < 0.95 ? 'RICH' : lam > 1.05 ? 'LEAN' : 'OK',
             stateColour: !G.isNum(lam) ? MZ.dim : lam > 1.05 && G.isNum(d.boost) && d.boost > 0.5 ? MZ.red : MZ.green,
             level: G.isNum(lamS) ? (lamS - 0.65) / 0.6 : null, barColour: MZ.cyan, marker: true };
     }

@@ -22,6 +22,8 @@ const QMSave = require('./qm_save');      // files kept whole through a power cu
 const { Diag, parseDtcReply, statusInfo, hex, NRC } = require('./kit/diag');
 const { ECU } = require('./kit/ecus');
 const QMGuard = require('./qm_guard');
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', GREEN = '#3ddc84', ORANGE = '#ff7a1a';
 const KNOWN = {      // from the kit's Fault Scanner (MIT): faults seen on real cars
@@ -198,7 +200,7 @@ function infoTiles(cv, x, y, w, h, title, items, foot, footColor) {
 }
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (mglass().glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }

@@ -29,6 +29,8 @@ const FN_NAME = { high: 'HIGH BEAM', cornL: 'CORNER LIGHT L', cornR: 'CORNER LIG
     parkL: 'PARK LIGHT L', parkR: 'PARK LIGHT R', brake: 'BRAKE LIGHTS', reverse: 'REVERSE', rearFog: 'REAR FOG' };
 const { Diag } = require('./kit/diag');
 const QMGuard = require('./qm_guard');
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', ORANGE = '#ff7a1a', GREEN = '#3ddc84';
 const BDC = 0x40, HEADS = [0x43, 0x44];
@@ -244,7 +246,7 @@ class Lights {
 let OFFX = 0;
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (mglass().glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }

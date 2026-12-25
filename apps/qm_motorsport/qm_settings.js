@@ -83,6 +83,8 @@ let OFFX = 0;
 const oldGroupOf = (s) => GROUP_OF[s.key] || GROUP_OF[s.group] || s.group || 'System';
 const groupOf = (s) => (s.key === 'clusterWidget' || /^cluster|^popup|^boostFx$/.test(s.key) ? (NEW_OF_KEY[s.key] || 'Cluster') : NEW_OF_KEY[s.key] || NEW_OF[oldGroupOf(s)] || 'System');
 const STATS_ON = !!require('./qm_checkin').STATS_URL;
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 const expertHidden = (ui, s) => EXPERT.indexOf(s.key) >= 0 && ui.settings.get('advanced') !== true;
 function fit(cv, s, size, w, opt) {
     if (cv.textWidth(s, size, opt) <= w) return s;
@@ -92,7 +94,7 @@ function fit(cv, s, size, w, opt) {
 function target(cv, x, y, w, h, run, key, r, sl, mark, sel) { if (typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl, mark, sel); }
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (mglass().glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }
@@ -285,7 +287,7 @@ function drawSettings(cv, t, G, ui, lay) {
             cv.fillRect(x, y, 3, h, sa ? '#e5172f' : '#3ddc84');
             cv.text('STOP ALL', x + 18, y + 22, 13, DIM, { font: 'bold', spacing: 0.25 });
             cv.text(fit(cv, sa ? sa.replace(/: press again to resume$/, '') : 'Off · the apps work normally', 16, w / 2 - 40, {}), x + 18, y + 47, 16, sa ? '#ff6b6b' : CREAM);
-            const right = [ob, r.cluster ? 'Cluster: ' + r.cluster : '', r.procs ? '' : 'Running state not readable here'].filter(Boolean).join(' · ') || 'No OBD tool seen';
+            const right = [ob, r.first ? 'Looking what runs on the car' : '', r.cluster ? 'Cluster: ' + r.cluster : '', r.procs ? '' : 'Running state not readable here'].filter(Boolean).join(' · ') || 'No OBD tool seen';
             cv.text(fit(cv, right, 15, w / 2 - 30, {}), x + w - 18, y + 40, 15, ob ? '#ffb27a' : DIM, { align: 'right' });
             return;
         }
@@ -423,7 +425,7 @@ function drawPicker(cv, ui, rx, top, rw, bot) {
     if (!s) { S.pick = null; return; }
     // cover the cards (their targets were added under it: the picker's come last and the page is redrawn each frame,
     // so the picker is all that shows; taps on the cards below are kept off by drawing nothing else after)
-    if (!require('./qm_mglass').glass(cv, rx, top, rw, bot - top, 22)) {
+    if (!mglass().glass(cv, rx, top, rw, bot - top, 22)) {
         cv.fill([[rx, top], [rx + rw - 22, top], [rx + rw, top + 22], [rx + rw, bot], [rx + 22, bot], [rx, bot - 22]], '#15171b');
         cv.fillRect(rx, top, 96, 3, GOLD);
     }

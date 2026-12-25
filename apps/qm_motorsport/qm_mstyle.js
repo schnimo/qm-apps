@@ -120,6 +120,8 @@ const SPEC = {
 };
 
 const M = require('./qm_motion');
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 let depth = 0;
 // the fills that are cards, buttons or cells: a fine edge round them and a lit top line (when big enough to be a card)
 const CARD_SRC = new Set(['17191c', '191b1f', '1a1d21', '1a1c20', '1b1d21', '1b1e23', '1e2126', '1f2226', '22252a', '26292f', '2a2d33', '30343b']);
@@ -216,9 +218,9 @@ function install(G) {
         G.layer.__qmStyle = true;
     }
     // Schnimo's pictures (turbo, exhaust tips) on the glass panels: their backgrounds keyed to the glass (qm_mglass.js)
-    require('./qm_mglass').installImages(R, C);
+    mglass().installImages(R, C);
     // the kit's panels (the pages kept from M Vitals): the M Sport glass under each (qm_mglass.js), via the kit's hook
-    if (G && !G.panelUnder) G.panelUnder = (cv, x, y, w, h) => { if (enabled) require('./qm_mglass').glass(cv, x, y, w, h, 0, false); };
+    if (G && !G.panelUnder) G.panelUnder = (cv, x, y, w, h) => { if (enabled) mglass().glass(cv, x, y, w, h, 0, false); };
     // the kit's panel titles as Schnimo's own: capitals, Inter Medium, tracked, dimmed, smaller where a long one would run
     // past the panel (as the M cluster labels its readouts)
     if (G && !G.panelTitle) G.panelTitle = (cv, s, x, y, maxW, t) => {

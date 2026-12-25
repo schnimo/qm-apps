@@ -7,7 +7,9 @@
  * give no speed for the first moment. Good to about a tenth; the road's slope and a rolling-out foot are not taken off.
  *
  *   const d = new Drag({ dir, log })
- *   d.speed(kmh)             each speed reading as it comes      d.tick(throttle or null)   about 20 times a second
+ *   d.speed(kmh)             each speed reading as it comes
+ *   d.tick(throttle or null[, now, readAt])   about 20 times a second; readAt: when that throttle was read, where it is
+ *                            read now and then only (one from before the run says nothing about it)
  *   d.view()                 { live: null | { t, v, dist, from }, ready, runs, best }
  *   d.done()                 the last run saved { id, ... }, for the cluster's pop-up
  * A run: { id, at, roll, t100, t60m, t200 (100-200), t130m (60-130 mph), t201, v201, t402, v402, top, line: [[t, kmh]] }.
@@ -16,6 +18,8 @@
  */
 const fs = require('fs'), path = require('path');
 const QMSave = require('./qm_save');
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 const KEEP = 12, GAP = 1000, MIN_THR = 75, LIFT_THR = 40, LIFT_MS = 1200, MAX_S = 60;
 const MPH = 1.609344, EIGHTH = 201.168, QUARTER = 402.336;
 const KEYS = ['t100', 't60m', 't200', 't130m', 't201', 't402'];
@@ -32,10 +36,10 @@ class Drag {
     reset() { this.data = { runs: [], best: {} }; this.finished = null; this._save(); }
     _save() { if (this.file) try { QMSave.write(this.file, JSON.stringify(this.data)); } catch (e) { this.log.warn('drag: ' + e.message); } }
 
-    tick(throttle, now) {
+    tick(throttle, now, readAt) {
         now = now === undefined ? mono() : now;
-        this.thr = num(throttle) ? throttle : null;
         const c = this.cur;
+        this.thr = num(throttle) && !(c && readAt !== undefined && readAt < c.born) ? throttle : null;
         if (!c) return;
         if (now - this.last.t > GAP) return this._end();                        // the readings stopped
         if (this.thr !== null) {
@@ -81,7 +85,7 @@ class Drag {
     }
 
     _begin(roll, now, v, zero) {
-        this.cur = { roll, t0: roll ? now : null, raw: roll ? null : [[now, v]], line: roll ? [[0, v]] : [], dist: 0, top: v, r: {}, floored: roll, lift: 0, fresh: now, zero };
+        this.cur = { roll, born: now, t0: roll ? now : null, raw: roll ? null : [[now, v]], line: roll ? [[0, v]] : [], dist: 0, top: v, r: {}, floored: roll, lift: 0, fresh: now, zero };
     }
 
     /** One reading: the marks crossed since the one before, each at its place between the two. */
@@ -108,7 +112,7 @@ class Drag {
         // (without the pedal going down it was ordinary driving; a car that sends no pedal: a brisk one counts)
         if (!c || !KEYS.some((k) => num(r[k])) || !(c.floored || (this.thr === null && num(r.t100) && r.t100 < 10))) return;
         const line = c.line.filter((q, i) => i % Math.max(1, Math.ceil(c.line.length / 90)) === 0 || i === c.line.length - 1);
-        const run = Object.assign({ id: Date.now(), at: Date.now(), roll: c.roll, top: c.top, line: line.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 10) / 10]), news: [] }, r);
+        const run = Object.assign({ id: Date.now(), at: new Date().getTime(), roll: c.roll, top: c.top, line: line.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 10) / 10]), news: [] }, r);
         const B = this.data.best;
         KEYS.forEach((k) => { if (num(run[k]) && (!B[k] || run[k] < B[k].t)) { if (B[k]) run.news.push(k); B[k] = { t: run[k], at: run.at, v: run['v' + k.slice(1)] }; } });
         // the run the chart compares with: the quickest quarter mile, else 0-100
@@ -122,6 +126,8 @@ class Drag {
     }
 
     done() { return this.finished; }
+    /** When the run being timed began (0: none). */
+    running() { return this.cur ? this.cur.born : 0; }
     view() {
         const c = this.cur, l = c && c.line[c.line.length - 1];
         return { live: c && l && c.floored ? { t: Math.max(l[0], (mono() - c.t0) / 1000), v: l[1], dist: c.dist, roll: c.roll, line: c.line } : null, ready: this.stillAt !== null,
@@ -147,7 +153,7 @@ function demo() {
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', GREEN = '#3ddc84', BLUE = '#5aa9ff';
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;
+    if (mglass().glass(cv, x, y, w, h, k)) return;
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }

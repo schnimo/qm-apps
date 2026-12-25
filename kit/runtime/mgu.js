@@ -46,6 +46,15 @@ carclock.init(DATA_DIR);
 /* ---------------- logging: SDK logger (DLT) + small rotating file ---------------- */
 const LOG_FILE = path.join(DATA_DIR, SPEC.id + '.log');
 const RUN_TAG = Date.now().toString(36);
+/** ms on a clock that only goes forward (the draw loop), and how long one frame may take before the next is drawn anyway. */
+const loopNow = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; };
+const FRAME_MAX_MS = 15000;
+/** (Schnimo) p, or an error when the HMI has not answered after ms: one lost answer held back every picture after it. */
+const HMI_MS = 10000;
+const within = (p, ms) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(Object.assign(new Error('no answer from the HMI after ' + ms / 1000 + ' s'), { late: true })), ms);
+    Promise.resolve(p).then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+});
 // Drawn frames (the HMI screens' images without the GPU renderer, the home-screen widgets) are written to RAM, not to the
 // eMMC: /tmp is tmpfs (one mount for every process), and the HMI takes a frame from there as from the app's resource
 // folder, as long as it can read it (the folder and the files world-readable; mode 0770 gets RESOURCE_ERROR). Up to 4
@@ -86,11 +95,54 @@ function frameRefused(file, e) {
         fileLog('WARN', 'frames: the HMI refused one from RAM (' + (e && e.message || e) + '): written to the resource folder from now on');
     }
 }
+// (Schnimo) lines are gathered and written together once a second, a warning or an error at once, by the system's own
+// threads: each line written on its own held up the frame being drawn. What is still held is written before the app ends
+// (logNow), and before the log is read (the QR log).
+const LOG_MAX = 256 * 1024;
+let logHeld = [], logTimer = null, logBusy = false, logSize = -1;
+// (Schnimo) the same warning over and over (a frame that fails fifteen times a second) is written once, then once a minute
+// with how often it came: it pushed everything else out of the log, and kept the flash busy
+const again = new Map();
 function fileLog(level, msg) {
+    if (level !== 'INFO' && level !== 'FATAL') {
+        const now = process.uptime(), k = level + ' ' + msg, q = again.get(k);
+        if (q && now - q.t < 60) { q.n++; return; }
+        if (q && q.n) msg += '\n(' + q.n + ' times more since the last such line)';
+        if (again.size > 100) again.clear();
+        again.set(k, { t: now, n: 0 });
+    }
+    logHeld.push(new Date().toISOString() + ' ' + level + ' ' + msg + '\n');
+    if (level === 'FATAL') { logNow(); return; }
+    logSoon(level === 'INFO' || level === 'DEBUG' ? 1000 : 0);
+}
+let logDue = 0;
+function logSoon(ms) {
+    const at = process.uptime() * 1000 + ms;
+    if (logTimer !== null) { if (at >= logDue) return; clearTimeout(logTimer); }
+    logDue = at;
+    logTimer = setTimeout(logWrite, ms);
+    if (logTimer.unref) logTimer.unref();
+}
+function logWrite() {
+    logTimer = null;
+    if (logBusy || !logHeld.length) return;
+    const b = Buffer.from(logHeld.join(''), 'utf8');
+    logHeld = []; logBusy = true;
+    const end = (e) => { logBusy = false; logSize = e ? -1 : logSize + b.length; if (logHeld.length) logSoon(200); };      // (e: the data folder isn't writable, as in the host preview)
+    const add = () => fs.appendFile(LOG_FILE, b, end);
+    const room = () => { if (logSize > LOG_MAX) fs.rename(LOG_FILE, LOG_FILE + '.1', () => { logSize = 0; add(); }); else add(); };
+    if (logSize >= 0) room(); else fs.stat(LOG_FILE, (e, st) => { logSize = st ? st.size : 0; room(); });
+}
+/** The lines still held, written before this returns. */
+function logNow() {
+    if (!logHeld.length) return;
+    const t = logHeld.join('');
+    logHeld = [];
     try {
-        const st = fs.existsSync(LOG_FILE) ? fs.statSync(LOG_FILE) : null;
-        if (st && st.size > 256 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1');
-        fs.appendFileSync(LOG_FILE, new Date().toISOString() + ' ' + level + ' ' + msg + '\n');
+        let size = 0; try { size = fs.statSync(LOG_FILE).size; } catch (e) { /* the first line */ }
+        if (size > LOG_MAX && !logBusy) { fs.renameSync(LOG_FILE, LOG_FILE + '.1'); size = 0; }
+        fs.appendFileSync(LOG_FILE, t);
+        logSize = -1;
     } catch (e) { /* data dir not writable (host preview) */ }
 }
 // The SDK can swallow the first RHMI resource error and fail later with a misleading
@@ -124,8 +176,27 @@ const log = {};
 
 // crashes otherwise only reach DLT; keep the reason next to the app's log (and with the start marker: safeboot.js)
 let safeBoot = null;
-process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); if (safeBoot) safeBoot.fail(e); process.exit(1); });
-process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB'));
+// (Schnimo) once the app is up (startUp), an error nobody caught is logged and the app goes on: ended, it took the
+// screen, the cluster and the HUD with it in the middle of a drive, and a head unit that sees an app crash may wipe its
+// data. While it starts, or with more than STRAY_MAX of them in a minute, it ends as before.
+let startUp = false;
+const stray = [], STRAY_MAX = 20;
+process.on('uncaughtException', (e) => {
+    const t = process.uptime();
+    stray.push(t);
+    while (stray.length && t - stray[0] > 60) stray.shift();
+    const what = 'uncaught: ' + (e && e.stack || e);
+    if (startUp && stray.length <= STRAY_MAX) { fileLog('ERROR', what + '\n(the app goes on)'); return; }
+    fileLog('FATAL', what); if (safeBoot) safeBoot.fail(e); process.exit(1);
+});
+// a promise nobody waits for that failed: Node 8 only prints a line nobody sees
+const lost = new Set();
+process.on('unhandledRejection', (e) => {
+    const s = String(e && e.stack || e);
+    if (lost.size < 30 && !lost.has(s)) { lost.add(s); fileLog('WARN', 'unhandled: ' + s); }
+});
+const memNow = () => { const m = process.memoryUsage(), mb = (x) => Math.round((x || 0) / 1048576); return 'rss=' + mb(m.rss) + 'MB heap=' + mb(m.heapUsed) + '/' + mb(m.heapTotal) + 'MB external=' + mb(m.external) + 'MB'; };
+process.on('exit', (code) => { fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' ' + memNow()); logNow(); });
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */
 class Settings {
@@ -142,6 +213,10 @@ class Settings {
         fs.renameSync(tmp, file);
         try { const d = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); } } catch (e) { /* the file is flushed */ }
     }
+
+    /** A save while the app runs: Settings.later (savefile.js, set below the class) does it without holding up the
+     *  screen; without it at once. */
+    static save(file, text) { if (Settings.later) Settings.later(file, text); else Settings.writeWhole(file, text); }
 
     /**
      * opts.memoryOnly (safe mode): the defaults in memory only, the saved file neither read nor written (it stays as
@@ -200,7 +275,7 @@ class Settings {
     }
     _save() {
         if (this.memoryOnly) return;
-        try { Settings.writeWhole(this.file, JSON.stringify(this.values, null, 1)); } catch (e) { log.warn('settings save: ' + e); }
+        try { Settings.save(this.file, JSON.stringify(this.values, null, 1)); } catch (e) { log.warn('settings save: ' + e); }
     }
     /**
      * The settings before each change, newest first, at most 10: { at, by, changes: [{ key, from, to }], before }.
@@ -224,7 +299,7 @@ class Settings {
             h.unshift({ at: now, by, changes, before: JSON.parse(JSON.stringify(this.values)) });
             h.splice(10);
         }
-        try { Settings.writeWhole(this.histFile, JSON.stringify(h)); } catch (e) { log.warn('settings history: ' + e); }
+        try { Settings.save(this.histFile, JSON.stringify(h)); } catch (e) { log.warn('settings history: ' + e); }
     }
     /** Every setting to `values` at once (a rollback, a reset), the settings before it kept in the history first. */
     _replace(values, by) {
@@ -295,6 +370,9 @@ class Settings {
         this.set(key, list[(i + 1) % list.length], by);
     }
 }
+const saver = require('./savefile');
+Settings.later = saver.write;
+saver.onError = (file, e) => log.warn('save: ' + path.basename(file) + ': ' + (e && e.message || e));
 
 /* iDrive 7 cells -> iDrive 8's on a button (LT_Button_MediaEntry_1Row; kit/tools/build.py CELLS8) */
 const CELLS8 = { Text: 'PrimaryText', Text1stRow: 'PrimaryText', Text1stCol: 'PrimaryText', Text2ndRow: 'FrequencyText', Text2ndCol: 'FrequencyText' };
@@ -428,10 +506,10 @@ class Ui {
             const t1 = Date.now();
             file = writeFrame(file, png);
             if (first) log.info('image ' + name + ': png written ' + (Date.now() - t0) + ' ms');
-            try { await rb.createResourceHandles([file]); } catch (e) { frameRefused(file, e); throw e; }
+            try { await within(rb.createResourceHandles([file]), HMI_MS); } catch (e) { if (!e || !e.late) frameRefused(file, e); throw e; }
             const handle = rb.getResourceHandle(file);
             if (first) log.info('image ' + name + ': handle ' + JSON.stringify(handle));
-            await c.setValue(0, cell || 'Graphic', handle, 'Asset');
+            await within(c.setValue(0, cell || 'Graphic', handle, 'Asset'), HMI_MS);
             this.timing.png += t1 - t0; this.timing.push += Date.now() - t1;       // for the loop's log line
             if (px) { st.lastPx = Buffer.from(px); st.lastPush = Date.now(); }       // a copy: the canvas may be drawn on again
             if (first) { st.shown = true; log.info('image ' + name + ': shown after ' + (Date.now() - t0) + ' ms'); }
@@ -666,7 +744,7 @@ function wireSettings(ctx, rowsSent) {
             const d = ctx.display;
             if (d.sheet && d.sheet.settings) { d.closeSheet(); return null; }
             // every app's last row: its log as QR codes (qrlog.js), for an issue sent without SSH
-            const qrRow = { label: 'QR log', value: 'The app\'s log as codes to photograph', open: () => qrLogSheet({ file: LOG_FILE, app: SPEC.id, version: SPEC.version }) };
+            const qrRow = { label: 'QR log', value: 'The app\'s log as codes to photograph', open: () => logNow() || qrLogSheet({ file: LOG_FILE, app: SPEC.id, version: SPEC.version }) };
             // (the kit's own rows: Stop all at the top, Settings history before the QR log; ctx.kitFirstRows / kitRows)
             const sh = listSheet(settings, null, { version: SPEC.version, first: ctx.kitFirstRows,
                 extra: () => settingsRows.concat(ctx.kitRows ? ctx.kitRows() : [], [qrRow]) });
@@ -711,8 +789,19 @@ async function runInner(impl) {
     const active = () => Promise.resolve().then(() => app.registerActive())
         .then(() => log.info('registered active (' + upMs() + ' ms)')).catch((e) => log.warn('registerActive: ' + e));
     app.on('appStatusProxyReady', active);
+    // MEMORY_OUT is all apps together over the head unit's limit, not this one over its own (that is
+    // MEMORY_LIMIT_REACHED): who holds how much, for the log (upstream #331)
+    const appsMemory = () => { try { const l = require('./appmem.js').line(); if (l) log.info('apps\' memory: ' + l); } catch (e) { /* a log line only */ } };
     // (a stop MainApp asked for is no failed start for safe boot: CONFIG_STATE starts and quick sleeps end this way)
-    app.on('shutdown', () => { log.info('shutdown requested by MainApp'); if (safeBoot) safeBoot.stopped(); setTimeout(() => process.exit(0), 200); });
+    // (its reason, as MainApp gives it: STOP_REQUEST, MEMORY_LIMIT_REACHED, CPU_LIMIT_REACHED or UNKNOWN, upstream #331)
+    app.on('shutdown', (p) => {
+        const r = p && p.reason, why = r && typeof r === 'object' ? (r.name || JSON.stringify(r)) : r;
+        log.info('shutdown requested by MainApp' + (why ? ' (' + why + (p.gracePeriod !== undefined ? ', grace ' + p.gracePeriod : '') + ')' : '') + ', ' + memNow());
+        if (/MEMORY/.test(String(why))) appsMemory();
+        logNow();
+        if (safeBoot) safeBoot.stopped();
+        setTimeout(() => process.exit(0), 200);
+    });
     // home-screen widget: MainApp hands it over (now or whenever one is placed)
     const widget = new Widget(SPEC.startWidget);
     if (SPEC.startWidget) {
@@ -721,6 +810,19 @@ async function runInner(impl) {
     }
     await app.start();
     active();
+    // the head unit's memory level for its apps (MEMORY_AVAILABLE / MEMORY_LOW / MEMORY_OUT), with ours at that moment
+    // (upstream #331); an app can let go of what it can make again then (ctx.onMemoryLow)
+    const memLow = [];
+    try {
+        const ocl = app._oapControllerListener, px = ocl && ocl.oapControllerSomeipProxy;
+        if (px && px.memoryLevelChanged && px.memoryLevelChanged.subscribe) {
+            Promise.resolve(px.memoryLevelChanged.subscribe((v) => {
+                const lv = v && typeof v === 'object' ? (v.memory && v.memory.name) || v.memory || JSON.stringify(v) : v;
+                log.info('memory level of the head unit\'s apps: ' + lv + ', ours ' + memNow());
+                if (/LOW|OUT/.test(String(lv))) { memLow.forEach((fn) => { try { fn(String(lv)); } catch (e) { log.warn('memory low: ' + e); } }); appsMemory(); }
+            })).catch((e) => log.info('memory level: ' + (e && e.message || e)));
+        }
+    } catch (e) { log.info('memory level: ' + (e && e.message || e)); }
     // safe boot (safeboot.js): two failed starts in a row and this one is safe mode: no background work, the
     // settings' defaults in memory only, a page saying what failed
     safeBoot = new SafeBoot(DATA_DIR);
@@ -738,7 +840,7 @@ async function runInner(impl) {
         panicFns.forEach((fn) => { try { fn(on, by); } catch (e) { log.error('stop all', e); } });
     });
     // the start got through: its start done (or the background running) and 30 s up without a crash
-    const startedOk = () => { const t = setTimeout(() => { if (safeBoot.ok()) log.info('safe boot: start ok'); }, Number(process.env.MGU_SAFE_OK_MS) || 30000); if (t.unref) t.unref(); };
+    const startedOk = () => { const t = setTimeout(() => { if (safeBoot.ok()) log.info('safe boot: start ok'); startUp = true; }, Number(process.env.MGU_SAFE_OK_MS) || 30000); if (t.unref) t.unref(); };
     // impl.background(bg): what the app does with or without its screens (app.json "autostart": true, an app the
     // platform starts by itself); bg = { app, log, settings, signals, spec, dataDir, onPanic }. What it returns is
     // ctx.background for impl.start.
@@ -785,6 +887,8 @@ async function runInner(impl) {
         // panicQuiet(): true while the app itself holds Stop all on for a reason it shows itself (no red strip on its
         // own screens then)
         panic, panicQuiet: null,
+        /** (Schnimo) onMemoryLow(fn): fn(level) when the head unit says its apps together are short of memory. */
+        onMemoryLow(fn) { memLow.push(fn); },
         theme: () => themes.theme(settings.get('theme')),
         /**
          * controller.grab(true): the iDrive controller's knob, press and tilt go to this app only
@@ -848,20 +952,28 @@ async function runInner(impl) {
             // opts.gpuFps: at most this many frames a second on the GPU renderer (it ticks at the screen's 60):
             // half the drawing work for a dash that looks just as smooth at 30
             const gpuGap = opts && opts.gpuFps ? 1000 / opts.gpuFps : 0;
+            // opts.gpuIdleMs: how long after a frame that showed nothing new the next look is (16): a page standing still
+            // is then drawn no oftener than one that moves, whose frames wait for the renderer's tick
+            const gpuIdle = (opts && opts.gpuIdleMs) || 16;
             const gpuOn = () => display.active(stateName);
+            // (Schnimo: on a clock that only goes forward: with the head unit's clock set back an hour the page stood still
+            // for that hour. And a frame whose drawing never comes to its end (the HMI's answer to a picture lost) is given up
+            // after a while, and the next one drawn: before, that was the last)
+            let round = 0, began = 0;
             const tick = async () => {
                 timer = null;
                 if (!on || running) return;
                 if (gpuGap && gpuOn()) {
-                    const wait = lastT + gpuGap - Date.now();
+                    const wait = lastT + gpuGap - loopNow();
                     if (wait > 1) { timer = setTimeout(tick, wait); return; }
                 }
-                lastT = Date.now();
+                lastT = loopNow();
                 running = true;
-                const t0 = Date.now();
+                const t0 = began = loopNow(), mine = ++round;
                 try { await fn(); } catch (e) { log.error('loop ' + stateName, e); }
+                if (mine !== round) return;
                 running = false;
-                const dt = Date.now() - t0;
+                const dt = loopNow() - t0;
                 frames++; spent += dt;
                 // software frames allocate image and PNG buffers; Node 8 frees them lazily, which lets
                 // memory float up to the platform's limit (the app is then killed). Collect regularly.
@@ -879,7 +991,7 @@ async function runInner(impl) {
                     // the renderer sends a tick when it can take the next frame; if this frame was
                     // not sent (unchanged), look again shortly
                     // (a tick normally follows a sent frame; 250 ms is the safety net if none comes)
-                    timer = setTimeout(tick, display.gpu.waiting ? 250 : 16);
+                    timer = setTimeout(tick, display.gpu.waiting ? 250 : gpuIdle);
                 } else timer = setTimeout(tick, Math.max(15, 1000 / fps - (dt || 0)));
             };
             display.onTick(() => {
@@ -888,6 +1000,12 @@ async function runInner(impl) {
                 if (timer !== null) { clearTimeout(timer); timer = null; }
                 if (gpuOn()) tick(); else schedule(0);
             });
+            const over = setInterval(() => {
+                if (!on || !running || loopNow() - began < FRAME_MAX_MS) return;
+                log.warn('loop ' + stateName + ': a frame not finished after ' + FRAME_MAX_MS / 1000 + ' s, going on with the next');
+                round++; running = false; schedule(0);
+            }, 5000);
+            if (over.unref) over.unref();
             const set = (v) => {
                 on = v;
                 if (on && timer === null && !running) timer = setTimeout(tick, 0);
@@ -1016,7 +1134,7 @@ async function runInner(impl) {
                 startedOk();
             },
             reset: () => saved().resetDefaults('safe').length,
-            qr: () => qrLogSheet({ file: LOG_FILE, app: SPEC.id, version: SPEC.version }),
+            qr: () => logNow() || qrLogSheet({ file: LOG_FILE, app: SPEC.id, version: SPEC.version }),
         });
         const first = ctx.kitFirstRows;
         ctx.kitFirstRows = () => (on ? [

@@ -70,7 +70,7 @@ function clean(p, d) {
 
 function load(file) {
     let saved = [];
-    try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { saved = []; }
+    try { saved = JSON.parse(QMSave.read(file)); } catch (e) { saved = []; }
     return DEFAULTS.map((d, i) => clean(saved[i], d));
 }
 

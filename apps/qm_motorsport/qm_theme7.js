@@ -25,6 +25,9 @@ const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', ORANGE = '#ff7a1a', 
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
+const { lam: lamT, isCut } = require('./qm_hold');
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 const SK = 0.58;
 const seg = (cv, x, y, w, h, c) => { const s = h * SK * 0.5; cv.quad([[x + s, y], [x + w + s, y], [x + w, y + h], [x, y + h]], c); };
 
@@ -167,7 +170,7 @@ function drawCentre(cv, s, flash) {
         if (frac > 0) cv.roundRect(x, 486, Math.max(8, 200 * clamp(frac, 0, 1)), 8, 4, col);
     };
     const lam = s.lambda, lamCol = isNum(lam) ? (lam < 0.75 || lam > 1.15 ? ORANGE : CREAM) : CREAM;
-    cell(40, 'LAMBDA', fmt(lam, 2), lamCol, isNum(lam) ? (lam - 0.6) / 0.6 : 0);
+    cell(40, 'LAMBDA', lamT(lam), lamCol, isNum(lam) ? (lam - 0.6) / 0.6 : 0);
     cell(Wc - 240, 'THROTTLE', isNum(s.throttle) ? Math.round(s.throttle) + '%' : '--', GOLD, isNum(s.throttle) ? s.throttle / 100 : 0);
     // the ghost of the best pull, when one runs
     if (s.ghost && isNum(s.ghost.delta)) cv.text('GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', cx, 540, 20, s.ghost.delta <= 0 ? GREEN : '#ff5a4e', { align: 'center', font: 'bold', spacing: 0.2 });
@@ -347,7 +350,7 @@ function drawMBoost(cv, s) {
 }
 function drawMLambda(cv, s) {
     const l = s.lambda, off = isNum(l) && (l < 0.75 || l > 1.15);
-    bigTile(cv, 'left', 'LAMBDA', fmt(l, 2), '', off ? ORANGE : CREAM, [['THROTTLE ' + (isNum(s.throttle) ? Math.round(s.throttle) + '%' : '--')], s.ghost && isNum(s.ghost.delta) ? ['GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', s.ghost.delta <= 0 ? GREEN : '#ff5a4e'] : ['']]);
+    bigTile(cv, 'left', 'LAMBDA', lamT(l), '', off ? ORANGE : CREAM, [['THROTTLE ' + (isNum(s.throttle) ? Math.round(s.throttle) + '%' : '--')], s.ghost && isNum(s.ghost.delta) ? ['GHOST ' + (s.ghost.delta <= 0 ? '-' : '+') + Math.abs(s.ghost.delta).toFixed(2) + ' S', s.ghost.delta <= 0 ? GREEN : '#ff5a4e'] : ['']]);
 }
 /** a column of two temperature tiles, each: label, number, a thin bar with the hot end red */
 function drawSide(cv, s, side) {
@@ -481,7 +484,7 @@ function drawRaceSide(cv, s, side) {
             ['INTAKE', isNum(s.iat) ? String(Math.round(T(s.iat))) : '--', u, isNum(s.iat) && s.iat >= 60],
             ['BOOST', isNum(s.boost) ? s.boost.toFixed(1) : '--', (s.pUnit || 'psi').toUpperCase(), isNum(s.boost) && s.boost > max * 0.89],
             ['TORQUE', isNum(s.torque) ? String(Math.round(s.torque)) : '--', 'NM', false],
-            ['LAMBDA', fmt(s.lambda, 2), '', isNum(s.lambda) && (s.lambda < 0.75 || s.lambda > 1.15)]]
+            ['LAMBDA', lamT(s.lambda), '', isNum(s.lambda) && (s.lambda < 0.75 || s.lambda > 1.15)]]
         : [['THROTTLE', isNum(s.throttle) ? String(Math.round(s.throttle)) : '--', '%', false],
             ['WATER', isNum(s.coolant) ? String(Math.round(T(s.coolant))) : '--', u, isNum(s.coolant) && s.coolant >= 113],
             ['OIL T', isNum(s.oil) ? String(Math.round(T(s.oil))) : '--', u, isNum(s.oil) && s.oil >= 125],
@@ -637,7 +640,7 @@ function slab7(cv, L, R, y0, y1, acc, field) {
         const inset = (yy) => (yy < y0 + c ? c - (yy - y0) : yy > y1 - c ? c - (y1 - yy) : 0);
         cv.quad([[L(ya) + inset(ya), ya], [R(ya) - inset(ya), ya], [R(yb) - inset(yb), yb], [L(yb) + inset(yb), yb]], col);
     }
-    require('./qm_mglass').facets(cv, pts);
+    mglass().facets(cv, pts);
     cv.stroke(pts.concat([pts[0]]), 2, field ? [90, 150, 255, 70] : [120, 165, 235, 60]);
     cv.stroke([[L(y0) + c, y0 + 1.5], [R(y0) - c, y0 + 1.5]], 2.5, [150, 195, 255, field ? 110 : 90]);
     if (acc) cv.stroke([[L(y0) + c + 2, y0 + 2], [L(y0) + c + 70, y0 + 2]], 4, acc);
@@ -737,7 +740,7 @@ function mdBoost(cv, s, val, peak) {
 }
 function mdBdet(cv, s, lam) {
     cv.clear([0, 0, 0, 0]);
-    const l = s.lambda, st = !isNum(l) ? 'NO DATA' : l < 0.95 ? 'RICH' : l > 1.05 ? 'LEAN' : 'OK', off = isNum(l) && (l < 0.75 || l > 1.15);
+    const l = s.lambda, st = !isNum(l) ? (isCut() ? 'FUEL CUT' : 'NO DATA') : l < 0.95 ? 'RICH' : l > 1.05 ? 'LEAN' : 'OK', off = isNum(l) && (l < 0.75 || l > 1.15);
     const sc = !isNum(l) ? MDC.dim : off ? MDC.red : MDC.green;
     cv.text('LAMBDA', 18, 36, 18, MDC.dim, { font: 'bold', spacing: 0.3 });
     const lw = cv.textWidth('LAMBDA', 18, { font: 'bold', spacing: 0.3 });

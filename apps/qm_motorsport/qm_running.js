@@ -11,7 +11,10 @@
  *
  *   const R = require('./qm_running');
  *   R.scan()            // { apps: [{ id, title, running, kit, self }], tools: [{ id, title, running, store }], cluster, procs }
- *                       //   (cached 4 s; running is true / false / null when not known)
+ *                       //   (the last look, at most 6 s old while asked for; first: none done yet, the lists empty; running is
+ *                       //   true / false / null when not known)
+ * Looked up in the background (the head unit has hundreds of processes: read one after another in one go, the screen
+ * stood still for it every few seconds on the Settings page).
  */
 const fs = require('fs');
 const path = require('path');
@@ -28,54 +31,64 @@ const NAMES = {
     'mgu-uplink': 'Internet uplink', 'mgu-python': 'Python', 'app-privacy': 'App privacy', 'iteriodev-overlays': 'IterioDev Overlays',
 };
 
-let cache = null, cacheAt = 0;
+let cache = { apps: [], tools: [], cluster: null, procs: true, first: true }, cacheAt = -1e9, busy = false;
 
-function list(dir) { try { return fs.readdirSync(dir); } catch (e) { return null; } }
-function read(file) { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return null; } }
-
-/** every process's command line (null: /proc can't be read) */
-function procs() {
-    const pids = list(PROC);
-    if (!pids) return null;
+const ask = (fn) => (...a) => new Promise((done) => { fn(...a, (e, v) => done(e ? null : v)); });
+const list = ask(fs.readdir), stat = ask(fs.stat), readFile = ask(fs.readFile), read = (file) => readFile(file, 'utf8');
+const there = (file) => stat(file).then((v) => !!v);
+/** fn(x) for each of xs, a few at a time -> its results in order */
+async function each(xs, k, fn) {
     const out = [];
-    pids.forEach((p) => { if (/^\d+$/.test(p)) { const c = read(path.join(PROC, p, 'cmdline')); if (c) out.push(c.replace(/\0/g, ' ')); } });
+    for (let i = 0; i < xs.length; i += k) out.push.apply(out, await Promise.all(xs.slice(i, i + k).map(fn)));
     return out;
 }
-function titleOf(dir, id) {
+
+/** every process's command line (null: /proc can't be read) */
+async function procs() {
+    const pids = await list(PROC);
+    if (!pids) return null;
+    const l = await each(pids.filter((p) => /^\d+$/.test(p)), 4, (p) => read(path.join(PROC, p, 'cmdline')));
+    return l.filter(Boolean).map((c) => c.replace(/\0/g, ' '));
+}
+async function titleOf(dir, id) {
     for (const f of ['app.json', 'manifest.json', 'package.json']) {
-        const s = read(path.join(dir, f));
+        const s = await read(path.join(dir, f));
         if (!s) continue;
         try { const j = JSON.parse(s); const t = j.title || j.name || (j.app && j.app.title); if (t && typeof t === 'string') return t; } catch (e) { /* not json */ }
     }
     return id === SELF_ID ? 'Schnimo' : id;
 }
 
-function scan() {
-    const now = Date.now();
-    if (cache && now - cacheAt < 4000) return cache;
-    const ps = procs();
+async function look() {
+    const ps = await procs();
     const runs = (needle) => (ps ? ps.some((c) => c.indexOf(needle) >= 0) : null);
     const appsDir = path.dirname(SELF_ROOT);
-    const apps = (list(appsDir) || [SELF_ID]).filter((id) => id[0] !== '.').map((id) => {
-        const dir = path.join(appsDir, id);
-        let st = null; try { st = fs.statSync(dir); } catch (e) { /* gone */ }
+    const apps = (await each(((await list(appsDir)) || [SELF_ID]).filter((id) => id[0] !== '.'), 4, async (id) => {
+        const dir = path.join(appsDir, id), st = await stat(dir);
         if (st && !st.isDirectory()) return null;
         const self = id === SELF_ID;
-        const kit = self || fs.existsSync(path.join(dir, 'source', 'javascript', 'kit', 'panic.js')) || fs.existsSync(path.join(dir, 'kit', 'panic.js'));
-        return { id, title: titleOf(dir, id), running: self ? true : runs(dir + '/'), kit, self };
-    }).filter(Boolean).sort((a, b) => (b.self - a.self) || ((b.running === true) - (a.running === true)) || a.title.localeCompare(b.title));
-    const tools = (list(TOOLS_DIR) || []).filter((id) => !SKIP_TOOLS.test(id) && fs.existsSync(path.join(TOOLS_DIR, id, 'current'))).map((id) => ({
+        const kit = self || await there(path.join(dir, 'source', 'javascript', 'kit', 'panic.js')) || await there(path.join(dir, 'kit', 'panic.js'));
+        return { id, title: await titleOf(dir, id), running: self ? true : runs(dir + '/'), kit, self };
+    })).filter(Boolean).sort((a, b) => (b.self - a.self) || ((b.running === true) - (a.running === true)) || a.title.localeCompare(b.title));
+    const tools = (await each(((await list(TOOLS_DIR)) || []).filter((id) => !SKIP_TOOLS.test(id)), 4, async (id) => ((await there(path.join(TOOLS_DIR, id, 'current'))) ? {
         id, title: NAMES[id] || id, running: runs(path.join(TOOLS_DIR, id) + '/'), store: /^(mgu-|app-privacy$)/.test(id),
-    })).sort((a, b) => ((b.running === true) - (a.running === true)) || a.title.localeCompare(b.title));
+    } : null))).filter(Boolean).sort((a, b) => ((b.running === true) - (a.running === true)) || a.title.localeCompare(b.title));
     // the cluster and the HUD: one line each from cluster-render's status ("target hud: slot ... : shown (app)")
     let cluster = null;
-    const cs = read(CR_STATUS);
+    const cs = await read(CR_STATUS);
     if (cs) {
         const lines = cs.split('\n').filter((l) => /^target (hud|widget|popup|panel|map)\b/.test(l));
         cluster = lines.map((l) => { const m = /^target (\w+):.*?:\s*(\w+)(?:\s*\(([^)]*)\))?/.exec(l); return m ? m[1] + ' ' + m[2] + (m[3] ? ' (' + m[3] + ')' : '') : null; }).filter(Boolean).join(' · ') || null;
     }
-    cache = { apps, tools, cluster, procs: !!ps };
-    cacheAt = now;
+    return { apps, tools, cluster, procs: !!ps };
+}
+function scan() {
+    const now = Date.now();
+    if (!busy && (now - cacheAt > 6000 || now < cacheAt)) {
+        busy = true;
+        const done = (c) => { if (c) cache = c; cacheAt = Date.now(); busy = false; };
+        look().then(done, () => done(null));
+    }
     return cache;
 }
 

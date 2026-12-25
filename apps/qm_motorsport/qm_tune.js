@@ -18,6 +18,8 @@
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', GREEN = '#3ddc84', BLUE = '#5aa9ff', ORANGE = '#ff7a1a';
 const SEV = { ok: [GREEN, 'OK'], watch: [ORANGE, 'WATCH'], check: [RED, 'CHECK'], info: [BLUE, 'INFO'] };
 const isNum = (x) => typeof x === 'number' && isFinite(x);
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10, oil: 11, cool: 12, lt: 13, la: 14, wg: 15 };
 
 function analyse(S) {
@@ -89,9 +91,10 @@ function analyse(S) {
         else F.push({ sev: 'ok', title: 'Load on target', detail: 'The engine makes the load (torque) it asks for.' });
     }
 
-    // ignition timing: a sudden drop is the engine pulling timing (knock)
-    const tim = at(I.tim);
-    if (tim.length >= 3) {
+    // ignition timing: a sudden drop is the engine pulling timing (knock), once the boost is there (while it comes, the
+    // timing goes down by itself)
+    const timAll = at(I.tim), tim = timAll.filter((s, i) => (peak && peak > 0.5 && isNum(s[I.boost]) ? s[I.boost] >= peak * 0.85 : i >= Math.floor(timAll.length * 0.3)));
+    if (tim.length >= 2) {
         let drop = { d: 0, r: 0 };
         for (let i = 1; i < tim.length; i++) { const d = tim[i - 1][I.tim] - tim[i][I.tim]; if (d > drop.d) drop = { d, r: tim[i][I.rpm] }; }
         stats.timMin = Math.min.apply(null, tim.map((s) => s[I.tim]));
@@ -101,7 +104,8 @@ function analyse(S) {
         if (drop.d > 4) F.push({ sev: 'check', title: 'Timing pulled ' + drop.d.toFixed(1) + '° at ' + rpmFmt(drop.r) + ' rpm', detail: 'The engine is backing off timing (knock). Try higher octane, a cooler engine and intake, or a milder map.' });
         else if (drop.d > 2.5) F.push({ sev: 'watch', title: 'Small timing drop ' + drop.d.toFixed(1) + '° at ' + rpmFmt(drop.r) + ' rpm', detail: 'A little knock correction. Normal now and then; worth watching if it repeats.' });
         else F.push({ sev: 'ok', title: 'No knock seen', detail: 'Ignition timing held steady through the pull.' });
-    } else F.push({ sev: 'info', title: 'No timing data', detail: 'The engine unit sent no ignition timing during the pull.' });
+    } else if (timAll.length) F.push({ sev: 'info', title: 'Too few timing readings', detail: 'The pull was too short to judge the timing. A longer one, from about 2,500 rpm to near the redline, says more.' });
+    else F.push({ sev: 'info', title: 'No timing data', detail: 'The engine unit sent no ignition timing during the pull.' });
 
     // intake air heat
     const iat = at(I.iat);
@@ -155,7 +159,7 @@ function infoTiles(cv, x, y, w, h, title, items, foot, footColor) {
 }
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (mglass().glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }

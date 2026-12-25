@@ -92,7 +92,7 @@ class PullCoach {
         if (!c) {
             if (thr >= START_THR && rpm >= PULL_RPM && gear != null && !(isNum(d.speed) && d.speed < 5)) {
                 if (!(now - this.endAt <= RUN_GAP_MS && now >= this.endAt)) this.runCall = null;     // a new run
-                this.cur = { gear, t0: now, max: rpm, samples: [], iat0: d.iat, mode: d.gearMode || d.program || null };
+                this.cur = { gear, t0: now, max: rpm, samples: [], mode: d.gearMode || d.program || null };
                 this.lowAt = 0;
             } else return;
         }
@@ -172,9 +172,10 @@ class PullCoach {
         // boost at the top against the peak (the last fifth of the pull)
         const tail = boosts.slice(Math.floor(boosts.length * 0.8)), tailAvg = tail.length ? tail.reduce((a, b) => a + b, 0) / tail.length : null;
         const fade = peak && peak > 0.3 && tailAvg != null ? Math.max(0, 1 - tailAvg / peak) : null;
-        // a sudden timing drop between two readings (the engine pulling timing: knock)
+        // a sudden timing drop between two readings (the engine pulling timing: knock), once the boost is there: while it
+        // comes, the timing goes down by itself
         let knock = 0;
-        const tim = S.filter((s) => isNum(s[5]));
+        const tim = S.filter((s, i) => isNum(s[5]) && (peak && peak > 0.5 && isNum(s[2]) ? s[2] >= peak * 0.85 : i >= n0));
         for (let i = 1; i < tim.length; i++) knock = Math.max(knock, tim[i - 1][5] - tim[i][5]);
         let score = 100;
         const notes = [];

@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "Schnimo",
   "description": "Race dash with live boost, custom clusters, HUD, shift lights and Zuzu, your animated co-pilot. Light shows and Light Music (parked, private property), cabin lights that follow boost, exhaust flap and MHD map control, datalogger, drag times, pull grading, tune analyser, live turbo view and fault codes. For iDrive 7 and 8.",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "memoryKB": 294912,
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Schnimo",
@@ -3225,7 +3225,7 @@
           "factor": 0.392157,
           "offset": 0,
           "min": 0,
-          "max": 100,
+          "max": 100.5,
           "note": "OBD PID 0x49 accelerator pedal position D, %"
         },
         {
@@ -3235,7 +3235,7 @@
           "factor": 0.392157,
           "offset": 0,
           "min": 0,
-          "max": 100,
+          "max": 100.5,
           "note": "same over OBD service 01"
         },
         {
@@ -3245,7 +3245,7 @@
           "factor": 0.392157,
           "offset": 0,
           "min": 0,
-          "max": 100,
+          "max": 100.5,
           "note": "OBD PID 0x11 throttle position, %"
         },
         {
@@ -3255,7 +3255,7 @@
           "factor": 0.392157,
           "offset": 0,
           "min": 0,
-          "max": 100,
+          "max": 100.5,
           "note": "same over OBD service 01"
         }
       ],

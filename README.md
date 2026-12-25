@@ -10,7 +10,7 @@ Apps for BMW iDrive 7 and iDrive 8 head units, installed with [MGU Store](https:
 ## Apps
 | App | id | Version |
 |---|---|---|
-| Schnimo | `qm_motorsport` | 1.3.1 |
+| Schnimo | `qm_motorsport` | 1.3.2 |
 
 **Schnimo** (iDrive 7 and iDrive 8):
 - **Dash**: a full-screen race dash: shift lights, boost, rev counter, lambda, oil / coolant / intake temperatures, g-meter, throttle and braking. Engine, Thermals, Fuel & ignition pages.

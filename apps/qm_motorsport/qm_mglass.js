@@ -111,6 +111,20 @@ function once(cv, key, draw) {
     if (MADE.size > 160) MADE.clear();
     MADE.set(key, cv.u.slice(n0, cv.n));
 }
+/*
+ * The work on a big picture is cut into steps (a `yield` after each few rows), so it can be done a little at a time
+ * between the frames (qm_pics.js) or at once (whole()).
+ */
+const STEP = 16;
+/* (working space used again from picture to picture: made new for each, the collector had to stop the app for it. One
+ * picture has it at a time; one begun while another is half done, for a page that waits, gets its own) */
+let work = {}, workFree = true;
+function space(W, name, Type, n) {
+    let b = W[name];
+    if (!b || b.length < n) b = W[name] = new Type(n);
+    return b.length === n ? b : b.subarray(0, n);
+}
+function whole(g) { let q = g.next(); while (!q.done) q = g.next(); return q.value; }
 /** The glass colour t of the way down (0 the top, 1 the foot). */
 const shade = (t) => { const k = Math.pow(Math.max(0, 1 - t), 1.6); return [0, 1, 2].map((j) => Math.round(FOOT[j] + (TOP[j] - FOOT[j]) * k)).concat(255); };
 
@@ -172,25 +186,29 @@ function glassAt(r, yy) {
  * The panel's look behind a picture, pixel by pixel: the glass gradient with the line pattern (facets) over it, as
  * glass() and facets() draw it, for a picture w x h pixels drawn at x, y, dw x dh over panel r. RGB, w*h*3.
  */
-function backdrop(w, h, x, y, dw, dh, r) {
-    const bg = new Float32Array(w * h * 3);
+function* backdrop(w, h, x, y, dw, dh, r) {
+    const bg = new Float32Array(w * h * 3);      // (kept for the next picture in the same place)
     const sx = w / dw, sy = h / dh;
-    for (let row = 0; row < h; row++) {
-        const g = glassAt(r, y + (row + 0.5) / sy);
-        for (let i = row * w * 3, e = i + w * 3; i < e; i += 3) { bg[i] = g[0]; bg[i + 1] = g[1]; bg[i + 2] = g[2]; }
-    }
+    const plain = (r0, r1) => {
+        for (let row = r0; row < r1; row++) {
+            const g = glassAt(r, y + (row + 0.5) / sy);
+            for (let i = row * w * 3, e = i + w * 3; i < e; i += 3) { bg[i] = g[0]; bg[i + 1] = g[1]; bg[i + 2] = g[2]; }
+        }
+    };
+    for (let row = 0; row < h; row += STEP) { plain(row, Math.min(h, row + STEP)); yield; }
     if (!r.pts) return bg;
     const g = facetsOf(r.pts);
     const blend = (i, c, a) => { bg[i] += (c[0] - bg[i]) * a; bg[i + 1] += (c[1] - bg[i + 1]) * a; bg[i + 2] += (c[2] - bg[i + 2]) * a; };
     const toPx = (q) => [(q[0] - x) * sx - 0.5, (q[1] - y) * sy - 0.5];      // panel units -> pixel centres
     // (a face is convex: on each row its inside is one run of pixels, found from its edges' half-planes; the same
     // pixels as testing each pixel against every edge, in a fraction of the time - this ran on a page's first view)
-    g.faces.forEach((f) => {
+    const face = (f, band) => {
         const P = f[0].map(toPx), a = f[1] / 255, sg = area(P) > 0 ? 1 : -1, nP = P.length;
         let x0 = w, x1 = -1, y0 = h, y1 = -1;
         P.forEach((q) => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
         const ya = Math.max(0, Math.floor(y0)), yb = Math.min(h - 1, Math.ceil(y1)), xa = Math.max(0, Math.floor(x0)), xb = Math.min(w - 1, Math.ceil(x1));
-        for (let py = ya; py <= yb; py++) {
+        const from = ya + band * STEP, to = Math.min(yb, from + STEP - 1);
+        for (let py = from; py <= to; py++) {
             // each edge: sg * (ex * (py - p0y) - ey * (px - p0x)) >= 0, linear in px: A * px + B >= 0
             let lo = xa, hi = xb;
             for (let j = 0; j < nP && lo <= hi; j++) {
@@ -202,8 +220,10 @@ function backdrop(w, h, x, y, dw, dh, r) {
             }
             for (let px = lo; px <= hi; px++) blend((py * w + px) * 3, FACE, a);
         }
-    });
-    g.lines.forEach((l) => {
+        return to < yb;
+    };
+    for (let i = 0; i < g.faces.length; i++) { for (let b = 0; face(g.faces[i], b); b++) yield; yield; }
+    const line = (l) => {
         const a0 = toPx(l[0][0]), a1 = toPx(l[0][1]), al = l[1] / 255, hw = (l[2] / 2) * (sx + sy) / 2;
         const dx = a1[0] - a0[0], dy = a1[1] - a0[1], len2 = dx * dx + dy * dy || 1;
         const xa = Math.max(0, Math.floor(Math.min(a0[0], a1[0]) - hw - 1)), xb = Math.min(w - 1, Math.ceil(Math.max(a0[0], a1[0]) + hw + 1));
@@ -224,7 +244,8 @@ function backdrop(w, h, x, y, dw, dh, r) {
                 if (cov > 0) blend((py * w + px) * 3, LINE, al * cov);
             }
         }
-    });
+    };
+    for (let i = 0; i < g.lines.length; i++) { line(g.lines[i]); yield; }
     return bg;
 }
 /*
@@ -233,11 +254,12 @@ function backdrop(w, h, x, y, dw, dh, r) {
  */
 const BACK = new Map();
 let backBytes = 0;
-function backdropAt(w, h, x, y, dw, dh, r) {
-    const key = [w, h, Math.round(x * 4), Math.round(y * 4), Math.round(dw * 4), Math.round(dh * 4), r.x, r.y, r.w, r.h, r.pts ? r.pts.join(';') : ''].join();
+const placeKey = (w, h, x, y, dw, dh, r) => [w, h, Math.round(x * 4), Math.round(y * 4), Math.round(dw * 4), Math.round(dh * 4), r.x, r.y, r.w, r.h, r.pts ? r.pts.join(';') : ''].join();
+function* backdropAt(w, h, x, y, dw, dh, r) {
+    const key = placeKey(w, h, x, y, dw, dh, r);
     let bg = BACK.get(key);
     if (bg) { BACK.delete(key); BACK.set(key, bg); return bg; }
-    bg = backdrop(w, h, x, y, dw, dh, r);
+    bg = yield* backdrop(w, h, x, y, dw, dh, r);
     BACK.set(key, bg); backBytes += bg.length * 4;
     while (backBytes > 3e6 && BACK.size > 1) { const k = BACK.keys().next().value; backBytes -= BACK.get(k).length * 4; BACK.delete(k); }
     return bg;
@@ -249,32 +271,40 @@ function backdropAt(w, h, x, y, dw, dh, r) {
  * Worked out once per picture.
  */
 const OPEN = new WeakMap();
-function openOf(src, w, h) {
+function* openOf(src, w, h) {
     const m = OPEN.get(src);
     if (m && m.w === w && m.h === h) return m.a;
-    const n = w * h, near = new Uint8Array(n), seen = new Uint8Array(n), stack = new Int32Array(n);
-    for (let p = 0, i = 0; p < n; p++, i += 4) {
-        const d0 = src[i] - BG[0], d1 = src[i + 1] - BG[1], d2 = src[i + 2] - BG[2];
-        near[p] = d0 <= 6 && d0 >= -6 && d1 <= 6 && d1 >= -6 && d2 <= 6 && d2 >= -6 ? 1 : 0;
-    }
+    const W = workFree ? work : {};
+    if (W === work) workFree = false;
+    const n = w * h, near = space(W, 'near', Uint8Array, n), seen = space(W, 'seen', Uint8Array, n).fill(0), stack = space(W, 'stack', Int32Array, n), some = STEP * w;
+    const nearOf = (p0, p1) => {
+        for (let p = p0, i = p0 * 4; p < p1; p++, i += 4) {
+            const d0 = src[i] - BG[0], d1 = src[i + 1] - BG[1], d2 = src[i + 2] - BG[2];
+            near[p] = d0 <= 6 && d0 >= -6 && d1 <= 6 && d1 >= -6 && d2 <= 6 && d2 >= -6 ? 1 : 0;
+        }
+    };
+    for (let p = 0; p < n; p += some) { nearOf(p, Math.min(n, p + some)); yield; }
     let sp = 0;
     const push = (p) => { if (near[p] && !seen[p]) { seen[p] = 1; stack[sp++] = p; } };
     for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
     for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
-    while (sp) {
-        const p = stack[--sp], x = p % w;
-        if (x > 0) push(p - 1);
-        if (x < w - 1) push(p + 1);
-        if (p >= w) push(p - w);
-        if (p < n - w) push(p + w);
-    }
+    const flood = (k) => {
+        while (sp && k-- > 0) {
+            const p = stack[--sp], x = p % w;
+            if (x > 0) push(p - 1);
+            if (x < w - 1) push(p + 1);
+            if (p >= w) push(p - w);
+            if (p < n - w) push(p + w);
+        }
+    };
+    while (sp) { flood(some >> 1); yield; }
     // softened: a 7 px box, twice (rows then columns)
-    let a = new Float32Array(n), t = new Float32Array(n);
-    for (let p = 0; p < n; p++) a[p] = seen[p];
+    const a = space(W, 'a', Float32Array, n), t = space(W, 't', Float32Array, n);
+    a.set(seen);
     const R = 3;
     // (a running sum along each row and column: the same box, one add and one subtract a pixel)
-    for (let pass = 0; pass < 2; pass++) {
-        for (let y = 0; y < h; y++) {
+    const rows = (y0, y1) => {
+        for (let y = y0; y < y1; y++) {
             const o = y * w;
             let sum = 0;
             for (let xx = 0; xx < Math.min(R, w); xx++) sum += a[o + xx];
@@ -284,67 +314,112 @@ function openOf(src, w, h) {
                 t[o + x] = sum / (Math.min(w - 1, x + R) - Math.max(0, x - R) + 1);
             }
         }
-        for (let x = 0; x < w; x++) {
-            let sum = 0;
-            for (let yy = 0; yy < Math.min(R, h); yy++) sum += t[yy * w + x];
-            for (let y = 0; y < h; y++) {
-                if (y + R < h) sum += t[(y + R) * w + x];
-                if (y - R - 1 >= 0) sum -= t[(y - R - 1) * w + x];
-                a[y * w + x] = sum / (Math.min(h - 1, y + R) - Math.max(0, y - R) + 1);
+    };
+    // (down the columns row by row, a sum kept for each column)
+    const sums = new Float64Array(w);
+    const cols = (y0, y1) => {
+        if (y0 === 0) { sums.fill(0); for (let yy = 0; yy < Math.min(R, h); yy++) for (let x = 0; x < w; x++) sums[x] += t[yy * w + x]; }
+        for (let y = y0; y < y1; y++) {
+            const add = y + R < h ? (y + R) * w : -1, sub = y - R - 1 >= 0 ? (y - R - 1) * w : -1, c = Math.min(h - 1, y + R) - Math.max(0, y - R) + 1, o = y * w;
+            for (let x = 0; x < w; x++) {
+                let v = sums[x];
+                if (add >= 0) v += t[add + x];
+                if (sub >= 0) v -= t[sub + x];
+                sums[x] = v; a[o + x] = v / c;
             }
         }
+    };
+    for (let pass = 0; pass < 2; pass++) {
+        for (let y = 0; y < h; y += STEP) { rows(y, Math.min(h, y + STEP)); yield; }
+        for (let y = 0; y < h; y += STEP) { cols(y, Math.min(h, y + STEP)); yield; }
     }
     // (inside the open background it stays whole; only its edge is softened)
-    for (let p = 0; p < n; p++) if (seen[p]) a[p] = Math.max(a[p], 0.5 + a[p] / 2);
     const u8 = new Uint8Array(n);      // (0..255: a quarter of the memory, kept as long as the picture)
-    for (let p = 0; p < n; p++) u8[p] = Math.round(a[p] * 255);
+    const last = (p0, p1) => { for (let p = p0; p < p1; p++) { if (seen[p]) a[p] = Math.max(a[p], 0.5 + a[p] / 2); u8[p] = Math.round(a[p] * 255); } };
+    for (let p = 0; p < n; p += some) { last(p, Math.min(n, p + some)); yield; }
     OPEN.set(src, { w, h, a: u8 });
+    if (W === work) workFree = true;
     return u8;
 }
 /** src RGBA (w x h) drawn at x, y, dw x dh over panel r -> a copy with its background moved to the panel's look
  * behind it: the glass colour everywhere the drawing is background-dark, and the line pattern too where that is open
  * background, so the picture sits on the panel with no box and no lines run through the drawing. */
-function rekey(src, w, h, y, dh, r, x, dw) {
+function rekey(src, w, h, y, dh, r, x, dw) { return whole(rekeySteps(src, w, h, y, dh, r, x, dw)); }
+function* rekeySteps(src, w, h, y, dh, r, x, dw) {
     // (the picture copied whole first: its drawing, far from the old background, stays as it is; only the pixels near
     // that colour are worked out, with the arithmetic unrolled - the same values as before, a page's first view sooner)
     const out = new Uint8Array(src.length);
     out.set(src);
-    const pat = backdropAt(w, h, x == null ? r.x : x, y, dw == null ? r.w : dw, dh, r), open = openOf(src, w, h);
+    const pat = yield* backdropAt(w, h, x == null ? r.x : x, y, dw == null ? r.w : dw, dh, r), open = yield* openOf(src, w, h);
     const B0 = BG[0], B1 = BG[1], B2 = BG[2];
     const c8 = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
-    for (let row = 0; row < h; row++) {
-        const g = glassAt(r, y + (row + 0.5) * dh / h), g0 = g[0], g1 = g[1], g2 = g[2];
-        for (let col = 0, p = row * w; col < w; col++, p++) {
-            const i = p * 4;
-            let d0 = src[i] - B0, d1 = src[i + 1] - B1, d2 = src[i + 2] - B2;
-            if (d0 < 0) d0 = -d0;
-            if (d1 < 0) d1 = -d1;
-            if (d2 < 0) d2 = -d2;
-            const d = d0 > d1 ? (d0 > d2 ? d0 : d2) : (d1 > d2 ? d1 : d2);
-            if (d >= 26) continue;                                      // (the drawing itself: unchanged)
-            const k = d <= 4 ? 1 : 1 - (d - 4) / 22, a = open[p] / 255, b = p * 3;
-            out[i] = c8(src[i] + (g0 + (pat[b] - g0) * a - B0) * k);
-            out[i + 1] = c8(src[i + 1] + (g1 + (pat[b + 1] - g1) * a - B1) * k);
-            out[i + 2] = c8(src[i + 2] + (g2 + (pat[b + 2] - g2) * a - B2) * k);
+    const rows = (y0, y1) => {
+        for (let row = y0; row < y1; row++) {
+            const g = glassAt(r, y + (row + 0.5) * dh / h), g0 = g[0], g1 = g[1], g2 = g[2];
+            for (let col = 0, p = row * w; col < w; col++, p++) {
+                const i = p * 4;
+                let d0 = src[i] - B0, d1 = src[i + 1] - B1, d2 = src[i + 2] - B2;
+                if (d0 < 0) d0 = -d0;
+                if (d1 < 0) d1 = -d1;
+                if (d2 < 0) d2 = -d2;
+                const d = d0 > d1 ? (d0 > d2 ? d0 : d2) : (d1 > d2 ? d1 : d2);
+                if (d >= 26) continue;                                      // (the drawing itself: unchanged)
+                const k = d <= 4 ? 1 : 1 - (d - 4) / 22, a = open[p] / 255, b = p * 3;
+                out[i] = c8(src[i] + (g0 + (pat[b] - g0) * a - B0) * k);
+                out[i + 1] = c8(src[i + 1] + (g1 + (pat[b + 1] - g1) * a - B1) * k);
+                out[i + 2] = c8(src[i + 2] + (g2 + (pat[b + 2] - g2) * a - B2) * k);
+            }
         }
-    }
+    };
+    for (let row = 0; row < h; row += STEP) { rows(row, Math.min(h, row + STEP)); yield; }
     return out;
+}
+/*
+ * Big pictures made when they are needed (qm_pics.js): lazy(id, w, h, name, job) in place of setImage; drawing one asks
+ * for it, fitted to where it is, and until it is ready nothing is drawn for it. has(id): there is something to draw.
+ * makeAhead(fn): what fn() draws is only made ready in the data folder.
+ */
+const LAZY = new Map(), KEYED = new Map();
+let onlyAhead = false;
+function lazy(id, w, h, name, job) {
+    const z = LAZY.get(id);
+    if (z && z.name === name) return;
+    LAZY.set(id, { w, h, name, job }); KEYED.delete(id);
+}
+const has = (id) => KEYED.has(id);
+function makeAhead(fn) { onlyAhead = true; try { fn(); } finally { onlyAhead = false; } }
+/** Picture z drawn at x, y, w x h over panel r (null: none): the job that makes its pixels. */
+function fitted(z, x, y, w, h, r) {
+    if (!r) return z.job;
+    const at = { x: r.x, y: r.y, w: r.w, h: r.h, pts: r.pts };
+    return { size: z.job.size, load: z.job.load, make: function* (got) { const d = yield* z.job.make(got); return yield* rekeySteps(d, z.w, z.h, y, h, at, x, w); } };
 }
 let imgInstalled = false;
 function installImages(R, C) {
     if (imgInstalled) return;
     imgInstalled = true;
     // GPU: pictures by id. Keep each id's own pixels; re-send it re-keyed for where it is drawn (only when that changes)
-    const SRC = new Map(), KEYED = new Map(), CHURN = new Map(), MULTI = new Set(), origSet = R.setImage;
-    R.setImage = function (id, w, h, data) { SRC.set(id, { w, h, data }); KEYED.delete(id); return origSet.call(this, id, w, h, data); };
+    const SRC = new Map(), CHURN = new Map(), MULTI = new Set(), origSet = R.setImage, Pics = require('./qm_pics');
+    Pics.atRest(() => { BACK.clear(); backBytes = 0; work = {}; workFree = true; });
+    R.setImage = function (id, w, h, data) { SRC.set(id, { w, h, data }); KEYED.delete(id); LAZY.delete(id); return origSet.call(this, id, w, h, data); };
     const origDrop = R.dropImage;
-    if (origDrop) R.dropImage = function (id) { SRC.delete(id); KEYED.delete(id); CHURN.delete(id); return origDrop.call(this, id); };
+    if (origDrop) R.dropImage = function (id) { SRC.delete(id); KEYED.delete(id); CHURN.delete(id); LAZY.delete(id); return origDrop.call(this, id); };
     const P = R.Recorder && R.Recorder.prototype;
     if (P && typeof P.image === 'function') {
         const oi = P.image;
         P.image = function (id, x, y, w, h) {
             // a page fading in (qm_motion.js): a picture can't fade (it draws opaque), so it waits until the page is in
             if (Motion.fadeNow(this) < 1) return this;
+            const z = LAZY.get(id);
+            if (z) {
+                const r = S.on() ? under(this, x + w / 2, y + h / 2) : null, key = z.name + '|' + (r ? placeKey(z.w, z.h, x, y, w, h, r) : 'flat');
+                if (KEYED.get(id) !== key) {
+                    if (onlyAhead) { Pics.ahead(key, fitted(z, x, y, w, h, r)); return this; }
+                    const px = Pics.get(key, fitted(z, x, y, w, h, r));
+                    if (px) { origSet(id, z.w, z.h, px); KEYED.set(id, key); } else if (!KEYED.has(id)) return this;      // (not ready)
+                }
+                return onlyAhead ? this : oi.call(this, id, x, y, w, h);
+            }
             const src = SRC.get(id);
             if (src) {
                 // (a picture id drawn in more than one place a frame holds one set of pixels: it gets the plain glass
@@ -393,4 +468,4 @@ function frameX(cv, xl, xr, top, bot) {
         cv.quad([[x - 1.25, top + 24], [x + 1.25, top + 24], [x + 1.25, bot - 10], [x - 1.25, bot - 10]], c.concat(230));
     });
 }
-module.exports = { glass, facets, facetsOf, installImages, rekey, frame, frameX, TOP, FOOT, once, release };
+module.exports = { glass, facets, facetsOf, installImages, rekey, frame, frameX, TOP, FOOT, once, release, lazy, has, makeAhead };

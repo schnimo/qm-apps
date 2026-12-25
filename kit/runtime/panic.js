@@ -19,6 +19,26 @@ const path = require('path');
 const POLL_MS = 200, PREFIX = 'mgu-panic-';
 const dir = () => process.env.MGU_PANIC_DIR || '/tmp';
 
+/*
+ * (Schnimo) Listing the folder and reading the files five times a second is work the car's slow processor feels, and
+ * nearly always for nothing: a flag is written beside the file and renamed over it, which changes the folder's own time.
+ * That alone is looked at, and the files only when it changed (or did so within the last moment: a second change in the same
+ * tick of the file system's clock would not show), and every second anyway.
+ */
+const FULL_MS = 1000, JUST_MS = 60;
+const mono = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; };
+let last = null;
+function readIfNew() {
+    const now = mono();
+    let m = 0;
+    try { m = fs.statSync(dir()).mtime.getTime(); } catch (e) { return read(); }
+    const was = last;
+    if (was && was.m === m && was.settled && was.dir === dir() && now - was.t < FULL_MS && now >= was.t) return was.best;
+    last = { m, dir: dir(), t: now, settled: new Date().getTime() - m > JUST_MS, best: null };
+    last.best = read();
+    return last.best;
+}
+
 /** The newest flag of any app: { on, at, by } (off when there is none). */
 function read() {
     let best = { on: false, at: 0, by: null };
@@ -53,12 +73,13 @@ class Panic {
             try { fs.chmodSync(file + '.tmp', 0o644); } catch (e) { /* not on this file system */ }
             fs.renameSync(file + '.tmp', file);
         } catch (e) { return false; }
+        last = null;
         this.poll();
         return true;
     }
     /** Look at the flags now; handlers run on a change. */
     poll() {
-        const s = read();
+        const s = readIfNew();
         const was = this.state.on;
         this.state = s;
         if (s.on !== was) this.fns.forEach((fn) => { try { fn(s.on, s.by); } catch (e) { /* the app's handler */ } });

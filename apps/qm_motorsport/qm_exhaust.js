@@ -9,12 +9,14 @@
  *     v = { flap: controller.view() (+ selected, note, angle), tune: tune.view(), armed, tuner }
  *     acts = { oem, open, close, drive, map(n), cooling(on) } (functions the taps run)
  */
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 const GOLD = '#f5b814', CREAM = '#f4f0e6', RED = '#e5172f', DIM = '#9ea2a9', TRACK = '#24272c', GREEN = '#3ddc84', ORANGE = '#ff7a1a';
 const SK = 0.25;
 
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (mglass().glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }
@@ -56,7 +58,7 @@ function drawExhaust(cv, t, v, acts, G, L) {
     // the drawing of the tips (qm_flap_art.js) where this canvas draws pictures, else the tips drawn in shapes
     // the mode buttons low in the panel, above the note; the picture fills the room above them
     const by = Math.max(top + 282, bot - 128);
-    const artR = drawTipsArt(cv, lx + 20, top + 44, 400, Math.min(293, by - 10 - (top + 44)), a);
+    const artR = drawTipsArt(cv, lx + 20, top + 44, 400, Math.min(293, by - 10 - (top + 44)), a, v.allPics);
     if (!artR) drawTips(cv, lx + 24, top + 54, 392, 204, a, t);
     const wx = artR ? artR + 22 : lx + 434;
     WX = wx;
@@ -230,31 +232,44 @@ function drawTips(cv, x, y, w, h, a, t) {
 
 /* ---- the tips as pictures: Schnimo's own drawing, the flap turning in 6 steps (qm_flap_art.js) ---- */
 const ART_ID = 0x514d40;      // pixel image ids: base, then tip 1 frames, tip 2 frames
-let artSet = false;
+let artSet = false, lastFlap = [];
 /** Draws the tips into the box (x, y, w, h), left-aligned; returns the picture's right edge, or 0 when it can't. */
-function drawTipsArt(cv, x, y, w, h, a) {
+function drawTipsArt(cv, x, y, w, h, a, all) {
     const gpu = typeof cv.image === 'function', soft = !gpu && typeof cv.drawImage === 'function';
     if (!gpu && !soft) return 0;
     let art;
     try { art = require('./qm_flap_art'); } catch (e) { return 0; }
-    const base = art.base();
+    const base = gpu ? art.baseImg : art.base();
     if (!base) return 0;
     const n = art.angles.length, deg = a * 88;
     let fi = 0;
     for (let i = 1; i < n; i++) if (Math.abs(art.angles[i] - deg) < Math.abs(art.angles[fi] - deg)) fi = i;
     const k = Math.min(w / base.w, h / base.h), ox = x, oy = y + (h - base.h * k) / 2;
-    if (gpu && !artSet) {
-        const rec = require('./kit/record');
-        rec.setImage(ART_ID, base.w, base.h, base.d);
-        for (let tip = 1; tip <= 2; tip++) for (let i = 0; i < n; i++) { const f = art.frame(tip, i); if (f) rec.setImage(ART_ID + tip * 16 + i, f.w, f.h, f.d); }
-        artSet = true;
+    if (gpu) {
+        // (made ready out of the way, qm_pics.js: the open tips first, then each tip's flap; until a flap's step is
+        // ready the one shown before stays)
+        const M = mglass(), T = [null, art.tip1, art.tip2];
+        if (!artSet) {
+            M.lazy(ART_ID, base.w, base.h, 'flap.base', art.job(0));
+            for (let tip = 1; tip <= 2; tip++) for (let i = 0; i < n; i++) { const f = T[tip].frames[i]; if (f) M.lazy(ART_ID + tip * 16 + i, f.w, f.h, 'flap.' + tip + '.' + i, art.job(tip, i)); }
+            artSet = true; lastFlap = [];
+        }
+        cv.image(ART_ID, ox, oy, base.w * k, base.h * k);
+        const put = (tip, i) => { const f = T[tip].frames[i]; if (f) cv.image(ART_ID + tip * 16 + i, ox + T[tip].x * k, oy + T[tip].y * k, f.w * k, f.h * k); };
+        for (let tip = 1; tip <= 2; tip++) {
+            put(tip, fi);
+            if (M.has(ART_ID + tip * 16 + fi)) lastFlap[tip] = fi;
+            else if (lastFlap[tip] != null) put(tip, lastFlap[tip]);
+            if (all) for (let i = 0; i < n; i++) put(tip, i);
+        }
+        return ox + base.w * k;
     }
-    if (gpu) cv.image(ART_ID, ox, oy, base.w * k, base.h * k); else cv.drawImage(base.d, base.w, base.h, ox, oy, base.w * k, base.h * k);
+    cv.drawImage(base.d, base.w, base.h, ox, oy, base.w * k, base.h * k);
     for (let tip = 1; tip <= 2; tip++) {
         const f = art.frame(tip, fi);
         if (!f) continue;
         const fx = ox + f.x * k, fy = oy + f.y * k;
-        if (gpu) cv.image(ART_ID + tip * 16 + fi, fx, fy, f.w * k, f.h * k); else cv.drawImage(f.d, f.w, f.h, fx, fy, f.w * k, f.h * k);
+        cv.drawImage(f.d, f.w, f.h, fx, fy, f.w * k, f.h * k);
     }
     return ox + base.w * k;
 }

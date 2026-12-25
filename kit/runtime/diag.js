@@ -42,6 +42,8 @@ const NRC = {
     0x72: 'programming failure', 0x78: 'pending', 0x7E: 'not supported in session', 0x7F: 'not supported in session',
 };
 
+const ERR_WAIT_MS = 500;      // an answer after the transport's error (physical())
+const LOOK_MS = 5000;         // how often a proxy that counts as away is asked (_link())
 class Diag extends EventEmitter {
     constructor(signals, log) {
         super();
@@ -92,16 +94,34 @@ class Diag extends EventEmitter {
             if (!on && !this.offSince) this.offSince = Date.now();
             else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
         }, { distinguishSleep: true });
+        await this._link(0);
+        return this;
+    }
+
+    /**
+     * The proxy to the head unit's diagnostic service. (Schnimo) Failed (the service not up yet, or no answer from it):
+     * tried again, further and further apart, for as long as the app runs; without it no engine unit value ever came until
+     * the app was started again. And every few seconds while it counts as away the proxy itself is asked: the word that it
+     * is back can get lost.
+     */
+    async _link(tries) {
         try {
-            this.p = await this.signals.proxy(IFACE, INSTANCE);
-            await this.signals.on(this.p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);
-            await this.signals.onAvailable(this.p, (a) => { this.available = a; this.emit('available', a); });
-            this.log.info('TASU proxy ready (available=' + this.available + ')');
+            const p = await this.signals.proxy(IFACE, INSTANCE);
+            await this.signals.on(p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);
+            this.p = p; this.error = null;
+            const av = (a) => { if (a === this.available && this.told) return; this.told = true; this.available = a; this.emit('available', a); };
+            await this.signals.onAvailable(p, av);
+            this.log.info('TASU proxy ready (available=' + this.available + (tries ? ', at the ' + (tries + 1) + '. try' : '') + ')');
+            const t = setInterval(() => { try { if (!this.available && p.isAvailable && p.isAvailable()) { this.log.info('TASU: available again'); av(true); } } catch (e) { /* the binding's */ } }, LOOK_MS);
+            if (t.unref) t.unref();
         } catch (e) {
             this.error = String(e);
             this.log.warn('TASU: ' + e);
+            if (!/native module|no SOME\/IP config/.test(this.error)) {
+                const t = setTimeout(() => this._link(tries + 1), Math.min(120000, 10000 * Math.pow(2, tries)));
+                if (t.unref) t.unref();
+            }
         }
-        return this;
     }
 
     _onResponse(v) {
@@ -184,34 +204,53 @@ class Diag extends EventEmitter {
      * Physical request to one ECU; resolves with its UDS reply (null on timeout).
      * accept(uds) (optional) skips replies that aren't ours - another app may be
      * talking to the same ECU at the same time.
+     * opts.softMs (Schnimo): a refusal names no identifier, so it can be the answer to another app's request: ours is
+     * waited for that much longer, and the refusal counts if nothing else came.
      */
     async physical(target, sid, data, timeoutMs, accept, opts) {
         if (this.parked() && this._held()) return null;
-        let t, hardTimer, onFrame, finish, done = false;
+        let t, hardTimer, onFrame, onErr, finish, done = false, errAt = 0, no = null, pend = 0;
+        const errMs = opts && opts.errWaitMs || (opts && opts.pendingTimeoutMs ? 0 : ERR_WAIT_MS);
         const got = new Promise((resolve) => {
             finish = (v) => {
                 if (done) return;
                 done = true;
                 clearTimeout(t); clearTimeout(hardTimer);
-                this.removeListener('frame', onFrame); resolve(v);
+                this.removeListener('frame', onFrame); this.removeListener('tasError', onErr); resolve(v);
+            };
+            // (Schnimo) the transport says a request came to nothing: ours, most likely, so the answer is waited for only a
+            // little longer, not the whole time (every reading stood still for those four seconds)
+            onErr = () => {
+                this.errors = (this.errors || 0) + 1;
+                errAt = errMs;
+                if (t && errMs) { clearTimeout(t); t = setTimeout(() => finish(no), errMs); }
             };
             onFrame = (f) => {
                 if (f.ecu !== target) return;
                 if (f.uds[0] === 0x7F && f.uds[2] === 0x78) {      // response pending: never the reply itself
                     if (f.uds[1] !== sid) return;                       // another request's (another app's) 78
                     if (opts && opts.onPending) opts.onPending();        // (the caller counts them: a log can say it)
+                    // (Schnimo) another app's reads of the same service look the same: after three they no longer make this one
+                    // wait on (a lost answer waited for as long as the other app went on), nor after a refusal
+                    if (no || ++pend > 3) return;
                     clearTimeout(t);
                     t = setTimeout(() => finish(null), opts && opts.pendingTimeoutMs || 10000);
                     return;
                 }
                 if (accept && !accept(f.uds)) return;
+                if (f.uds[0] === 0x7F && opts && opts.softMs) {
+                    if (no) return;
+                    no = f.uds;
+                    clearTimeout(t); t = setTimeout(() => finish(no), opts.softMs);
+                    return;
+                }
                 finish(f.uds);
             };
-            this.on('frame', onFrame);
+            this.on('frame', onFrame); this.on('tasError', onErr);
             if (opts && opts.hardTimeoutMs) hardTimer = setTimeout(() => finish(null), opts.hardTimeoutMs);
         });
         try { this._check(await this.send(target, sid, data, opts)); } catch (e) { finish(null); throw e; }
-        if (!done && !t) t = setTimeout(() => finish(null), timeoutMs || 4000); // from when the transport took it
+        if (!done && !t) t = setTimeout(() => { this.lost = (this.lost || 0) + 1; finish(null); }, errAt || timeoutMs || 4000); // from when the transport took it
         return got;
     }
 }

@@ -5,6 +5,7 @@
  * between two values flickers between them at the screen's frame rate.
  *
  *   txt(key, text[, ms])  the text to draw for the readout `key` (one key per place on screen)
+ *   lam(value)            lambda as text; setCut(on) / isCut(): the engine is cutting the fuel
  *
  * A missing value ('--', '-', '') shows at once, and so does the first value after one. A readout not drawn for a
  * second starts afresh, so a page shown again (or a value that only shows now and then) shows its value at once.
@@ -16,7 +17,7 @@ const mono = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6;
 const S = new Map();
 let on = true;
 
-const missing = (t) => t === '--' || t === '-' || t === '';
+const missing = (t) => t === '--' || t === '-' || t === '' || t === 'CUT';
 
 function txt(key, t, ms) {
     if (!on || typeof t !== 'string') return t;
@@ -35,4 +36,12 @@ function prune(now) { S.forEach((h, k) => { if (now - h.seen > 10 * STALE_MS) S.
 /** Off: every readout shows each value as it comes (tests, the preview). */
 function setOn(v) { on = v !== false; if (!on) S.clear(); }
 
-module.exports = { txt, setOn, HOLD_MS };
+/*
+ * Lambda as text. With the throttle shut the engine cuts the fuel: there is nothing to burn and no lambda to read, which is
+ * no missing reading, so it says CUT, not "--" (main.js says when: the engine unit answers, with a value past the scale).
+ */
+let cut = false;
+const lam = (v) => (typeof v === 'number' && isFinite(v) ? v.toFixed(2) : cut ? 'CUT' : '--');
+const setCut = (b) => { cut = !!b; }, isCut = () => cut;
+
+module.exports = { txt, setOn, HOLD_MS, lam, setCut, isCut };

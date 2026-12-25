@@ -50,10 +50,68 @@ class Canvas {
     constructor(w, h) {
         this.w = w | 0; this.h = h | 0;
         this.d = new Uint8Array(this.w * this.h * 4);
+        this.cx0 = 0; this.cy0 = 0; this.cx1 = this.w; this.cy1 = this.h;      // the clip (clip())
+        this.bb = null;                                                          // set: only measure (bounds())
+    }
+    /** A canvas on pixels that are there already (w * h RGBA; they are drawn on, not copied). */
+    static of(w, h, d) {
+        const c = new Canvas(0, 0);
+        c.w = w; c.h = h; c.d = d;
+        return c.clip();
+    }
+
+    /**
+     * Draw only inside [x0, x1) x [y0, y1) from now on (whole pixels); no arguments: everywhere again. A pixel inside
+     * comes out exactly as it does without a clip, so a part of a picture can be drawn again on its own.
+     */
+    clip(x0, y0, x1, y1) {
+        const all = x0 === undefined;
+        this.cx0 = all ? 0 : Math.max(0, x0); this.cy0 = all ? 0 : Math.max(0, y0);
+        this.cx1 = all ? this.w : Math.max(this.cx0, Math.min(this.w, x1)); this.cy1 = all ? this.h : Math.max(this.cy0, Math.min(this.h, y1));
+        return this;
+    }
+
+    /**
+     * What a call would touch, without drawing: { x0, y0, x1, y1 (the box; x1 <= x0: nothing), r (what the call
+     * returns) }. bounds('text', ['12', 10, 40, 20, '#fff']).
+     */
+    bounds(name, args) {
+        const b = this.bb = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, r: undefined };
+        try { b.r = this[name].apply(this, args); } finally { this.bb = null; }
+        return b;
+    }
+    _box(x0, y0, x1, y1) {
+        const b = this.bb;
+        if (x1 <= x0 || y1 <= y0) return this;
+        if (x0 < b.x0) b.x0 = x0;
+        if (y0 < b.y0) b.y0 = y0;
+        if (x1 > b.x1) b.x1 = x1;
+        if (y1 > b.y1) b.y1 = y1;
+        return this;
+    }
+
+    /** The whole of another canvas of this size as it is (no blending): a kept background. */
+    put(src) {
+        if (this.bb) return this._box(0, 0, this.w, this.h);
+        if (this.cx0 === 0 && this.cy0 === 0 && this.cx1 === this.w && this.cy1 === this.h) { this.d.set(src.d); return this; }
+        const a = this.cx0 * 4, b = this.cx1 * 4, W4 = this.w * 4;
+        if (a === 0 && b === W4) { this.d.set(src.d.subarray(this.cy0 * W4, this.cy1 * W4), this.cy0 * W4); return this; }
+        for (let y = this.cy0 * W4, e = this.cy1 * W4; y < e; y += W4) this.d.set(src.d.subarray(y + a, y + b), y + a);
+        return this;
     }
 
     clear(c) {
         const v = rgba(c || [0, 0, 0, 0]);
+        if (this.bb) return this._box(0, 0, this.w, this.h);
+        if (this.cx0 > 0 || this.cy0 > 0 || this.cx1 < this.w || this.cy1 < this.h) {
+            if (!this.d32) this.d32 = new Uint32Array(this.d.buffer, this.d.byteOffset, this.d.length >> 2);
+            const a = this.cy0 * this.w + this.cx0, n = this.cx1 - this.cx0;
+            if (n <= 0 || this.cy1 <= this.cy0) return this;
+            this.d[a * 4] = v[0]; this.d[a * 4 + 1] = v[1]; this.d[a * 4 + 2] = v[2]; this.d[a * 4 + 3] = v[3];
+            const px = this.d32[a];
+            for (let y = this.cy0, i = a; y < this.cy1; y++, i += this.w) this.d32.fill(px, i, i + n);
+            return this;
+        }
         // one pixel, then doubling copies: a few memcpys instead of 4 writes per pixel
         const d = this.d, n = d.length;
         if (!n) return this;
@@ -64,8 +122,9 @@ class Canvas {
 
     /** Draw an opaque RGBA image (sw x sh bytes) scaled into x, y, w, h, nearest pixel. */
     drawImage(src, sw, sh, x, y, w, h) {
-        const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
-        const x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
+        const x0 = Math.max(this.cx0, Math.round(x)), y0 = Math.max(this.cy0, Math.round(y));
+        const x1 = Math.min(this.cx1, Math.round(x + w)), y1 = Math.min(this.cy1, Math.round(y + h));
+        if (this.bb) return this._box(x0, y0, x1, y1);
         if (x1 <= x0 || y1 <= y0) return this;
         const d = this.d, fx = sw / w, fy = sh / h;
         for (let py = y0; py < y1; py++) {
@@ -87,7 +146,8 @@ class Canvas {
     blit(src, x, y) {
         x = Math.round(x); y = Math.round(y);
         const sw = src.w, d = this.d, s = src.d;
-        const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(this.w, x + sw), y1 = Math.min(this.h, y + src.h);
+        const x0 = Math.max(this.cx0, x), y0 = Math.max(this.cy0, y), x1 = Math.min(this.cx1, x + sw), y1 = Math.min(this.cy1, y + src.h);
+        if (this.bb) return this._box(x0, y0, x1, y1);
         const px = [0, 0, 0, 255];
         for (let py = y0; py < y1; py++) {
             let si = ((py - y) * sw + (x0 - x)) * 4, di = (py * this.w + x0) * 4;
@@ -112,9 +172,10 @@ class Canvas {
     /** Copy an opaque canvas to (x, y) row by row (no blending: memcpy per row), clipped. */
     copyRows(src, x, y) {
         x = Math.round(x); y = Math.round(y);
-        const x0 = Math.max(0, x), x1 = Math.min(this.w, x + src.w);
+        const x0 = Math.max(this.cx0, x), x1 = Math.min(this.cx1, x + src.w), y0 = Math.max(this.cy0, y), y1 = Math.min(this.cy1, y + src.h);
+        if (this.bb) return this._box(x0, y0, x1, y1);
         if (x1 <= x0) return this;
-        for (let py = Math.max(0, y); py < Math.min(this.h, y + src.h); py++) {
+        for (let py = y0; py < y1; py++) {
             const s = ((py - y) * src.w + (x0 - x)) * 4;
             this.d.set(src.d.subarray(s, s + (x1 - x0) * 4), (py * this.w + x0) * 4);
         }
@@ -123,7 +184,7 @@ class Canvas {
 
     /** src-over blend of colour c with coverage cov (0..1) at integer pixel. */
     _blend(x, y, c, cov) {
-        if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+        if (x < this.cx0 || y < this.cy0 || x >= this.cx1 || y >= this.cy1) return;
         const sa = (c[3] / 255) * cov;
         if (sa <= 0) return;
         const i = (y * this.w + x) * 4, d = this.d;
@@ -149,14 +210,23 @@ class Canvas {
             this.d32.fill(this.d32[i >> 2], i >> 2, (i >> 2) + b - a);
             return;
         }
-        for (let px = a; px < b; px++) this._blend(px, y, c, 1);
+        // a see-through colour: over opaque pixels (most panels) _blend's sums with what is the same for the whole run
+        // worked out once (the same pixels, without a call for each)
+        const sa = c[3] / 255, k = 1 - sa;
+        if (sa <= 0) return;
+        if (sa + k !== 1) { for (let px = a; px < b; px++) this._blend(px, y, c, 1); return; }
+        const d = this.d, r = c[0] * sa, g = c[1] * sa, bl = c[2] * sa;
+        for (let px = a, i = (y * this.w + a) * 4; px < b; px++, i += 4) {
+            if (d[i + 3] === 255) { d[i] = r + d[i] * k; d[i + 1] = g + d[i + 1] * k; d[i + 2] = bl + d[i + 2] * k; } else this._blend(px, y, c, 1);
+        }
     }
 
     fillRect(x, y, w, h, c) {
         c = rgba(c);
-        const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
-        const x1 = Math.min(this.w, Math.ceil(x + w)), y1 = Math.min(this.h, Math.ceil(y + h));
+        const x0 = Math.max(this.cx0, Math.floor(x)), y0 = Math.max(this.cy0, Math.floor(y));
+        const x1 = Math.min(this.cx1, Math.ceil(x + w)), y1 = Math.min(this.cy1, Math.ceil(y + h));
         if (x1 <= x0 || y1 <= y0 || c[3] === 0) return this;
+        if (this.bb) return this._box(x0, y0, x1, y1);
         const d = this.d, W4 = this.w * 4, r = c[0], g = c[1], b = c[2], ca = c[3] / 255;
         // the pixel loop is inlined (no call per pixel); edge pixels get fractional coverage
         for (let py = y0; py < y1; py++) {
@@ -180,7 +250,10 @@ class Canvas {
     /** Vertical gradient fill; stops = [[t, colour], ...] with t in 0..1. */
     gradientRect(x, y, w, h, stops) {
         const st = stops.map((s) => [s[0], rgba(s[1])]);
-        for (let py = Math.max(0, y | 0); py < Math.min(this.h, y + h); py++) {
+        if (this.bb) return this._box(Math.max(0, Math.floor(x)), Math.max(0, y | 0), Math.min(this.w, Math.ceil(x + w)), Math.min(this.h, Math.ceil(y + h) + 1));
+        // (a row down from y itself, so a clip starts on one of the same rows)
+        const y00 = Math.max(0, y | 0);
+        for (let py = Math.max(y00, this.cy0 - 1); py < Math.min(this.cy1, y + h); py++) {
             const t = (py - y) / Math.max(1, h - 1);
             let k = 0;
             while (k < st.length - 2 && t > st[k + 1][0]) k++;
@@ -195,8 +268,9 @@ class Canvas {
     roundRect(x, y, w, h, r, c) {
         c = rgba(c);
         r = Math.min(r, w / 2, h / 2);
-        const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
-        const x1 = Math.min(this.w, Math.ceil(x + w)), y1 = Math.min(this.h, Math.ceil(y + h));
+        const x0 = Math.max(this.cx0, Math.floor(x)), y0 = Math.max(this.cy0, Math.floor(y));
+        const x1 = Math.min(this.cx1, Math.ceil(x + w)), y1 = Math.min(this.cy1, Math.ceil(y + h));
+        if (this.bb) return this._box(x0, y0, x1, y1);
         for (let py = y0; py < y1; py++) {
             for (let px = x0; px < x1; px++) {
                 const cx = px + 0.5, cy = py + 0.5;
@@ -212,8 +286,9 @@ class Canvas {
     strokeRoundRect(x, y, w, h, r, width, c) {
         c = rgba(c);
         r = Math.min(r, w / 2, h / 2);
-        const x0 = Math.max(0, Math.floor(x - 1)), y0 = Math.max(0, Math.floor(y - 1));
-        const x1 = Math.min(this.w, Math.ceil(x + w + 1)), y1 = Math.min(this.h, Math.ceil(y + h + 1));
+        const x0 = Math.max(this.cx0, Math.floor(x - 1)), y0 = Math.max(this.cy0, Math.floor(y - 1));
+        const x1 = Math.min(this.cx1, Math.ceil(x + w + 1)), y1 = Math.min(this.cy1, Math.ceil(y + h + 1));
+        if (this.bb) return this._box(x0, y0, x1, y1);
         for (let py = y0; py < y1; py++) {
             for (let px = x0; px < x1; px++) {
                 const cx = px + 0.5, cy = py + 0.5;
@@ -232,7 +307,8 @@ class Canvas {
     card(x, y, w, h, r, stops) {
         const st = stops.map((v) => [v[0], rgba(v[1])]);
         r = Math.min(r, w / 2, h / 2);
-        const y0 = Math.max(0, Math.floor(y)), y1 = Math.min(this.h, Math.ceil(y + h));
+        const y0 = Math.max(this.cy0, Math.floor(y)), y1 = Math.min(this.cy1, Math.ceil(y + h));
+        if (this.bb) return this._box(Math.max(0, Math.floor(x)), y0, Math.min(this.w, Math.ceil(x + w)), y1);
         for (let py = y0; py < y1; py++) {
             const t = (py - y) / Math.max(1, h - 1);
             let k = 0;
@@ -246,7 +322,7 @@ class Canvas {
             const covY = clamp01(Math.min(py + 1, y + h) - Math.max(py, y));
             this.fillRect(x + r, py, w - 2 * r, covY, c);
             for (const [ex0, ex1] of [[x, x + r], [x + w - r, x + w]]) {
-                for (let px = Math.max(0, Math.floor(ex0)); px < Math.min(this.w, Math.ceil(ex1)); px++) {
+                for (let px = Math.max(this.cx0, Math.floor(ex0)); px < Math.min(this.cx1, Math.ceil(ex1)); px++) {
                     const qx = Math.max(Math.abs(px + 0.5 - (x + w / 2)) - (w / 2 - r), 0);
                     const cov = clamp01(0.5 - (Math.sqrt(qx * qx + qy * qy) - r)) * covY;
                     if (cov > 0) this._blend(px, py, rgba(c), cov);
@@ -265,8 +341,9 @@ class Canvas {
         if (w <= 0 || h <= 0) return this;
         r = Math.min(r, w / 2, h / 2);
         const sx = spanX == null ? x : spanX, sw = Math.max(1, spanW == null ? w : spanW);
-        const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
-        const x1 = Math.min(this.w, Math.ceil(x + w)), y1 = Math.min(this.h, Math.ceil(y + h));
+        const x0 = Math.max(this.cx0, Math.floor(x)), y0 = Math.max(this.cy0, Math.floor(y));
+        const x1 = Math.min(this.cx1, Math.ceil(x + w)), y1 = Math.min(this.cy1, Math.ceil(y + h));
+        if (this.bb) return this._box(x0, y0, x1, y1);
         const col = [];
         for (let px = x0; px < x1; px++) col.push(ramp(stops, (px + 0.5 - sx) / sw));
         for (let py = y0; py < y1; py++) {
@@ -317,8 +394,10 @@ class Canvas {
             bx0 = Math.min.apply(null, pts.map((p) => p[0])) - pad; bx1 = Math.max.apply(null, pts.map((p) => p[0])) + pad;
             by0 = Math.min.apply(null, pts.map((p) => p[1])) - pad; by1 = Math.max.apply(null, pts.map((p) => p[1])) + pad;
         }
-        const x0 = Math.max(0, Math.floor(bx0 - 1)), x1 = Math.min(this.w, Math.ceil(bx1 + 1));
-        const y0 = Math.max(0, Math.floor(by0 - 1)), y1 = Math.min(this.h, Math.ceil(by1 + 1));
+        const x0 = Math.max(this.cx0, Math.floor(bx0 - 1)), x1 = Math.min(this.cx1, Math.ceil(bx1 + 1));
+        const y0 = Math.max(this.cy0, Math.floor(by0 - 1)), y1 = Math.min(this.cy1, Math.ceil(by1 + 1));
+        if (this.bb) return this._box(x0, y0, x1, y1);
+        if (x1 <= x0 || y1 <= y0) return this;
         const mid = ((a0 + a1) / 2) * RAD, half = ((a1 - a0) / 2) * RAD;
         const skipOf = opts && opts.skip;
         // well inside or well outside the sector (more than half a pixel from its edges) is told from the direction's
@@ -386,8 +465,9 @@ class Canvas {
     line(xa, ya, xb, yb, width, c) {
         c = rgba(c);
         const hw = width / 2;
-        const x0 = Math.max(0, Math.floor(Math.min(xa, xb) - hw - 1)), x1 = Math.min(this.w, Math.ceil(Math.max(xa, xb) + hw + 1));
-        const y0 = Math.max(0, Math.floor(Math.min(ya, yb) - hw - 1)), y1 = Math.min(this.h, Math.ceil(Math.max(ya, yb) + hw + 1));
+        const x0 = Math.max(this.cx0, Math.floor(Math.min(xa, xb) - hw - 1)), x1 = Math.min(this.cx1, Math.ceil(Math.max(xa, xb) + hw + 1));
+        const y0 = Math.max(this.cy0, Math.floor(Math.min(ya, yb) - hw - 1)), y1 = Math.min(this.cy1, Math.ceil(Math.max(ya, yb) + hw + 1));
+        if (this.bb) return this._box(x0, y0, x1, y1);
         const vx = xb - xa, vy = yb - ya, len2 = vx * vx + vy * vy || 1;
         for (let py = y0; py < y1; py++) {
             for (let px = x0; px < x1; px++) {
@@ -418,8 +498,9 @@ class Canvas {
             if (l > 1e-6) { const nx = -ey / l * s, ny = ex / l * s; E.push([nx, ny, -(nx * a[0] + ny * a[1])]); }
             x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); y0 = Math.min(y0, a[1]); y1 = Math.max(y1, a[1]);
         }
-        const bx0 = Math.max(0, Math.floor(x0) - 1), bx1 = Math.min(this.w, Math.ceil(x1) + 1), by1 = Math.min(this.h, Math.ceil(y1) + 1), m = E.length;
-        for (let py = Math.max(0, Math.floor(y0) - 1); py < by1; py++) {
+        const bx0 = Math.max(this.cx0, Math.floor(x0) - 1), bx1 = Math.min(this.cx1, Math.ceil(x1) + 1), by0 = Math.max(this.cy0, Math.floor(y0) - 1), by1 = Math.min(this.cy1, Math.ceil(y1) + 1), m = E.length;
+        if (this.bb) return this._box(bx0, by0, bx1, by1);
+        for (let py = by0; py < by1; py++) {
             const qy = py + 0.5;
             // each edge cuts the row to the side it covers: only that part is looked at
             // (il..ir: the part every edge covers whole)
@@ -462,7 +543,8 @@ class Canvas {
         c = rgba(c);
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         polys.forEach((q) => q.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }));
-        const X0 = Math.max(0, Math.floor(x0)), X1 = Math.min(this.w, Math.ceil(x1)), Y0 = Math.max(0, Math.floor(y0)), Y1 = Math.min(this.h, Math.ceil(y1));
+        const X0 = Math.max(this.cx0, Math.floor(x0)), X1 = Math.min(this.cx1, Math.ceil(x1)), Y0 = Math.max(this.cy0, Math.floor(y0)), Y1 = Math.min(this.cy1, Math.ceil(y1));
+        if (this.bb) return this._box(X0, Y0, X1, Y1);
         if (X1 <= X0 || Y1 <= Y0) return this;
         const S = 4, acc = new Float32Array(X1 - X0), xs = [];
         const span = (l, r) => {
@@ -512,9 +594,10 @@ class Canvas {
         const hw = width / 2;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         pts.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
-        x0 = Math.max(0, Math.floor(x0 - hw - 1)); x1 = Math.min(this.w, Math.ceil(x1 + hw + 1));
-        y0 = Math.max(0, Math.floor(y0 - hw - 1)); y1 = Math.min(this.h, Math.ceil(y1 + hw + 1));
-        if (x1 <= x0) return this;
+        x0 = Math.max(this.cx0, Math.floor(x0 - hw - 1)); x1 = Math.min(this.cx1, Math.ceil(x1 + hw + 1));
+        y0 = Math.max(this.cy0, Math.floor(y0 - hw - 1)); y1 = Math.min(this.cy1, Math.ceil(y1 + hw + 1));
+        if (this.bb) return this._box(x0, y0, x1, y1);
+        if (x1 <= x0 || y1 <= y0) return this;
         // row by row, each piece looks only at the pixels it can reach (within R of it); the nearest piece counts
         const n = pts.length - 1, R = hw + 0.5, W = x1 - x0, near = new Float64Array(W).fill(Infinity);
         for (let py = y0; py < y1; py++) {
@@ -605,8 +688,10 @@ class Canvas {
         const A = f.alpha, AW = f.atlasW;
         const tw = gw * scale, th = gh * scale;
         const x0 = Math.floor(dx), y0 = Math.floor(dy);
-        const pxA = Math.max(0, x0), pxB = Math.min(this.w, Math.ceil(dx + tw));
-        for (let py = Math.max(0, y0); py < Math.min(this.h, Math.ceil(dy + th)); py++) {
+        const pxA = Math.max(this.cx0, x0), pxB = Math.min(this.cx1, Math.ceil(dx + tw)), pyA = Math.max(this.cy0, y0), pyB = Math.min(this.cy1, Math.ceil(dy + th));
+        if (this.bb) { this._box(pxA, pyA, pxB, pyB); return; }
+        if (pxB <= pxA || pyB <= pyA) return;
+        for (let py = pyA; py < pyB; py++) {
             const sy = (py + 0.5 - dy) / scale - 0.5;
             if (scale === 1) {
                 const ry = Math.round(sy), rowOk = ry >= 0 && ry < gh, rb = (gy + ry) * AW + gx;

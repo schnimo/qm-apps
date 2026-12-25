@@ -67,7 +67,7 @@ function init(dataDir, log) {
 }
 
 function save(m) {
-    const text = JSON.stringify({ offsetMin: m, at: Date.now() }) + '\n';
+    const text = JSON.stringify({ offsetMin: m, at: new Date().getTime() }) + '\n';
     [file, SHARED].filter(Boolean).forEach((f) => {
         try { fs.writeFileSync(f + '.tmp', text, { mode: 0o644 }); fs.renameSync(f + '.tmp', f); } catch (e) { /* a read-only place: kept in the other */ }
     });
@@ -90,7 +90,7 @@ function start(signals, log) {
     Promise.resolve(signals.watch(KOMBI, '1', {
         statusShowTimeDate: (v) => {
             if (done) return;
-            const m = offsetOf(v, Date.now());
+            const m = offsetOf(v, new Date().getTime());       // (the time of day, not a clock an app may keep going forward)
             if (m === null) return;
             const was = inUse;
             if (m !== inUse) {

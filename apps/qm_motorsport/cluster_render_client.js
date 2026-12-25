@@ -110,6 +110,11 @@ function frameMessage(ref, id, rects, pixels) {
     const head = 14 + rects.length * 8;
     const bodyLen = head + pixels.length;
     const m = Buffer.allocUnsafe(5 + bodyLen);
+    frameHead(m, ref, id, rects, bodyLen);
+    pixels.copy(m, 5 + head);
+    return m;
+}
+function frameHead(m, ref, id, rects, bodyLen) {
     m.writeUInt32LE(bodyLen + 1, 0);
     m[4] = FRAME_T;
     m.writeUInt32LE(ref >>> 0, 5);
@@ -122,8 +127,6 @@ function frameMessage(ref, id, rects, pixels) {
         m.writeUInt16LE(r.w, 23 + i * 8);
         m.writeUInt16LE(r.h, 25 + i * 8);
     });
-    pixels.copy(m, 5 + head);
-    return m;
 }
 
 /* A mesh message: u32 ref, part, vertices, indices, u8 mask, then the
@@ -251,6 +254,7 @@ class ClusterRender extends EventEmitter {
             this.ready = false;
             this.connected = false;
             this.pendingFrames.clear();
+            this.sendBufs = null;
             this._releaseFpsCap();
             if (wasReady) this.emit('disconnected');
             if (this.closed) return;
@@ -399,6 +403,20 @@ class ClusterRender extends EventEmitter {
         if (!this.sock.write(m)) this.blocked = true;
     }
 
+    /* (Schnimo) A buffer of at least size bytes for one update: a kept one the socket is done with, else a new one
+     * (kept too while there are fewer than four, and not for a whole big picture). */
+    _sendBuf(size) {
+        const L = this.sendBufs || (this.sendBufs = []);
+        for (let i = 0; i < L.length; i++) if (!L[i].busy && L[i].b.length >= size) return L[i];
+        let n = 65536;
+        while (n < size) n *= 2;
+        if (n > 1048576) return { b: Buffer.allocUnsafe(size), busy: false };
+        const q = { b: Buffer.allocUnsafeSlow(n), busy: false }, old = L.findIndex((x) => !x.busy);
+        if (old >= 0) L.splice(old, 1);
+        if (L.length < 4) L.push(q);
+        return q;
+    }
+
     /* Writes frames while the socket takes them: image changes first, then
      * the newest video frame of each layer. */
     _pump() {
@@ -406,24 +424,27 @@ class ClusterRender extends EventEmitter {
         this.layers.forEach((l, ref) => {
             if (this.blocked || (l.kind !== 'image' && l.kind !== 'asset') || !(l.whole || l.dirty.length) ||
                 this._held(ref)) return;
-            const rects = l.whole ? [] : l.dirty;
-            let px;
-            if (l.whole) {
-                px = l.image;
-            } else {
-                const parts = [];
-                rects.forEach((r) => {
-                    for (let y = 0; y < r.h; y++) {
-                        const start = ((r.y + y) * l.iw + r.x) * l.bpp;
-                        parts.push(l.image.slice(start, start + r.w * l.bpp));
-                    }
-                });
-                px = Buffer.concat(parts);
-            }
+            /* (Schnimo: the message put together straight from the picture, in a buffer used again once the socket has
+             * passed it on; before, two new copies of the changed rows for each update, which Node 8 frees late) */
+            const rects = l.whole ? [] : l.dirty, head = 14 + rects.length * 8;
+            let n = l.whole ? l.image.length : 0;
+            rects.forEach((r) => { n += r.w * r.h * l.bpp; });
+            const q = this._sendBuf(5 + head + n), m = q.b;
+            frameHead(m, ref, 0, rects, head + n);
+            let off = 5 + head;
+            if (l.whole) l.image.copy(m, off);
+            else rects.forEach((r) => {
+                for (let y = 0; y < r.h; y++) {
+                    const start = ((r.y + y) * l.iw + r.x) * l.bpp;
+                    l.image.copy(m, off, start, start + r.w * l.bpp);
+                    off += r.w * l.bpp;
+                }
+            });
             l.whole = false;
             l.dirty = [];
             l.dirtyBytes = 0;
-            if (!this.sock.write(frameMessage(ref, 0, rects, px))) this.blocked = true;
+            q.busy = true;
+            if (!this.sock.write(m.slice(0, 5 + head + n), () => { q.busy = false; })) this.blocked = true;
         });
         for (const ref of Array.from(this.pendingFrames.keys())) {
             if (this.blocked) break;

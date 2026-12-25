@@ -17,6 +17,8 @@ const path = require('path');
 const QMSave = require('./qm_save');      // files kept whole through a power cut
 const P = require('./presets');
 const { F } = require('./strobe');
+let mglass_ = null;
+const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
 
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', ORANGE = '#ff7a1a', GREEN = '#3ddc84';
 const SHORT = { high: 'HIGH BEAM', cornL: 'CORNER L', cornR: 'CORNER R', fog: 'FOG', indL: 'INDICATOR L', indR: 'INDICATOR R', hazard: 'HAZARDS',
@@ -78,7 +80,7 @@ let OFFX = 0;
 const target = (cv, x, y, w, h, run, key, r, sl) => { if (run && typeof cv.target === 'function') cv.target(x + OFFX, y, w, h, run, key, r == null ? 6 : r, sl); };
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (mglass().glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], '#15171b');
     cv.fillRect(x, y, 96, 3, GOLD);
 }

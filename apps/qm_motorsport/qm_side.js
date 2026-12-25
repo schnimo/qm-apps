@@ -93,7 +93,7 @@ function logoLayer(G, em, bg, glow, s) {
  * smaller or bigger than that: layers ignore the xf's scale.
  */
 function bigBadge(G, bg, h, s) {
-    const k = h / 130, em = require('./qm_art').pad(Math.round(152 * k), Math.round(h), Math.round(128 * k));
+    const k = h / 130, em = art_().pad(Math.round(152 * k), Math.round(h), Math.round(128 * k));
     return em && { L: logoLayer(G, em, bg, false, s), w: em.w, h: em.h };
 }
 /** Each row's strokes of the logo [[left, right], ...], for the sweep to stay on them. */
@@ -132,7 +132,7 @@ function sweep(cv, em, now, s) {
 
 /** The logo at the rail's top, 84 units wide in a box of 100, at the screen's own pixels (s a unit, oy: the page's top). */
 function badge(cv, G, x, y, glow, s, oy) {
-    const H = 100, n = Math.round(H * s), em = require('./qm_art').pad(n, n, Math.round(84 * s));
+    const H = 100, n = Math.round(H * s), em = art_().pad(n, n, Math.round(84 * s));
     if (!em || typeof cv.blit !== 'function' || typeof cv.xf !== 'function') return 0;
     cv.xf(1, Math.round((x - H / 2) * s), Math.round(oy + y * s));       // (the sweep: the screen's own pixels, not the page's units)
     cv.blit(logoLayer(G, em, railRgb(), glow, s), 0, 0);
@@ -142,6 +142,8 @@ function badge(cv, G, x, y, glow, s, oy) {
 }
 
 const Motion = require('./qm_motion');
+let art__ = null;
+const art_ = () => art__ || (art__ = require('./qm_art'));      // (needs this file itself: looked up once, not for every card drawn)
 let selFrom = -1, selTo = -1, selAt = 0, selNow = 0;
 function drawSide(cv, G, o) {
     const w = o.w, top = o.top, bot = o.bottom, cx = w / 2, n = o.items.length;

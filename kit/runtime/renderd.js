@@ -44,10 +44,12 @@ const NATIVE_IMAGE = 10;
 /**
  * A frame's words with each image op in the native order: upstream's op 18 is `id ver x y w h`, the native
  * dialect's `x y w h r id` (r: corner radius, 0). Walks the ops by their lengths (record.js play()); an op it
- * doesn't know ends the walk and the rest goes as it is.
+ * doesn't know ends the walk and the rest goes as it is. u: the words, f: the same memory as floats; changed in place
+ * (without f: a copy is, and returned).
  */
-function nativeImageOps(src) {
-    const u = new Uint32Array(src), f = new Float32Array(u.buffer), n = u.length, O = rec.OP;
+function nativeImageOps(u, f) {
+    if (!f) { u = new Uint32Array(u); f = new Float32Array(u.buffer); }
+    const n = u.length, O = rec.OP;
     let i = 0;
     while (i < n) {
         const op = u[i++];
@@ -158,6 +160,7 @@ class RenderClient extends EventEmitter {
         s.on('close', () => {
             const was = this.ready;
             this.connected = this.ready = this.native = false; this.sock = null; this.waiting = false; this.onScreen = null;
+            this.frameBufs = null;
             if (was) { this.log.warn('renderd: connection closed'); this.emit('close'); }
             // (Schnimo 1.1.12: every 0.5 s in the first minute when it was never there: at the car's start the renderer
             // comes up a little after the apps, and 3 s apart the app's page came up to 3 s after it could)
@@ -238,9 +241,25 @@ class RenderClient extends EventEmitter {
         if (this.fd !== null) { fs.closeSync(this.fd); this.fd = null; }
     }
     _reset() { this.sent.atlas.clear(); this.sent.ramp.clear(); this.sent.layer.clear(); this.sent.image.clear(); this.waiting = false; }
-    _write(b) {
-        if (this.fd !== null) { fs.writeSync(this.fd, b); return true; }
-        return this.sock && this.connected ? this.sock.write(b) : false;
+    /** done (optional): called once the socket has passed b on (or never will) */
+    _write(b, done) {
+        if (this.fd !== null) { fs.writeSync(this.fd, b); if (done) done(); return true; }
+        if (this.sock && this.connected) return this.sock.write(b, done);
+        if (done) done();
+        return false;
+    }
+    /* The buffer a frame's message is put together in: kept, and used again once the socket has passed it on. A new one
+     * a frame was half a megabyte a second and more that Node 8 gives back late (Schnimo). { b, u, f, busy } */
+    _frameBuf(size) {
+        const L = this.frameBufs || (this.frameBufs = []);
+        for (let i = 0; i < L.length; i++) if (!L[i].busy && L[i].b.length >= size) return L[i];
+        let n = 65536;
+        while (n < size) n *= 2;
+        const b = Buffer.allocUnsafeSlow(n), q = { b, u: new Uint32Array(b.buffer, b.byteOffset, n >> 2), f: new Float32Array(b.buffer, b.byteOffset, n >> 2), busy: false };
+        const old = L.findIndex((x) => !x.busy);          // (one that was too small goes)
+        if (old >= 0) L.splice(old, 1);
+        if (L.length < 3) L.push(q);
+        return q;
     }
     /* A buffer for one IMAGE message of `size` bytes: the one kept for that size once the socket has passed
      * it on (a big picture every frame - DOOM's 1920 x 504 view - would otherwise leave two new copies of
@@ -259,7 +278,7 @@ class RenderClient extends EventEmitter {
         return b;
     }
     /** the kept picture buffers let go (the next picture makes its own again) */
-    freeBuffers() { if (this.imgPool) this.imgPool.clear(); }
+    freeBuffers() { if (this.imgPool) this.imgPool.clear(); this.frameBufs = null; }
     _u32msg(type, arr) { const u = new Uint32Array(arr); return msg(type, words(u)); }
 
     _data(d) {
@@ -355,9 +374,13 @@ class RenderClient extends EventEmitter {
         if (this.sent.atlas.has(id)) return;
         const f = rec.atlasById(id);
         if (!f) return;
-        const head = Buffer.alloc(12);
-        head.writeUInt32LE(id, 0); head.writeUInt32LE(f.atlasW, 4); head.writeUInt32LE(f.atlasH, 8);
-        this._write(msg(M.ATLAS, Buffer.concat([head, f.alpha])));
+        // (put together in one go, as msg() would: a big atlas was copied three times)
+        const n = 12 + f.alpha.length, b = Buffer.allocUnsafe(8 + n + ((4 - (n & 3)) & 3));
+        b.writeUInt32LE(M.ATLAS, 0); b.writeUInt32LE(b.length - 8, 4);
+        b.writeUInt32LE(id, 8); b.writeUInt32LE(f.atlasW, 12); b.writeUInt32LE(f.atlasH, 16);
+        Buffer.from(f.alpha.buffer, f.alpha.byteOffset, f.alpha.length).copy(b, 20);
+        b.fill(0, 8 + n);
+        this._write(b);
         this.sent.atlas.add(id);
     }
     _ensureRamp(id) {
@@ -418,8 +441,12 @@ class RenderClient extends EventEmitter {
         if (!this.ready || !this.placement) return false;
         this._ensureRes(r);
         this.waiting = true;
-        const w = this.native && r.images && r.images.size ? nativeImageOps(r.words()) : r.words();
-        return this._write(msg(M.FRAME, words(w)));
+        const w = r.words(), n = w.length, q = this._frameBuf(8 + n * 4), size = 8 + n * 4;
+        q.busy = true;
+        q.b.writeUInt32LE(M.FRAME, 0); q.b.writeUInt32LE(n * 4, 4);
+        q.u.set(w, 2);
+        if (this.native && r.images && r.images.size) nativeImageOps(q.u.subarray(2, 2 + n), q.f.subarray(2, 2 + n));
+        return this._write(q.b.slice(0, size), () => { q.busy = false; });
     }
 }
 

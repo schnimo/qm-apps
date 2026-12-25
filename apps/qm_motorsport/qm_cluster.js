@@ -31,12 +31,15 @@
  */
 const fs = require('fs');
 const { Canvas } = require('./kit/canvas');
+const { Kept, inBands } = require('./qm_retain');
+const Pics = require('./qm_pics');
 const QMHudMenu = require('./qm_hudmenu');
 const { mmss } = require('./qm_cooldown');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
 const XMAS = require('./qm_xmas');
 const QMZuzu = require('./qm_zuzu');
+const { lam: lamT } = require('./qm_hold');
 const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms
 const SHIFT_TONE = { green: '#3ddc84', blue: '#5aa9ff', amber: '#f5b814', red: '#ff3b4e' };     // the upshift call's colours
 const TH = require('./qm_theme7');
@@ -105,9 +108,8 @@ function liftAt(x) {
     else for (let i = 1; i < SHADE.length; i++) { const a = SHADE[i - 1], b = SHADE[i]; if (x >= a[0] && x < b[0]) { v = a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); break; } }
     return Math.min(LIFT_MAX, 1 / v);
 }
-function liftGlass(c, ox) {
-    if (!LIFT.on) return;
-    for (let x = 0; x < c.w; x++) {
+function liftGlass(c, ox, from, to) {
+    for (let x = from || 0, e = to == null ? c.w : to; x < e; x++) {
         const g = liftAt(ox + x);
         if (g <= 1.001) continue;
         for (let y = 0, i = x * 4; y < c.h; y++, i += c.w * 4) {
@@ -122,14 +124,14 @@ function liftGlass(c, ox) {
  * outline, a top line and the M stripe) drawn into c, whose top left is (ox, oy) in the widget canvas: every piece is
  * cut from the one shape, so the middle and the wings meet with no seam. Gold: a dark panel with a thin gold line.
  */
-function hexPaint(c, ox, oy) {
+function hexPaint(c, ox, oy) { hexShape(c, ox, oy); if (LIFT.on) liftGlass(c, ox); return true; }
+function hexShape(c, ox, oy) {
     c.clear([0, 0, 0, 0]);
     const sh = (q) => [q[0] - ox, q[1] - oy];
     if (!MSTYLE.on()) {
         SHAPE_PARTS.forEach((P) => c.fill(P.map(sh), [11, 12, 14, 240]));
         c.stroke(SHAPE.concat([SHAPE[0]]).map(sh), 2, [245, 184, 20, 70]);
-        liftGlass(c, ox);
-        return true;
+        return;
     }
     const T0 = QMGlass.TOP, F0 = QMGlass.FOOT, y0 = SHAPE[0][1], y1 = SHAPE[6][1], h = y1 - y0;
     SHAPE_PARTS.forEach((P) => {
@@ -157,7 +159,6 @@ function hexPaint(c, ox, oy) {
     const seg = (x, len, col) => c.quad([[x + 2, y0], [x + len + 2, y0], [x + len, y0 + 3], [x, y0 + 3]].map(sh), col);
     const sx = SHAPE[0][0] + 16;
     seg(sx, 40, [47, 116, 255, 255]); seg(sx + 44, 10, [122, 72, 214, 255]); seg(sx + 58, 14, [255, 43, 61, 255]);
-    liftGlass(c, ox);
     return true;
 }
 const HUD_DEFAULT = { w: 352, h: 203 };
@@ -198,9 +199,10 @@ function mStripe(cv, x, y, len, h, only) {
 function mPanel(cv, w, h, acc) {
     if (!MSTYLE.on()) return false;
     QMGlass.glass(cv, 0, 0, w, h, cutK(w, h), false);
-    mStripe(cv, Math.round(w * 0.04), 0, Math.max(34, Math.round(w * 0.09)), Math.max(4, Math.round(h * 0.011)), acc || null);
+    mMark(cv, w, h, acc);
     return true;
 }
+const mMark = (cv, w, h, acc) => mStripe(cv, Math.round(w * 0.04), 0, Math.max(34, Math.round(w * 0.09)), Math.max(4, Math.round(h * 0.011)), acc || null);
 function led(f) { return f > 0.85 ? RED : f > 0.7 ? ORANGE : f > 0.35 ? GOLD : CREAM; }
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
 
@@ -268,23 +270,61 @@ const STREAKS = [[118, 180, GOLD], [128, 120, CREAM], [306, 220, GOLD], [318, 14
  * look: the app's own panel (mPanel); the old one: a dark rounded panel, a warm glow from below, a gold line round it.
  */
 const BG = {};
+// (hx: the full widget's middle, at that place in the widget canvas: its slice of the whole shape)
+const backKey = (w, h, hx, lift) => w + 'x' + h + (MSTYLE.on() ? 'm' : '') + (hx ? '@' + hx.x + ',' + hx.y + (lift ? 'l' : '') : '');
 function background(cv, r, a, glowR, glowStep, glowA, cy) {
-    // (cv.hex: the full widget's middle, at that place in the widget canvas: its slice of the whole shape)
-    const ms = MSTYLE.on(), hx = cv.hex, k = cv.w + 'x' + cv.h + (ms ? 'm' : '') + (hx ? '@' + hx.x + ',' + hx.y + (LIFT.on ? 'l' : '') : '');
+    const hx = cv.hex, k = backKey(cv.w, cv.h, hx, LIFT.on);
     let c = BG[k];
     if (!c) {
-        c = BG[k] = new Canvas(cv.w, cv.h);
-        c.clear([0, 0, 0, 0]);
+        c = new Canvas(cv.w, cv.h);
+        if (hx) c.hex = hx;
+        paintBack(c, r, a, glowR, glowStep, glowA, cy);
+        keepBack(k, c);
     }
-    if (hx && !c.made) c.made = hexPaint(c, hx.x, hx.y);
-    else if (ms && !c.made) { c.made = mPanel(c, cv.w, cv.h); }      // M look: the app's panel (glass, cut corners, M stripe)
-    else if (!c.made) {
-        c.made = true;
-        c.roundRect(0, 0, cv.w, cv.h, r, [11, 12, 14, a]);
-        for (let i = 0; i < 8; i++) c.circle(cv.w / 2, cv.h + cy, glowR - i * glowStep, [42, 34, 8, glowA]);
-        c.strokeRoundRect(1, 1, cv.w - 2, cv.h - 2, r - 1, 2, [245, 184, 20, 70]);
-    }
-    cv.d.set(c.d);
+    cv.put(c);
+}
+/** (one kept at a time: another size or look means the widget was changed in Settings) */
+function keepBack(k, c) { Object.keys(BG).forEach((q) => { delete BG[q]; }); BG[k] = c; }
+/*
+ * The glass itself (a window's panel, the full widget's three pieces) is big see-through shapes, up to half a second's
+ * drawing on the head unit: made ready a few milliseconds at a time and kept in the data folder (qm_pics.js). glass():
+ * its pixels, once, or null while they aren't there. After WAIT_MS of asking (no data folder, or a very busy start) the
+ * caller draws it itself, as before.
+ */
+const WAIT_MS = 4000, asked = {};
+function glass(w, h, hx, lift) {
+    const key = 'glass|' + backKey(w, h, hx, lift);
+    const px = Pics.get(key, { size: w * h * 4, load: (cb) => cb(null), make: function* () {
+        const c = new Canvas(w, h);
+        yield* inBands(c, (cv) => { if (hx) hexShape(cv, hx.x, hx.y); else QMGlass.glass(cv, 0, 0, w, h, cutK(w, h), false); }, 16);
+        if (hx && lift) for (let x = 0; x < w; x += 24) { liftGlass(c, hx.x, x, Math.min(w, x + 24)); yield; }
+        return c.d;
+    } });
+    const now = mono();
+    if (px) { delete asked[key]; return px; }
+    if (!asked[key]) asked[key] = now;
+    return null;
+}
+const waited = (w, h, hx, lift) => { const t = asked['glass|' + backKey(w, h, hx, lift)]; return !!t && mono() - t > WAIT_MS; };
+/** Is the widget's glass for the place G there? (Asked for when not; true too once it was waited for long enough.) */
+function backReady(G, lift) {
+    const hx = G.full ? { x: G.x, y: G.y } : null, k = backKey(G.w, G.h, hx, lift);
+    if (BG[k] || !MSTYLE.on()) return true;
+    const px = glass(G.w, G.h, hx, lift);
+    if (!px) return waited(G.w, G.h, hx, lift);
+    const c = Canvas.of(G.w, G.h, px);
+    if (hx) c.hex = hx; else mMark(c, G.w, G.h);
+    keepBack(k, c);
+    return true;
+}
+/** The same, painted straight into c, an empty canvas: for a design that keeps it with its own still parts. */
+function paintBack(c, r, a, glowR, glowStep, glowA, cy) {
+    c.clear([0, 0, 0, 0]);
+    if (c.hex) { hexPaint(c, c.hex.x, c.hex.y); return; }
+    if (MSTYLE.on()) { mPanel(c, c.w, c.h); return; }      // M look: the app's panel (glass, cut corners, M stripe)
+    c.roundRect(0, 0, c.w, c.h, r, [11, 12, 14, a]);
+    for (let i = 0; i < 8; i++) c.circle(c.w / 2, c.h + cy, glowR - i * glowStep, [42, 34, 8, glowA]);
+    c.strokeRoundRect(1, 1, c.w - 2, c.h - 2, r - 1, 2, [245, 184, 20, 70]);
 }
 
 function drawWidget(cv, s, fx) {
@@ -371,7 +411,9 @@ function predMark(cv, s, bx, bw, base, h0, h1, max) {
     if (!q || !(q.boost > 0)) return;
     const f = clamp(q.boost / max, 0, 1), x = bx + f * bw, h = h0 + h1 * f;
     seg(cv, x - 3, base - h - 14, 6, h + 14, q.col);
-    cv.text(q.txt, Math.min(x + h * SK, bx + bw + 40), base - h - 20, 13, q.col, { align: 'center', font: 'bold', spacing: 0.15 });
+    // (beside the wide widget's trace: it ends before the trace's panel)
+    const o = { align: 'center', font: 'bold', spacing: 0.15 }, cx = Math.min(x + h * SK, bx + bw + 40);
+    cv.text(q.txt, cv.w >= 700 ? Math.min(cx, bx + bw + 56 - cv.textWidth(q.txt, 13, o) / 2) : cx, base - h - 20, 13, q.col, o);
 }
 /** A scale's numbers from 0 to below its top (the top is written apart, in red): 3 to 5 of them in round steps, so
  *  37 psi reads 0 10 20 30, 2.55 bar 0 0.5 1 1.5 2, 255 kPa 0 50 100 150 200. */
@@ -456,7 +498,7 @@ function drawDigitalW(cv, s, fx) {
     cells.forEach(([n, v, w2], i) => tempCell(cv, s, 30 + cw * i + cw / 2, H - 72, n, v, w2, 'center'));
     const lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
     cv.text('LAMBDA', 30 + cw * 3.5, H - 72, 14, '#bdb9b0', { font: 'bold', spacing: 0.3, align: 'center' });
-    cv.text(hold('cl.lam', isNum(lam) ? lam.toFixed(2) : '--'), 30 + cw * 3.5, H - 32, 34, lc, { font: 'num', align: 'center' });
+    cv.text(hold('cl.lam', lamT(lam)), 30 + cw * 3.5, H - 32, 34, lc, { font: 'num', align: 'center' });
     if (s.demo) cv.text('DEMO', W - 30, 92, 14, ORANGE, { align: 'right', font: 'bold' });
 }
 /** Race: shift lights right across the top, the gear huge in the middle, boost and rpm left, temperatures right. */
@@ -554,7 +596,7 @@ function drawTwinW(cv, s, fx) {
         c.text('LAMBDA', W / 2, cy + Math.round(R * 0.6), 12, '#bdb9b0', { font: 'bold', spacing: 0.25, align: 'center' });
         TWIN_BG = { k: bk, c };
     }
-    cv.d.set(TWIN_BG.c.d);
+    cv.put(TWIN_BG.c);
     // boost, the throttle on its inner ring (red while braking)
     const bMarks = [];
     if (isNum(s.peak) && s.peak > 0) bMarks.push([s.peak / max, '#f4f0e6']);
@@ -580,7 +622,7 @@ function drawTwinW(cv, s, fx) {
     });
     // lambda at their feet
     const lam = s.lambda, lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
-    cv.text(hold('cl.lam', isNum(lam) ? lam.toFixed(2) : '--'), W / 2, cy + Math.round(R * 0.6) + 34, 30, lc, { font: 'num', align: 'center' });
+    cv.text(hold('cl.lam', lamT(lam)), W / 2, cy + Math.round(R * 0.6) + 34, 30, lc, { font: 'num', align: 'center' });
     if (s.demo) cv.text('DEMO', W - 30, 34, 14, ORANGE, { align: 'right', font: 'bold' });
     // the temperatures
     readings(cv, s, W, H - rowH, rowH, [['OIL', s.oil, 120], ['COOLANT', s.coolant, 110], ['GEARBOX', s.gearbox, 115], ['INTAKE', s.iat, 60]]);
@@ -615,7 +657,7 @@ function readings(cv, s, W, y, h, cells) {
         cv.text(c[0], x, ny, 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
         if (c[0] === 'LAMBDA') {
             const lc = !isNum(v) ? CREAM : v < 0.95 ? GOLD : v > 1.05 ? '#ff5a4e' : '#3ddc84';
-            cv.text(hold('cl.lam', isNum(v) ? v.toFixed(2) : '--'), x, vy, vs, lc, { font: 'num' });
+            cv.text(hold('cl.lam', lamT(v)), x, vy, vs, lc, { font: 'num' });
             return;
         }
         const w2 = cv.text(hold('cl.rd.' + c[0], isNum(v) ? fmt(s.T(v), 0) : '--'), x, vy, vs, isNum(v) && v >= c[2] ? '#ff5a4e' : CREAM, { font: 'num' });
@@ -669,7 +711,7 @@ function drawScopeW(cv, s, fx) {
         }
         SCOPE_BG = { k: bk, c };
     }
-    cv.d.set(SCOPE_BG.c.d);
+    cv.put(SCOPE_BG.c);
     // the header: boost left, the badge and the drive's peak in the middle, torque and power / rpm right
     cv.text('BOOST · ' + (s.pUnit || 'psi').toUpperCase(), 30, 38, 15, '#bdb9b0', { font: 'bold', spacing: 0.4 });
     const bTxt = fx.psst ? 'PSSHH!' : hold('cl.boost', boostTxt(b, s));
@@ -764,9 +806,22 @@ function drawZuzuW(cv, s, fx) {
  * boost trace (the last 12 s, the ghost's boost marked) in the middle, five readings under a rule (oil, coolant,
  * gearbox, intake air, lambda), the throttle along the bottom.
  */
+let WIDE_BG = { k: '', c: null };      // the glass with the trace's panel on it, drawn once per size and scale
 function drawWide(cv, s, fx) {
-    const W = cv.w, H = cv.h;
-    background(cv, 28, 252, 480, 40, 26, 140);
+    const W = cv.w, H = cv.h, bmax = s.boostMax || 37;
+    // (the trace: where it goes, its scale)
+    const tx = 214 + 262 + 62, tw = W - 24 - tx, ty = 164, th = 128, tlo = -bmax * 0.35, yv = (v) => ty + th - 6 - clamp((v - tlo) / (bmax - tlo), 0, 1) * (th - 12);
+    const bk = [W, H, MSTYLE.on() ? 'm' : '', cv.hex ? cv.hex.x + ',' + cv.hex.y + LIFT.on : '', bmax].join('|');
+    if (WIDE_BG.k !== bk) {
+        const c = new Canvas(W, H);
+        c.hex = cv.hex;
+        background(c, 28, 252, 480, 40, 26, 140);
+        if (MSTYLE.on()) { c.fill(cutPts(tx, ty, tw, th, 12), [6, 12, 26, 220]); c.stroke(cutPts(tx, ty, tw, th, 12, true), 1.2, [120, 165, 235, 60]); }
+        else c.roundRect(tx, ty, tw, th, 10, '#121418');
+        c.fillRect(tx + 6, Math.round(yv(0)), tw - 12, 1, '#2a2d33');
+        WIDE_BG = { k: bk, c };
+    }
+    cv.put(WIDE_BG.c);
     if (fx.rush > 0) {
         STREAKS.forEach(([y, len, c], i) => {
             const speed = 2.4 + (i % 3) * 0.5, x = W + 40 - ((fx.t * speed / 4 + i * 211) % (W + len * 2 + 80)), ln = len * 1.8;
@@ -802,13 +857,9 @@ function drawWide(cv, s, fx) {
         cv.text('GHOST', gx, base - gh2 - 20, 12, '#ffffff', { align: 'center', font: 'bold', spacing: 0.2 });
     }
     // the trace: boost over the last 12 s
-    const tx = bx + bw + 62, tw = W - 24 - tx, ty = 164, th = 128, now = fx.t || Date.now(), span = 12000;
+    const now = fx.t || Date.now(), span = 12000;
     cv.text('LAST 12 S', tx, 150, 15, '#bdb9b0', { font: 'bold', spacing: 0.3 });
     if (isNum(s.peak)) cv.text('PEAK ' + s.peak.toFixed(pdec(s)), W - 30, 150, 15, GOLD, { align: 'right', font: 'bold', spacing: 0.2 });
-    if (MSTYLE.on()) { cv.fill(cutPts(tx, ty, tw, th, 12), [6, 12, 26, 220]); cv.stroke(cutPts(tx, ty, tw, th, 12, true), 1.2, [120, 165, 235, 60]); }
-    else cv.roundRect(tx, ty, tw, th, 10, '#121418');
-    const lo = -max * 0.35, yv = (v) => ty + th - 6 - clamp((v - lo) / (max - lo), 0, 1) * (th - 12);
-    cv.fillRect(tx + 6, Math.round(yv(0)), tw - 12, 1, '#2a2d33');
     const pts = (s.trace || []).filter((q) => now - q[0] <= span && isNum(q[1])).map((q) => [tx + 6 + (1 - (now - q[0]) / span) * (tw - 12), yv(q[1])]);
     if (pts.length > 1) {
         for (let i = 1; i < pts.length; i++) cv.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 3, GOLD);
@@ -823,7 +874,7 @@ function drawWide(cv, s, fx) {
     [['OIL', s.oil, 120, true], ['COOLANT', s.coolant, 110, true], ['GEARBOX', s.gearbox, 115, true], ['INTAKE AIR', s.iat, 60, true], ['LAMBDA', lam, null, false]].forEach(([n, v, warn, temp], i) => {
         const x = 28 + i * ((W - 56) / 5);
         cv.text(n === 'INTAKE AIR' ? 'INTAKE' : n, x, 348 + dy, 14, '#bdb9b0', { font: 'bold', spacing: 0.25 });
-        if (!temp) { cv.text(hold('cl.lam', isNum(v) ? v.toFixed(2) : '--'), x, 398 + dy, 44, lc, { font: 'num' }); return; }
+        if (!temp) { cv.text(hold('cl.lam', lamT(v)), x, 398 + dy, 44, lc, { font: 'num' }); return; }
         const w2 = cv.text(hold('cl.t5.' + n, isNum(v) ? fmt(s.T(v), 0) : '--'), x, 398 + dy, 44, isNum(v) && v >= warn ? '#ff5a4e' : CREAM, { font: 'num' });
         cv.text(s.tUnit, x + w2 + 5, 398 + dy, 16, '#8c9097');
     });
@@ -846,7 +897,7 @@ function bottomRow(cv, s, W, H) {
     if (s.brake) seg(cv, x1 + 8, y, 18, 14, RED);
     const lam = s.lambda, lc = !isNum(lam) ? '#8c9097' : lam < 0.95 ? GOLD : lam > 1.05 ? '#ff5a4e' : '#3ddc84';
     cv.text('LAMBDA', W - 156, y + 13, 14, '#bdb9b0', { font: 'bold', spacing: 0.3 });
-    cv.text(hold('cl.lam', isNum(lam) ? lam.toFixed(2) : '--'), W - 30, y + 16, 26, lc, { align: 'right', font: 'num' });
+    cv.text(hold('cl.lam', lamT(lam)), W - 30, y + 16, 26, lc, { align: 'right', font: 'num' });
 }
 const GRADE_COL = { A: '#3ddc84', B: GOLD, C: ORANGE, D: '#ff5a4e', F: RED };
 /**
@@ -950,13 +1001,14 @@ function drawFlash(cv, k) {
  * A cluster popup, 600 x 500 (the widget's safe rect): p = { kind: 'start' } for the badge, or
  * { kind: 'warn', title, value, unit, note, colour }.
  */
-function drawPopup(cv, p) {
+function drawPopup(cv, p, glassed) {      // (glassed: the panel's glass is on cv already)
     const W = cv.w, H = cv.h;
-    cv.clear([0, 0, 0, 0]);
+    if (!glassed) cv.clear([0, 0, 0, 0]);
     const ms = MSTYLE.on(), warnC = ms && p.colour === ORANGE ? RED : (p.colour || RED);
     // the app's panel (M look): a warning's stripe in its colour; else the old rounded window
     const redW = p.kind === 'warn' && (!p.colour || p.colour === RED || p.colour === ORANGE);
-    if (!(ms && mPanel(cv, W, H, redW ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
+    if (glassed) mMark(cv, W, H, redW ? [255, 43, 61, 255] : null);
+    else if (!(ms && mPanel(cv, W, H, redW ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
     if (p.kind === 'start') {
         if (!ms) for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
         const M = ART.mark(290), L = ART.line(380);
@@ -1197,20 +1249,29 @@ function drawHudTest(cv) {
     cv.text(W + 'x' + H, W - 6, H - 6, 16, GOLD, { align: 'right', font: 'bold' });
 }
 
+/** The still parts kept for designs other than `design` let go (each is a picture of the widget's size). */
+function forget(design) {
+    if (design !== 'twin') TWIN_BG = { k: '', c: null };
+    if (design !== 'scope') SCOPE_BG = { k: '', c: null };
+    if (design !== 'classic') WIDE_BG = { k: '', c: null };
+    if (design === '' || design === 'twin' || design === 'scope') Object.keys(BG).forEach((k) => { delete BG[k]; });
+}
+
 /* ------------------------------------------------------------------ output */
 
 function start(ctx, src) {
     const { settings, log } = ctx;
     let cr = null, timer = null, connected = false, sizes = {}, lastStatus = '';
     const out = {
-        widget: { layer: 0, cur: null, prev: null, first: true, key: '' },
+        // (kept: drawn again only where it changed, qm_retain.js)
+        widget: { layer: 0, cur: null, prev: null, first: true, key: '', kept: true },
         wings: WINGS.map(() => ({ layer: 0, cur: null, prev: null, first: true, key: '' })),     // the full widget's sides
         glow: { layer: 0, op: -1, sent: false },          // drawn once, shown by opacity
         flash: { layer: 0, op: -1, sent: false },
         shake: '',
         popup: { layer: 0, until: 0, kind: '' },
-        hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
-        guide: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '' },
+        hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '', kept: true },
+        guide: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '', kept: true },
         xHud: { layer: 0, cur: null, prev: null, first: true, key: '' },       // the Christmas easter egg (qm_xmas.js)
         xPop: { layer: 0, cur: null, prev: null, first: true, key: '' },
     };
@@ -1261,15 +1322,16 @@ function start(ctx, src) {
     const trace = [];
     const zuzu = new QMZuzu.Puppet({ log });
     let tqPeak = null, tqDemo = false;      // the drive's highest torque, Nm (Twin dials)
+    let lastDesign = null;
     let widgetAt = 0;
     const layerState = {}, lastRedo = {}, targetState = {};
     /*
      * The watchdog: the HUD (and the widget) were sometimes lost for good (the car took the HUD for navigation or a
      * call and the layer never came back) until the setting was switched off and on. A layer that hasn't been shown
-     * for WATCH_MS, or that the service stalled or refused, is made again (at most once each REDO_MS), and every
-     * FULL_MS the whole picture is sent again in any case.
+     * for WATCH_MS, or that the service stalled or refused, is made again (at most once each REDO_MS), and within
+     * every FULL_MS the whole picture is sent again in any case.
      */
-    const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000, PARK_MS = 30000;
+    const WATCH_MS = 4000, REDO_MS = 8000, FULL_MS = 30000, PARK_MS = 30000, STRIP = 48;
     const SETTLE_MS = [20000, 60000, 120000];      // the HUD's layer made fresh this long after the start (the tick, HUD)
     const EARLY_MS = 300000;               // in the first 5 min, each time the HUD comes up its layer is made fresh
     let startMono = 0;
@@ -1291,6 +1353,17 @@ function start(ctx, src) {
         // (not the iDrive 7 cluster theme's layers, keep: the service keeps their pictures, and the whole tacho face
         // again every 30 s, 1.9 MB, was more than the cluster's link should take for nothing)
         if (keep) return;
+        // (a kept picture: a strip of it at a time, all of it within FULL_MS. The whole of it at once, 2 MB, held up the
+        // cluster's link every 30 s)
+        if (o.kept && o.prev) {
+            if (o.first || (cr && cr.blocked)) return;
+            const n = Math.ceil(o.prev.h / STRIP), gap = now - (o.rollAt || 0);
+            if (gap >= 0 && gap < FULL_MS / n) return;
+            o.rollAt = now; o.roll = ((o.roll || 0) + 1) % n;
+            const q = { x: 0, y: o.roll * STRIP, w: o.prev.w, h: Math.min(STRIP, o.prev.h - o.roll * STRIP) };
+            cr.pixels(o.layer, [q], packRects(o.prev.d, o.prev.w, [q]));
+            return;
+        }
         if (!o.fullAt) o.fullAt = now;
         if (now - o.fullAt > FULL_MS) { o.fullAt = now; o.first = true; o.key = ''; }
     }
@@ -1360,7 +1433,7 @@ function start(ctx, src) {
             targetState[name] = { state, since: was && was.state === state ? was.since : Date.now(), holder: holder || '', reason: reason || '' };
             if (state !== 'shown' && holder && holder !== 'qm_motorsport') log.warn('cluster: ' + name + ' held by ' + holder + (reason ? ' (' + reason + ')' : ''));
             if (o && state === 'shown') { o.first = true; o.key = ''; }
-            if (name === targetNow && state === 'shown') out.wings.forEach((ow) => { if (ow.layer) { ow.first = true; ow.key = ''; } });
+            if (name === targetNow && state === 'shown') out.wings.forEach((ow) => { if (ow.layer) ow.first = true; });
             // the HUD up (at the car's start: Schnimo's layer is usually made while the cluster still boots and the HUD is
             // parked): a layer made before it was shown is made fresh now, as switching the HUD off and on did by hand
             // (the picture could stay slanted and out of place until then)
@@ -1391,7 +1464,7 @@ function start(ctx, src) {
      * the widget and its glow are hidden meanwhile (opacity 0, kept, so they come back at once), not drawn through it.
      */
     // (also before the welcome, when it is on: the widget comes in under it, not a moment before it)
-    const covered = () => !!(out.popup.layer || out.xPop.layer || (!welcomed && settings.get('popupStart') !== false));
+    const covered = () => !!(out.popup.layer || out.popup.next || out.xPop.layer || (!welcomed && settings.get('popupStart') !== false));
     function cover() {
         const o = out.widget, c = covered();
         if (o.layer && cr && o.hid !== c) { try { cr.set(o.layer, { opacity: c ? 0 : 1 }); } catch (e) { /* gone */ } o.hid = c; }
@@ -1428,7 +1501,11 @@ function start(ctx, src) {
             o.first = true; o.key = '';
         }
         if (!o.first && key === o.key) return;
+        // (the service hasn't taken the last frame yet: this one is left out, the next tick draws the newest values. Frames
+        // piled up behind a busy link came out late, and past sixteen changed boxes as whole pictures)
+        if (cr.blocked && !o.first) return;
         o.key = key;
+        if (o.kept) return pushKept(o, draw);
         draw(o.cur);
         if (o.first) { if (cr.pixels(o.layer, null, asBuffer(o.cur.d))) o.first = false; }
         else {
@@ -1436,6 +1513,24 @@ function start(ctx, src) {
             if (rs.length) cr.pixels(o.layer, rs, packRects(o.cur.d, o.cur.w, rs));
         }
         const t = o.prev; o.prev = o.cur; o.cur = t;
+    }
+    /** Layer ref's picture sent whole once more, from the client's own copy of it; false when it has none. */
+    function again(ref) {
+        const l = cr.layers && cr.layers.get ? cr.layers.get(ref) : null;
+        return !!(l && l.have && l.image && cr.pixels(ref, null, l.image));
+    }
+    /** As push, for a picture kept up to date in place: only the parts whose drawing changed are drawn, compared (with
+     *  what was sent last, o.prev) and sent. */
+    function pushKept(o, draw) {
+        if (!o.pic || o.pic.cv !== o.cur) o.pic = new Kept(o.cur);
+        const c = o.cur, R = o.pic.draw(draw, MSTYLE.on() ? 'm' : '');
+        if (o.first) { if (cr.pixels(o.layer, null, asBuffer(c.d))) o.first = false; o.prev.put(c); return; }
+        if (!R.length) return;
+        const rs = changedBoxes(c.d, o.prev.d, c.w, c.h, R.map((q) => [q.y0, q.y1, q.x0, q.x1]));
+        if (!rs.length) return;
+        cr.pixels(o.layer, rs, packRects(c.d, c.w, rs));
+        rs.forEach((q) => { o.prev.clip(q.x, q.y, q.x + q.w, q.y + q.h); o.prev.put(c); });
+        o.prev.clip();
     }
 
     /* ---- the Schnimo cluster theme on iDrive 7 (qm_theme7.js): the panel's layers, made once, then only what changed */
@@ -1506,7 +1601,7 @@ function start(ctx, src) {
         one('revs', M.revs, (cv) => TH.drawMRevs(cv, s), isNum(s.rpm) ? String(Math.round(s.rpm / 50)) : '');
         one('speed', M.speed, (cv) => TH.drawMSpeed(cv, s), [isNum(s.speed) ? Math.round(s.speed) : '', s.vUnit].join('|'));
         one('boost', M.boost, (cv) => TH.drawMBoost(cv, s), [fmt(s.boost, 1), fmt(s.peak, 1), s.demo, s.pUnit].join('|'), [[0, 200], [200, M.boost.h]]);
-        one('lambda', M.lambda, (cv) => TH.drawMLambda(cv, s), [fmt(s.lambda, 2), isNum(s.throttle) ? Math.round(s.throttle) : '', s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : ''].join('|'), [[0, 200], [200, M.lambda.h]]);
+        one('lambda', M.lambda, (cv) => TH.drawMLambda(cv, s), [lamT(s.lambda), isNum(s.throttle) ? Math.round(s.throttle) : '', s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : ''].join('|'), [[0, 200], [200, M.lambda.h]]);
         one('left', M.left, (cv) => TH.drawSide(cv, s, 'left'), [fmt(s.oil, 0), fmt(s.coolant, 0), s.tUnit].join('|'), [[0, 220], [220, M.left.h]]);
         one('right', M.right, (cv) => TH.drawSide(cv, s, 'right'), [fmt(s.gearbox, 0), fmt(s.iat, 0), s.tUnit].join('|'), [[0, 220], [220, M.right.h]]);
         watch(th.face, 'panel', now, true);
@@ -1522,7 +1617,7 @@ function start(ctx, src) {
         push(th.bg, 'panel', TH.drawRaceBg, 'rbg', [[0, 360]], { x: 0, y: 0, w: TH.LAYOUT.W, h: TH.LAYOUT.H }, 'content', 0);
         one('face', R.face, (cv) => TH.drawRaceFace(cv, o), fk, null, 1);
         const rowBands = [0, 1, 2, 3, 4].map((i) => [R.rows[i] - 50 - R.left.y, R.rows[i] + 50 - R.left.y]);
-        one('left', R.left, (cv) => TH.drawRaceSide(cv, s, 'left'), [isNum(s.ambient) ? Math.round(s.ambient) : '', fmt(s.iat, 0), fmt(s.boost, 1), isNum(s.torque) ? Math.round(s.torque) : '', fmt(s.lambda, 2), s.tUnit, s.pUnit].join('|'), rowBands, 2);
+        one('left', R.left, (cv) => TH.drawRaceSide(cv, s, 'left'), [isNum(s.ambient) ? Math.round(s.ambient) : '', fmt(s.iat, 0), fmt(s.boost, 1), isNum(s.torque) ? Math.round(s.torque) : '', lamT(s.lambda), s.tUnit, s.pUnit].join('|'), rowBands, 2);
         one('right', R.right, (cv) => TH.drawRaceSide(cv, s, 'right'), [isNum(s.throttle) ? Math.round(s.throttle) : '', fmt(s.coolant, 0), fmt(s.oil, 0), fmt(s.gearbox, 0), fmt(s.peak, 1), s.tUnit, s.pUnit].join('|'), rowBands, 2);
         one('centre', R.centre, (cv) => TH.drawRaceCentre(cv, s, flash), [isNum(s.rpm) ? Math.round(s.rpm / 50) : '', isNum(s.speed) ? Math.round(s.speed) : '', s.gear, s.vUnit, s.demo, shift ? flash : ''].join('|'), [[0, 70], [70, 200], [200, R.centre.h]], 3);
         // the needle: an effect layer the renderer turns, over everything
@@ -1566,7 +1661,7 @@ function start(ctx, src) {
         push(th.gear, 'panel', (cv) => TH.drawGear(cv, s, flash), [s.gear, isNum(s.rpm) ? Math.round(s.rpm / 50) : '', shift ? flash : ''].join('|'), [[0, hb / 2], [hb / 2, hb]], L.gearBox, 'content', 4);
         canv(th.centre, L.centre.w, L.centre.h);
         const lit = isNum(s.rpm) && s.rpm >= o.red * 0.6 ? Math.min(12, Math.ceil((s.rpm - o.red * 0.6) / (o.red * 0.4) * 12)) : 0;
-        const ck = [lit, shift ? flash : '', fmt(s.boost, 1), fmt(s.peak, 1), fmt(s.lambda, 2), isNum(s.throttle) ? Math.round(s.throttle) : '', s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', s.demo, s.pUnit].join('|');
+        const ck = [lit, shift ? flash : '', fmt(s.boost, 1), fmt(s.peak, 1), lamT(s.lambda), isNum(s.throttle) ? Math.round(s.throttle) : '', s.ghost && isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : '', s.demo, s.pUnit].join('|');
         push(th.centre, 'panel', (cv) => TH.drawCentre(cv, s, flash), ck, [[0, 176], [176, 214], [214, 380], [380, 500], [500, L.centre.h]], L.centre, 'content', 2);
         canv(th.bottom, L.bottom.w, L.bottom.h);
         push(th.bottom, 'panel', (cv) => TH.drawBottom(cv, s), [fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), fmt(s.iat, 0), s.tUnit].join('|'), [[0, L.bottom.h]], L.bottom, 'content', 2);
@@ -1612,7 +1707,7 @@ function start(ctx, src) {
         one('brand', Q.brand, TH.mdBrand, 'brand');
         const bv = hold('c7.boost', isNum(s.boost) ? s.boost.toFixed(1) : '--', 400), pk = fmt(s.peak, 1), hot = isNum(s.boost) && s.boost > max * 0.89;
         one('boost', Q.boost, (cv) => TH.mdBoost(cv, s, bv, pk), [bv, pk, s.pUnit, hot].join('|'), [[0, 50], [50, Q.boost.h]]);
-        const lam = hold('c7.lam', fmt(s.lambda, 2)), ls = isNum(s.lambda) ? (s.lambda < 0.95 ? 'r' : s.lambda > 1.05 ? 'l' : 'o') + (s.lambda < 0.75 || s.lambda > 1.15 ? '!' : '') : '';
+        const lam = hold('c7.lam', lamT(s.lambda)), ls = isNum(s.lambda) ? (s.lambda < 0.95 ? 'r' : s.lambda > 1.05 ? 'l' : 'o') + (s.lambda < 0.75 || s.lambda > 1.15 ? '!' : '') : '';
         one('bdet', Q.bdet, (cv) => TH.mdBdet(cv, s, lam), lam + '|' + ls);
         TH.mdTiles(s).forEach((it, i) => {
             const v = it[1], st = TH.mdTileState(v, it[2], it[4]);
@@ -1627,19 +1722,33 @@ function start(ctx, src) {
 
     /** Show popup p for ms (the cluster shows the target by itself); drop it when its time is up. */
     function showPopup(p, ms) {
-        const o = out.popup;
-        if (o.layer) drop(o);
-        const cv = new Canvas(WIDGET.w, WIDGET.h), G = popG();
-        drawPopup(cv, p);
-        o.target = popT();
-        o.layer = cr.image({ target: o.target, klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
-        cr.pixels(o.layer, null, asBuffer(cv.d));
-        o.until = Date.now() + ms; o.kind = p.kind + (p.title ? ':' + p.title : '');
-        log.info('cluster: popup ' + o.kind);
+        const o = out.popup, ms0 = MSTYLE.on();
+        if (o.busy) return;
+        // (on its glass, made ready by qm_pics.js: asked for again each tick until it is there, a moment)
+        const px = ms0 ? glass(WIDGET.w, WIDGET.h, null, false) : null;
+        if (ms0 && !px && !waited(WIDGET.w, WIDGET.h, null, false)) { if (!o.next || o.next[0] !== p) o.next = [p, ms, mono()]; return; }
+        // (its words and numbers a band at a time, a moment later: drawn in one go, the first one of a kind held up
+        // everything, just as a pull ends)
+        const cv = px ? Canvas.of(WIDGET.w, WIDGET.h, px) : new Canvas(WIDGET.w, WIDGET.h);
+        o.next = [p, ms, mono()]; o.busy = true;
+        Pics.steps(inBands(cv, (c) => drawPopup(c, p, !!px), 32), safe('popup', (err) => {
+            o.busy = false; o.next = null;
+            if (err || !cr || !connected) { if (err) log.warn('cluster: popup: ' + (err.stack || err)); return; }
+            if (o.layer) drop(o);
+            const G = popG();
+            o.target = popT();
+            o.layer = cr.image({ target: o.target, klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
+            cr.pixels(o.layer, null, asBuffer(cv.d));
+            o.until = Date.now() + ms; o.kind = p.kind + (p.title ? ':' + p.title : '');
+            log.info('cluster: popup ' + o.kind);
+            cover();
+        }));
     }
     function popups(w, s, now) {
         const o = out.popup;
         if (o.layer && now > o.until) drop(o);
+        if (o.next && mono() - o.next[2] > WAIT_MS + 2000) o.next = null;       // (the cluster was away meanwhile: too late)
+        if (o.next) { showPopup(o.next[0], o.next[1]); return; }
         // the welcome: each time the app starts, a moment after the cluster connects: the badge on the cluster and
         // the plain wordmark big on the HUD, 4 s, together
         if (!welcomed && connectedAt && now - connectedAt > 1500 && !o.layer) {
@@ -1699,7 +1808,8 @@ function start(ctx, src) {
         connect();
         if (!connected) return;
         themeOn = id7 && w.theme && !!sizes.panel;
-        const s = src.data(w.widget || w.hud !== 'off' || w.guide !== 'off'), now = Date.now();
+        // (the second: what the widget, or iDrive 7's whole design, shows from the engine unit is kept up to date)
+        const s = src.data(w.widget || themeOn || w.hud !== 'off' || w.guide !== 'off', w.widget || themeOn), now = Date.now();
         popups(w, s, now);
         cover();
 
@@ -1718,11 +1828,15 @@ function start(ctx, src) {
         // cluster widget: the picture, its glow (opacity by boost) and the blow-off flash, the shake as an offset
         if (themeOn) themeFrame(s, now);
         else if (th.on) themeDrop();
-        if (w.widget && !themeOn) {
+        lastS = s;
+        // the widget's glass first (a moment, qm_pics.js): the widget comes with it; a new size, or the full shape in the
+        // cluster's other layout (LIFT), once its own is there
+        const lift = !sportLayout(s), glassOk = w.widget && !themeOn && backReady(geo(), lift);
+        if (glassOk) LIFT.on = lift;
+        if (w.widget && !themeOn && (glassOk || out.widget.layer)) {
             const o = out.widget;
             // the size changed (setting clusterSize): the widget's layers made again at the new size
-            lastS = s;
-            const G1 = geo();
+            const G1 = glassOk ? geo() : geoNow;
             const T1 = wTarget();
             // the same size somewhere else (the big widget following the cluster's layout): only moved, nothing redrawn
             if (G1 !== geoNow && T1 === targetNow && geoNow && G1.w === geoNow.w && G1.h === geoNow.h && o.layer) {
@@ -1743,10 +1857,10 @@ function start(ctx, src) {
             s.tqPeak = tqPeak;
             s.trace = trace;
             s.design = settings.get('clusterDesign') || 'classic';
-            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', fmt(s.lambda, 2), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, predKey(s), LIFT.on, s.demo, s.pUnit, s.tUnit].join('|');
+            if (s.design !== lastDesign) { lastDesign = s.design; forget(s.design); }
+            const key = [s.design, s.design === 'race' ? s.gear : '', s.ghost ? [isNum(s.ghost.delta) ? Math.round(s.ghost.delta * 50) : 'g', fmt(s.ghost.boost, pdec(s))].join(',') : '', fmt(s.boost, pdec(s)), isNum(s.rpm) ? Math.round(s.rpm / 50) : '', fmt(s.peak, pdec(s)), isNum(s.throttle) ? Math.round(s.throttle / 4) : '', lamT(s.lambda), !!s.brake, isNum(s.rpm) && s.rpm >= (s.red || 7000) ? Math.floor(now / 120) % 2 : '', fmt(s.oil, 0), fmt(s.coolant, 0), fmt(s.gearbox, 0), rush > 0 ? Math.floor(now / FRAME_MS) : 0, Math.round(rush * 10), psst, predKey(s), LIFT.on, s.demo, s.pUnit, s.tUnit].join('|');
             // (Twin dials and Scope: also torque, power and intake air; the Scope's cursor five times a second)
             const look = s.design === 'twin' || s.design === 'scope' ? [s.design === 'scope' ? Math.floor(now / 200) : '', isNum(s.torque) ? Math.round(s.torque / 2) : '', isNum(s.power) ? Math.round(s.power) : '', isNum(tqPeak) ? Math.round(tqPeak) : '', s.tqUnit, s.powerU, fmt(s.iat, 0)].join(',') : '';
-            LIFT.on = !sportLayout(s);
             const zz = s.design === 'zuzu' && !coolView();
             if (s.zuzu) s.zuzu.line = zuzu.say(s);
             const zk = zz && s.zuzu ? [s.zuzu.line, s.zuzu.level, s.zuzu.hearts, s.zuzu.energy].join(',') : '';
@@ -1776,12 +1890,24 @@ function start(ctx, src) {
                 WINGS.forEach((wg, i) => {
                     const ow = out.wings[i];
                     if (!ow.layer && Date.now() - widgetAt < 1500) return;
-                    if (!ow.cur) { ow.cur = new Canvas(wg.w, wg.h); ow.prev = new Canvas(wg.w, wg.h); }
-                    push(ow, targetNow, (cv) => hexPaint(cv, wg.x, wg.y), 'wing' + LIFT.on, [[0, wg.h]], wg);
+                    // (still: its canvas only while it is drawn and sent, whole)
+                    const wk = 'wing' + LIFT.on;
+                    if (ow.layer && ow.first && ow.key === wk && again(ow.layer)) ow.first = false;      // (shown again: the picture the link keeps)
+                    if (!ow.layer || ow.first || ow.key !== wk) {
+                        const px = MSTYLE.on() ? glass(wg.w, wg.h, wg, LIFT.on) : null;
+                        if (px || !MSTYLE.on() || waited(wg.w, wg.h, wg, LIFT.on)) {
+                            ow.first = true; ow.cur = px ? Canvas.of(wg.w, wg.h, px) : new Canvas(wg.w, wg.h);
+                            push(ow, targetNow, (cv) => { if (!px) hexPaint(cv, wg.x, wg.y); }, wk, null, wg);
+                            ow.cur = ow.prev = null;
+                        }
+                    }
                     watch(ow, targetNow, now, true);
                 });
             } else out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
-        } else { zzAt = null; if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); }
+        } else if (!w.widget || themeOn) {
+            zzAt = null; if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
+            if (out.widget.cur) { out.widget.cur = out.widget.prev = out.widget.pic = null; forget(''); }      // (off: its pictures' memory back)
+        }
 
         // HUD
         if (w.hud !== 'off') {
@@ -1833,7 +1959,7 @@ function start(ctx, src) {
         if (xmasAt) eggFrame(now);
     });
 
-    timer = setInterval(tick, FRAME_MS);
+    timer = setInterval(src.timed ? src.timed('cluster', tick) : tick, FRAME_MS);
     if (timer.unref) timer.unref();
     const zzTimer = setInterval(() => { if (zzAt) zuzuFrame(); }, 40);
     if (zzTimer.unref) zzTimer.unref();

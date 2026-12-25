@@ -33,13 +33,14 @@ let OFFX = 0;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 // bars glide to a new value instead of jumping (the kit's spring, quick)
 const SM = (k, v) => require('./kit/gauges').smooth(k, v, 12);
+const { lam: lamT, isCut } = require('./qm_hold');
 const hold = require('./qm_hold').txt;      // steady numbers: digits change at most every 200 ms (bars stay live)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d) : '--');
 
 function panel(cv, x, y, w, h) {
     const k = 22;
-    if (require('./qm_mglass').glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
+    if (MGL.glass(cv, x, y, w, h, k)) return;     // M Sport: deep-blue glass
     cv.fill([[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x + k, y + h], [x, y + h - k]], PANEL);
     cv.fillRect(x, y, 96, 3, GOLD);
 }
@@ -87,20 +88,53 @@ function card(cv, x, y, w, h, o) {
     }
 }
 
-/* ---- the pictures (GPU: sent once by id; software: drawn) ---- */
+/* ---- the pictures (GPU: made ready out of the way, qm_pics.js, and sent once by id; software: drawn) ---- */
 const sent = {};
+const MGL = require('./qm_mglass');
 function pic(cv, id, key, a, x, y, w, h) {
     let art;
     try { art = require('./qm_live_art'); } catch (e) { return false; }
-    const p = art.pic(key, a);
-    if (!p) return false;
+    if (!a) return false;
     if (typeof cv.image === 'function') {
-        if (!sent[id]) { require('./kit/record').setImage(ID + id, p.w, p.h, p.d); sent[id] = true; }
+        if (!sent[id]) { MGL.lazy(ID + id, a.w, a.h, 'live.' + key, art.job(a)); sent[id] = true; }
         cv.image(ID + id, x, y, w, h);
         return true;
     }
-    if (typeof cv.drawImage === 'function') { cv.drawImage(p.d, p.w, p.h, x, y, w, h); return true; }
+    const p = art.pic(key, a);
+    if (p && typeof cv.drawImage === 'function') { cv.drawImage(p.d, p.w, p.h, x, y, w, h); return true; }
     return false;
+}
+/** One of a set in the same place (the wheel's turn, the heat's step, the arm's position): until it is ready the one
+ *  shown there last stays, so nothing blinks. st.last: { place: id }. */
+function oneOf(cv, st, place, id, draw) {
+    draw(id);
+    if (typeof cv.image !== 'function') return;
+    const L = st.last || (st.last = {});
+    if (MGL.has(ID + id)) L[place] = id;
+    else if (L[place] != null && L[place] !== id && MGL.has(ID + L[place])) draw(L[place]);
+}
+/* the arm in the hot side's colours: a few ids used in turn (55 positions and steps in all), the one used longest ago
+ * takes the next one's picture */
+const ARM_ID = 0x100, ARMS = 8, arms = [];      // arms[i]: { key, at }
+let armSeq = 0;
+function armId(ai, hl, A, H) {
+    const key = ai + ':' + hl;
+    let i = arms.findIndex((q) => q && q.key === key);
+    if (i < 0) {
+        i = arms.length < ARMS ? arms.length : arms.reduce((b, q, j) => (q.at < arms[b].at ? j : b), 0);
+        arms[i] = { key, at: 0 };
+        MGL.lazy(ID + ARM_ID + i, A.w, A.h, 'live.ta' + key, armJob(ai, hl, A, H));
+    }
+    arms[i].at = ++armSeq;
+    return ARM_ID + i;
+}
+function armJob(ai, hl, A, H) {
+    const a = A.frames[ai], P = require('./qm_pics'), data = require('./qm_live_art').data;
+    return { size: A.w * A.h * 4, load: (cb) => P.inflate(a, data, cb), make: function* (idx) {
+        const s = yield* P.unpack(a, idx, data), d = new Uint8Array(s.length);
+        for (let o = 0; o < s.length; o += 16384) { heatPx(s, H.lv[hl - 1], H.ramp, d, o, Math.min(s.length, o + 16384)); yield; }
+        return d;
+    } };
 }
 function artOf() { try { return require('./qm_live_art'); } catch (e) { return null; } }
 /** Fit a base of bw x bh in the box: { x, y, k }. */
@@ -185,10 +219,10 @@ function phaseOf(d) {
 /* the hot side's glow: the same recolour qm_live_art's heat steps were made with, for the wastegate arm's pictures
  * (drawn over the heat, so they must glow alike): copper-coloured metal takes a blackbody colour by its brightness */
 const armHot = {};
-let armGen = 0;       // (goes up when the pictures were let go: the arm's is sent again)
-function heatPx(src, lv, ramp) {
-    const s = lv[0], kb = lv[1], d = new Uint8Array(src.length);
-    for (let o = 0; o < src.length; o += 4) {
+function heatPx(src, lv, ramp, d, from, to) {
+    const s = lv[0], kb = lv[1];
+    d = d || new Uint8Array(src.length);
+    for (let o = from || 0, e = to || src.length; o < e; o += 4) {
         const R = src[o], G = src[o + 1], B = src[o + 2], lum = 0.3 * R + 0.59 * G + 0.11 * B;
         const m = clamp(((R - B) - 5) / 16, 0, 1) * clamp((lum - 35) / 30, 0, 1), w = s * m;
         d[o + 3] = 255;
@@ -288,20 +322,26 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         const k = F.k;
         if (pic(cv, 0, 'tb', base, F.x, F.y, base.w * k, base.h * k)) {
             const H = T.heat;
-            if (H && hl > 0) pic(cv, 0x50 + hl - 1, 'th' + hl, H.levels[hl - 1], F.x + H.x * k, F.y + H.y * k, H.w * k, H.h * k);
+            const heatAt = (id) => pic(cv, id, 'th' + (id - 0x4f), H.levels[id - 0x50], F.x + H.x * k, F.y + H.y * k, H.w * k, H.h * k);
+            if (H && hl > 0) oneOf(cv, st, 'heat', 0x50 + hl - 1, heatAt); else if (st.last) st.last.heat = null;
             const W = T.wheel, list = set === 2 ? (W.blur2 || W.blur) : set === 1 ? W.blur : W.frames, n = list.length,
                 i = Math.floor(((st.wheel * 9) % 1) * n) % n;     // each set: one blade's turn (the 9 blades are alike)
-            pic(cv, (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x60) + i, (set === 2 ? 'twc' : set === 1 ? 'twb' : 'tw') + i, list[i], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k);
+            const wheelAt = (id) => { const c = id >= 0x60 ? [W.frames, 'tw', id - 0x60] : id >= 0x40 ? [W.blur2 || W.blur, 'twc', id - 0x40] : [W.blur, 'twb', id - 0x20]; pic(cv, id, c[1] + c[2], c[0][c[2]], F.x + W.x * k, F.y + W.y * k, W.w * k, W.h * k); };
+            oneOf(cv, st, 'wheel', (set === 2 ? 0x40 : set === 1 ? 0x20 : 0x60) + i, wheelAt);
             const A = T.arm, ai = Math.round(clamp(isNum(st.wg) ? st.wg : 0, 0, 100) / 10);
-            if (H && hl > 0 && (typeof cv.image === 'function' || typeof cv.drawImage === 'function')) {
-                // the arm glowing like the housing under it: worked out once per position and step, sent as one picture
+            const armAt = (id) => { if (id < ARM_ID) pic(cv, id, 'ta' + (id - 0x30), A.frames[id - 0x30], F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k); else cv.image(ID + id, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k); };
+            if (H && hl > 0 && typeof cv.image === 'function') oneOf(cv, st, 'arm', armId(ai, hl, A, H), armAt);      // (glowing like the housing under it)
+            else if (H && hl > 0 && typeof cv.drawImage === 'function') {
+                // (worked out once per position and step)
                 const key = ai + ':' + hl, art2 = require('./qm_live_art');
                 if (!armHot[key]) { const p = art2.pic('ta' + ai, A.frames[ai]); if (p) armHot[key] = heatPx(p.d, H.lv[hl - 1], H.ramp); }
-                if (armHot[key] && typeof cv.image === 'function') {
-                    if (st.armKey !== key || st.armGen !== armGen) { require('./kit/record').setImage(ID + 0x3f, A.w, A.h, armHot[key]); st.armKey = key; st.armGen = armGen; }
-                    cv.image(ID + 0x3f, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
-                } else if (armHot[key]) cv.drawImage(armHot[key], A.w, A.h, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
-            } else pic(cv, 0x30 + ai, 'ta' + ai, A.frames[ai], F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
+                if (armHot[key]) cv.drawImage(armHot[key], A.w, A.h, F.x + A.x * k, F.y + A.y * k, A.w * k, A.h * k);
+            } else oneOf(cv, st, 'arm', 0x30 + ai, armAt);
+            if (o.allPics && typeof cv.image === 'function') {      // every picture this page can show (makes them ready ahead)
+                W.frames.forEach((q, j) => wheelAt(0x60 + j)); W.blur.forEach((q, j) => wheelAt(0x20 + j)); (W.blur2 || []).forEach((q, j) => wheelAt(0x40 + j));
+                if (H) H.levels.forEach((q, j) => heatAt(0x50 + j));
+                A.frames.forEach((q, j) => { armAt(0x30 + j); if (H) H.levels.forEach((q2, l) => armAt(armId(j, l + 1, A, H))); });
+            }
             drawFlow(cv, F, T.flow, d, st, st.wg, heat);
         } else F = null;
     }
@@ -317,7 +357,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         L('mouth', -200, -24, 'CHARGE AIR · IAT', fmt(o.T(d.iat), 0) + o.tU, [34, 211, 238]);
         L('inlet', -300, 40, 'AIR IN', fmt(o.T(d.ambient), 0) + o.tU + (isNum(pr) ? '  ·  ' + pr.toFixed(2) + ' : 1' : ''), [147, 197, 253]);
         L('wg', 34, -40, st.wgReal ? 'WASTEGATE' : 'WASTEGATE · EST', isNum(st.wg) ? Math.round(st.wg) + ' % open' : '--', [255, 122, 26]);
-        L('exhaust', 285, 52, 'EXHAUST · LAMBDA', fmt(d.lambda, 2), [229, 23, 47]);
+        L('exhaust', 285, 52, 'EXHAUST · LAMBDA', lamT(d.lambda), [229, 23, 47]);
         L('shaft', 190, 96, 'SHAFT · CALC', isNum(N) ? Math.round(N / 1000) + 'k rpm' : '--', [238, 232, 220]);
     }
     // left: what goes in (boost and its target, pressure ratio, intake air, oil to the turbo)
@@ -338,7 +378,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
         color: isNum(diff) && !onT ? ORANGE : CREAM, center: isNum(diff) ? diff / 0.5 : null, barColor: onT ? GREEN : ORANGE,
         sub: !isNum(diff) ? (isNum(d.boost) ? 'no target from this engine unit' : '') : onT ? 'on target' : diff > 0 ? 'over target' : 'under target' });
     const lam = d.lambda, lean = isNum(lam) && lam > 0.92 && isNum(d.boost) && d.boost > 0.6;
-    card(cv, c2.x, Y(3), c2.w, ch, { label: 'LAMBDA', value: fmt(lam, 2), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? '' : lean ? 'lean under boost' : lam < 0.95 ? 'rich · full power' : 'stoich' });
+    card(cv, c2.x, Y(3), c2.w, ch, { label: 'LAMBDA', value: lamT(lam), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? (isCut() ? 'fuel cut' : '') : lean ? 'lean under boost' : lam < 0.95 ? 'rich · full power' : 'stoich' });
 }
 
 /* ---------------- PORT ---------------- */
@@ -500,7 +540,7 @@ function drawPort(cv, t, d, st, o, box, cols) {
         const lines = ['Direct injection only:', 'the DI rail is on the left.', 'Port kit (ReFlex via MHD)?', 'Settings > Live view.'];
         lines.forEach((l, i) => cv.text(l, c2.x + 20, c2.y + 104 + i * 19, 14, i < 2 ? CREAM : DIM));
         const lam = d.lambda;
-        card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'LAMBDA', value: fmt(lam, 2), bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: GREEN });
+        card(cv, c2.x, c2.y + hk + gap, c2.w, rh, { label: 'LAMBDA', value: lamT(lam), bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: GREEN });
         card(cv, c2.x, c2.y + hk + rh + 2 * gap, c2.w, rh, { label: 'INTAKE AIR (IAT)', value: fmt(o.T(d.iat), 0), unit: o.tU, bar: isNum(d.iat) ? (d.iat + 10) / 80 : null, barColor: CYAN });
         return;
     }
@@ -560,7 +600,7 @@ function drawLive(cv, t, d, st, G, L, o) {     // t: seconds (the animations' cl
 function release() {
     const R = require('./kit/record');
     Object.keys(sent).forEach((id) => { R.dropImage(ID + +id); delete sent[id]; });
-    R.dropImage(ID + 0x3f); armGen++;
+    arms.forEach((q, i) => R.dropImage(ID + ARM_ID + i)); arms.length = 0;
     Object.keys(armHot).forEach((k) => delete armHot[k]);
     const art = artOf(); if (art && art.release) art.release();
 }

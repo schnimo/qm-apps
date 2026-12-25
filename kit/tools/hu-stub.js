@@ -221,18 +221,27 @@ function liveUi(hu, displayOf, softImage) {
 /** mgu.js ctx.loop: once per renderer tick while the GPU renderer shows the screen, else about fps a second. */
 // (a copy: must match ctx.loop in kit/runtime/mgu.js runInner, minus its gc and timing details)
 function liveLoop(hu) {
-    return (stateName, fps, fn) => {
+    return (stateName, fps, fn, opts) => {
         const { ui, display, log } = hu;
-        let timer = null, on = false, running = false, frames = 0, spent = 0;
+        let timer = null, on = false, running = false, frames = 0, spent = 0, lastT = 0;
+        const gpuGap = opts && opts.gpuFps ? 1000 / opts.gpuFps : 0, gpuIdle = (opts && opts.gpuIdleMs) || 16;
         const gpuOn = () => display.active(stateName);
+        const loopNow = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; }, FRAME_MAX_MS = 15000;
+        let round = 0, began = 0;
         const tick = async () => {
             timer = null;
             if (!on || running) return;
+            if (gpuGap && gpuOn()) {
+                const wait = lastT + gpuGap - loopNow();
+                if (wait > 1) { timer = setTimeout(tick, wait); return; }
+            }
+            lastT = loopNow();
             running = true;
-            const t0 = Date.now();
+            const t0 = began = loopNow(), mine = ++round;
             try { await fn(); } catch (e) { log.error('loop ' + stateName, e); }
+            if (mine !== round) return;
             running = false;
-            const dt = Date.now() - t0;
+            const dt = loopNow() - t0;
             frames++; spent += dt;
             if (frames % (gpuOn() ? 600 : 100) === 0) {
                 log.info('loop ' + stateName + ': ' + (spent / (gpuOn() ? 600 : 100)).toFixed(1) + ' ms per frame in JS' + (gpuOn() ? ' (GPU renderer)' : ' (software, asked for ' + fps + ' fps)'));
@@ -243,7 +252,7 @@ function liveLoop(hu) {
         const schedule = (dt) => {
             if (!on || timer !== null || running) return;
             // the renderer ticks when it can take the next frame; 250 ms is the safety net if none comes
-            if (gpuOn()) timer = setTimeout(tick, display.gpu.waiting ? 250 : 16);
+            if (gpuOn()) timer = setTimeout(tick, display.gpu.waiting ? 250 : gpuIdle);
             else timer = setTimeout(tick, Math.max(15, 1000 / fps - (dt || 0)));
         };
         display.onTick(() => {
@@ -251,6 +260,12 @@ function liveLoop(hu) {
             if (timer !== null) { clearTimeout(timer); timer = null; }
             if (gpuOn()) tick(); else schedule(0);
         });
+        const over = setInterval(() => {
+            if (!on || !running || loopNow() - began < FRAME_MAX_MS) return;
+            log.warn('loop ' + stateName + ': a frame not finished after ' + FRAME_MAX_MS / 1000 + ' s, going on with the next');
+            round++; running = false; schedule(0);
+        }, 5000);
+        if (over.unref) over.unref();
         const set = (v) => {
             on = v;
             if (on && timer === null && !running) timer = setTimeout(tick, 0);

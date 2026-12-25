@@ -109,7 +109,7 @@ class HudClaim {
     static others(id) {
         let names = [];
         try { names = fs.readdirSync(DIR); } catch (e) { return []; }
-        const now = Date.now();
+        const now = new Date().getTime();       // (compared with the files' own times: the time of day)
         return names.filter((n) => {
             // .tmp: a claim being written; <id>.u<uid>: this app's own, under a reinstall's new user
             if (n === id || n.endsWith(STANDING) || n.endsWith('.tmp') || new RegExp('^' + id.replace(/\W/g, '\\$&') + '\\.u\\d+$').test(n)) return false;
