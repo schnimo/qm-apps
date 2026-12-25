@@ -3,12 +3,14 @@
  * qm_mem.js - the app's memory kept under the platform's limit (app.json "memoryKB"): MainApp stops an app that goes
  * over it ("shutdown requested by MainApp", then "exit code 0 rss=227MB": Schnimo 1.2.3 on an M340i, limit 192 MB).
  * Node 8 frees big buffers late, so the memory in use is mostly rubbish not collected yet. Every 5 s: over SOFT, a full
- * collection (at most every 20 s: it takes a moment); still over HARD, what can be drawn again is let go too.
+ * collection (at most every 20 s: it takes a moment); still over HARD after it, what can be drawn again is let go too.
+ * One that brings little (Node 8 keeps memory it once had) is not repeated for a while: collecting and drawing the
+ * pictures again every 20 s is felt as stutter on every page. Only new growth, or RETRY, brings the next one.
  * And once the app's screen has been hidden for HIDDEN (o.shown() says; the cluster and the HUD go on), o.hidden's
  * functions let its big pictures go, then a collection; o.back() runs when the screen is seen again.
  *   const m = watch({ log, limitMB, release: [fn, ...], shown, hidden: [fn, ...], back });   m.stop()
  */
-const EVERY = 5000, GAP = 20000, HIDDEN = 60000;
+const EVERY = 5000, GAP = 20000, HIDDEN = 60000, RETRY = 120000, GROWN = 12;
 let gcFn;
 function collector() {
     if (gcFn !== undefined) return gcFn;
@@ -19,7 +21,7 @@ function collector() {
 const rss = () => Math.round(process.memoryUsage().rss / 1048576);
 function watch(o) {
     const log = o.log || { info() {}, warn() {} }, limit = o.limitMB || 192, soft = Math.round(limit * 0.5), hard = Math.round(limit * 0.72);
-    let last = 0, top = 0, told = 0, seen = Date.now(), gone = false;
+    let floor = 0, freed = 0, last = 0, top = 0, told = 0, seen = Date.now(), gone = false;
     const run = (l) => (l || []).forEach((f) => { try { f(); } catch (e) { log.warn('memory: ' + (e && e.message)); } });
     const timer = setInterval(() => {
         const now = Date.now(), m = rss();
@@ -32,12 +34,15 @@ function watch(o) {
                 return;
             }
         }
-        if (m <= soft || (now >= last && now - last < GAP)) { if (m > top) top = m; return; }
+        if (m <= soft || (now >= last && (now - last < GAP || (now - last < RETRY && m < floor + GROWN)))) { if (m > top) top = m; return; }
         last = now;
         const gc = collector(), t0 = Date.now();
-        if (m > hard) run(o.release);
         if (gc) gc();
-        const a = rss();
+        let a = rss();
+        const m1 = a;
+        // (the pictures: again only after growth, when letting them go did not help the last time)
+        if (a > hard && (!freed || a > freed + GROWN)) { run(o.release); if (gc) gc(); a = rss(); freed = a > m1 - 8 ? a : 0; }
+        floor = a;
         // (the log: the first time, then when it reaches a new high)
         if (!told || m > told + 10) { told = m; log.info('memory: ' + m + ' MB of ' + limit + (gc ? ', ' + a + ' after collecting (' + (Date.now() - t0) + ' ms)' : ', no collector')); }
     }, EVERY);

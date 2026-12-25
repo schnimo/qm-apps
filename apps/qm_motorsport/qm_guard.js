@@ -30,7 +30,7 @@ function WRITES(target, sid, data) {
     const t = (target | 0) & 0xFFFF, d = Array.prototype.slice.call(data || []);
     if (t === 0x12 && (sid & 0xFF) === 0x23) {
         const at = ((d[1] << 24) | (d[2] << 16) | (d[3] << 8) | d[4]) >>> 0, n = (d[5] << 8) | d[6];
-        return d.length === 7 && d[0] === 0x24 && n >= 1 && n <= 0x40 && at >= AREA.from && at + n <= AREA.to;
+        return d.length === 7 && d[0] === 0x24 && n >= 1 && n <= 0x100 && at >= AREA.from && at + n <= AREA.to;
     }
     if (t === 0x12 && (sid & 0xFF) === 0x2C) {
         if (d[1] !== 0xF3 || (d[2] !== 0x01 && d[2] !== 0x03)) return false;

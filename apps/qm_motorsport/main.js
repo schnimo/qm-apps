@@ -1117,10 +1117,19 @@ mgu.run({
             if (usingDemo()) return tune.tuner === 'mhd' ? { active: 58, sensor: 60 } : null;
             return tune.tuner === 'mhd' && mhdEth && Date.now() - mhdEthT < 45000 && (mhdEth.active || mhdEth.sensor) ? mhdEth : null;
         };
+        /** Why there is no ethanol value with an MHD tune, in plain words (null: nothing to say). */
+        const ethWhy = () => {
+            const mm = tune.tuner === 'mhd' && tune.link && tune.link.available ? mhdMemory(tune.link) : null;
+            if (!mm || mm.known === null) return null;
+            if (!mm.known || !mm.flex) return 'not known for this engine software';
+            return mhdEth && Date.now() - mhdEthT < 45000 ? 'MHD reports 0 %: no flex fuel' : null;
+        };
         mhdTurn = () => {
             const now = Date.now();
             if (stopAllOn || usingDemo() || tune.tuner !== 'mhd' || !tune.link || !tune.link.available || tune.busy) return null;
-            if (finder.due(now)) return () => finder.sweep(() => { const d = data(); return { rpm: d.rpm, boost: d.boost, throttle: d.throttle, speed: d.speed, lpfp: d.lpfp, ethanol: ethNow() ? ethNow().sensor : d.ethanol }; }).then(() => { if (!finder.on && settings.get('mhdFind')) settings.set('mhdFind', false, 'app'); });
+            // (not during a recording: the link is its own)
+            const find = () => { const d = data(); return { rpm: d.rpm, boost: d.boost, throttle: d.throttle, speed: d.speed, lpfp: d.lpfp, ethanol: ethNow() ? ethNow().sensor : d.ethanol }; };
+            if (finder.on && !(logger && logger.rec) && finder.due(now, find())) return () => finder.sweep(find).then(() => { if (!finder.on && settings.get('mhdFind')) settings.set('mhdFind', false, 'app'); });
             return now - mhdT >= (now - mhdSeen < 1500 ? 2000 : now - mhdPort < 1500 ? 6000 : 15000) ? readMhd : null;
         };
         const finderSet = () => { const on = settings.get('mhdFind') === true && settings.get('portInjection') === 'fitted'; if (on && !finder.on) finder.start(); else if (!on) finder.stop(); };
@@ -1458,7 +1467,7 @@ mgu.run({
                 wg: fresh('wg'), wgDuty: fresh('wgDuty') });
             if (liveSt.tab === 'port') mhdPort = Date.now();
             const o = { P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, mhdEth: ethNow(), portFitted: settings.get('portInjection') === 'fitted', find: settings.get('mhdFind') === true && tune.tuner !== 'mhd' ? { state: 'tuner' } : finder.view(), sensorFaults: engineCodes(),
-                lpWhy: !G.isNum(v.lpfp) && !usingDemo() ? fuelWhy('lpfp') : null, etWhy: !G.isNum(v.ethanol) && !usingDemo() ? fuelWhy('ethanol') : null };     // (why the low pressure fuel is missing, as on the Fuel page)
+                lpWhy: !G.isNum(v.lpfp) && !usingDemo() ? fuelWhy('lpfp') : null, etWhy: !G.isNum(v.ethanol) && !usingDemo() ? ethWhy() || fuelWhy('ethanol') : null };     // (why the low pressure fuel is missing, as on the Fuel page)
             const now = Date.now() / 1000;
             if (side) {     // full screen, right of the rail
                 { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }

@@ -6,20 +6,27 @@
  * the engine unit over CAN, and MHD logs them, but where they lie in memory is not published. Schnimo knows two of MHD's
  * own values there (mhd.js: the flap and the map); this reads the memory around them (AREA, reads only, 23 24 <address>
  * <length>; qm_guard.js lets exactly this area through) on a drive and notes which bytes stay still off boost and move
- * with it. Where the engine unit refuses that (mhd.js says so), it is read through the identifier F301 instead, as much of the
- * area at a time as the engine unit takes: each of those windows collects its own sweeps, the one around MHD's known values
- * first. The addresses are for DME software 5C64 / 5D55 (mhd.js asks first), so nothing is read on any other.
+ * with it. Where the engine unit refuses that (mhd.js says so), it is read through the identifier F301 instead.
+ *
+ * It must not be felt: the engine unit answers one request at a time, about four a second, and the gauges need them. So the
+ * area is read in windows, as big as the engine unit takes, ONE request a turn, with a pause between (GAP), and only a
+ * window that still needs a sample at the boost of this moment: at idle or on a steady cruise it soon asks for nothing.
+ * (1.2.6 to 1.3.0 read the whole area, 16 requests, without a pause: the other values went stale behind it.) The window
+ * with MHD's known values comes first. The addresses are for DME software 5C64 / 5D55 (mhd.js asks first), so nothing is read on any other.
  *
  *   const f = new Finder({ log, dir, link: () => link })   f.start()
- *   f.due(now) -> true when a sweep is wanted;   await f.sweep(() => ({ rpm, boost, throttle, speed, lpfp, ethanol }))
+ *   f.due(now, car) -> true when a request is wanted;   await f.sweep(() => ({ rpm, boost, throttle, speed, lpfp, ethanol }))
  *   f.view() -> { on, state, off, load, needOff, needLoad, file }
  * Done: the likely bytes go to the log (the QR photos) and every kept sweep to <dir>/<stamp>-mhd.csv (Export to USB).
  */
 const fs = require('fs'), path = require('path');
 const { mhdMemory, SLOT_FIND } = require('./mhd');
 const DME = 0x12, AREA = { from: 0xB0005F00, len: 0x400 }, PIECE = 0x40;
-const SIZES = [0x400, 0x200, 0x100, 0x80, 0x40, 0x20], KNOWN = 0xB00060C0, BUDGET = 1500;
-const EVERY = 1500, NEED_OFF = 6, NEED_LOAD = 8, LOAD_BAR = 0.6, PER_STEP = 3, MAX_MS = 30 * 60000;
+const SIZES = [0x100, 0x80, 0x40, 0x20], KNOWN = 0xB00060C0;
+const GAP = { off: 2000, mid: 2000, load: 600 }, OFF_EVERY = 5000;           // ms between requests; between two off-boost samples of a window
+const NEED_OFF = 4, NEED_MID = 2, NEED_LOAD = 4, PER_STEP = 2, OFF_BAR = 0.05, LOAD_BAR = 0.6, MAX_MS = 2 * 3600000;
+const MOVED = 0.2;                       // bar the boost may change during a request
+const kindOf = (b) => (b < OFF_BAR ? 'off' : b >= LOAD_BAR ? 'load' : 'mid');
 const num = (v) => typeof v === 'number' && isFinite(v);
 const two = (n) => ('0' + n).slice(-2);
 
@@ -33,63 +40,74 @@ async function logSoftware(link, log) {
 
 class Finder {
     constructor(o) { this.o = o; this.log = o.log; this.reset(); }
-    reset() { this.on = false; this.state = 'off'; this.rows = []; this.last = 0; this.wins = [this._win(AREA.from, AREA.len)]; this.wi = 0; this.size = 0; this.defined = null; this.mine = false; this.no = 0; this.bad = {}; this.file = null; this.t0 = 0; this.miss = 0; }
-    _win(from, len) { return { from, len, per: {}, off: 0, load: 0, done: false }; }
+    reset() { this.on = false; this.state = 'off'; this.last = 0; this._split(SIZES[0]); this.defined = null; this.mine = false; this.read = false; this.no = 0; this.file = null; this.t0 = 0; this.miss = 0; }
     get off() { return Math.min.apply(null, this.wins.map((w) => w.off)); }
     get load() { return Math.min.apply(null, this.wins.map((w) => w.load)); }
     start() { this.reset(); this.on = true; this.state = 'waiting'; this.t0 = Date.now(); this.log.info('MHD finder: on'); }
     stop() { if (this.on) { this.on = false; this.state = 'off'; } }
-    due(now) { return this.on && now - this.last >= EVERY; }
+
+    /** The windows of `size` bytes, the one with MHD's known values first. */
+    _split(size) {
+        const out = [];
+        for (let at = 0; at < AREA.len; at += size) out.push({ from: AREA.from + at, len: size, per: {}, off: 0, offT: 0, mid: 0, load: 0, bad: false });
+        this.size = size; this.rows = [];
+        this.wins = out.splice(Math.floor((KNOWN - AREA.from) / size), 1).concat(out);
+    }
+
+    /** The window a sample at this moment's boost is still wanted for, or null. */
+    _next(c, now) {
+        if (!c || !num(c.boost) || !num(c.rpm)) return null;
+        if (c.rpm < 500) { this.state = 'engine'; return null; }
+        const k = kindOf(c.boost), step = Math.round(c.boost * 10);
+        const ok = this.wins.filter((w) => !w.bad && (k === 'off' ? w.off < NEED_OFF && now - w.offT >= OFF_EVERY
+            : (w.per[step] || 0) < PER_STEP && (k === 'mid' ? w.mid < NEED_MID : w.load < NEED_LOAD)));
+        // (through the identifier, a window already defined saves two requests)
+        return ok.sort((p, q) => (q === this.defined) - (p === this.defined) || p[k] - q[k])[0] || null;
+    }
+
+    due(now, car) {
+        if (!this.on) return false;
+        if (now - this.t0 > MAX_MS) { this.finish(); return false; }
+        return num(car.boost) && now - this.last >= GAP[kindOf(car.boost)] && !!this._next(car, now);
+    }
 
     async sweep(car) {
-        this.last = Date.now();
         const link = this.o.link();
         if (!link || !link.available) return;
         const mm = mhdMemory(link);
         // in mhd.js's own queue: a 63 reply does not say which address it is for
         const p = mm._queue.then(() => this._sweep(link, mm, car));
         mm._queue = p.catch(() => {});
-        await p;
+        try { await p; } finally { this.last = Date.now(); }
     }
 
     async _sweep(link, mm, car) {
         const known = await mm._knownRom();
         if (known === false) { this.on = false; this.state = 'software'; this.log.info('MHD finder: this engine software is not one of the two known, nothing read'); await logSoftware(link, this.log); return; }
         if (known !== true) return;                 // (no answer yet)
-        if (mm.dyn) return this._sweepId(link, mm, car);
-        const a = car(), buf = Buffer.alloc(AREA.len);
-        for (let at = 0; at < AREA.len; at += PIECE) {
-            if (this.bad[at]) continue;
-            const ad = AREA.from + at;
-            const r = await link.diag.physical(DME, 0x23, [0x24, ad >>> 24, (ad >>> 16) & 0xFF, (ad >>> 8) & 0xFF, ad & 0xFF, 0x00, PIECE], 800,
-                (u) => (u[0] === 0x63 && u.length === PIECE + 1) || (u[0] === 0x7F && u[1] === 0x23));
-            if (!r) return this._silent();
-            this.miss = 0;
-            if (r[0] === 0x7F) {
-                if (r[2] === 0x21 || r[2] === 0x22) return;      // busy just now
-                // (refused at the first piece: this engine unit reads no memory this way at all)
-                if (at === 0 && !Object.keys(this.bad).length && mm.refused(r[2])) return this._sweepId(link, mm, car);
-                this.bad[at] = true; this.log.info('MHD finder: ' + ad.toString(16) + ' refused (' + r[2].toString(16) + ')');
-                continue;
-            }
-            Buffer.from(r.slice(1)).copy(buf, at);
-        }
-        if (Object.keys(this.bad).length * PIECE >= AREA.len) { this.on = false; this.state = 'refused'; return; }
-        this.take(a, car(), buf, Date.now());
+        const a = car(), w = this._next(a, Date.now());
+        if (!w) return;
+        const got = mm.dyn ? await this._window(mm, w) : await this._memory(link, mm, w);
+        if (!this.on) return;
+        if (got === null) { if (++this.miss >= 20) { this.on = false; this.state = 'silent'; this.log.warn('MHD finder: no answer, stopped'); } return; }
+        this.miss = 0;
+        if (got === false) return this._smaller(mm, w);
+        this.take(a, car(), got, Date.now(), w);
     }
 
-    _silent() { if (++this.miss >= 20) { this.on = false; this.state = 'silent'; this.log.warn('MHD finder: no answer, stopped'); } }
-
-    /** The windows of `size` bytes, the one with MHD's known values first. */
-    _split(size) {
-        const out = [];
-        for (let at = 0; at < AREA.len; at += size) out.push(this._win(AREA.from + at, size));
-        const k = Math.floor((KNOWN - AREA.from) / size);
-        this.size = size; this.wi = 0; this.rows = [];
-        this.wins = out.splice(k, 1).concat(out);
+    /** A window's bytes by 23: a Buffer, false (refused) or null (nothing this time). */
+    async _memory(link, mm, w) {
+        const r = await link.diag.physical(DME, 0x23, [0x24, w.from >>> 24, (w.from >>> 16) & 0xFF, (w.from >>> 8) & 0xFF, w.from & 0xFF, w.len >> 8, w.len & 0xFF], 1200,
+            (u) => (u[0] === 0x63 && u.length === w.len + 1) || (u[0] === 0x7F && u[1] === 0x23));
+        if (!r) return ++this.no >= 3 && !this.read ? false : null;          // (three times nothing, never an answer: too long for the link?)
+        if (r[0] === 0x63) { this.no = 0; this.read = true; return Buffer.from(r.slice(1)); }
+        if (r[2] === 0x21 || r[2] === 0x22) return null;                       // busy just now
+        // (refused at the length every engine unit that reads memory takes: this one reads none this way)
+        if (!this.read && this.size <= PIECE && mm.refused(r[2])) { this._split(SIZES[0]); return null; }
+        return false;
     }
 
-    /** One window's bytes through F301: a Buffer, false (try again smaller) or null (nothing this time). */
+    /** A window's bytes through F301: a Buffer, false (try again smaller) or null (nothing this time). */
     async _window(mm, w) {
         if (this.defined !== w) {
             if (this.defined === null && !this.mine) {
@@ -104,59 +122,41 @@ class Finder {
             const parts = [];
             for (let at = 0; at < w.len; at += PIECE) parts.push([w.from + at, Math.min(PIECE, w.len - at)]);
             const nrc = await mm.define(SLOT_FIND, parts);
-            if (nrc === 0x21 || nrc === 0x22) return null;
+            if (nrc === null || nrc === 0x21 || nrc === 0x22) return null;
             if (nrc !== 0) return false;
             this.defined = w;
         }
         const r = await mm.ask(SLOT_FIND, 1200);
         if (r === false) this.defined = null;                    // (forgotten: the ignition was off)
-        if (r === null) return ++this.no >= 3 && !w.read ? false : null;
+        if (r === null) return ++this.no >= 3 && !this.read ? false : null;
         if (!r) return null;
         if (r.length !== w.len) return false;
-        this.no = 0; w.read = true;
+        this.no = 0; this.read = true;
         return Buffer.from(r);
     }
 
-    /** The sweep through the identifier: the windows in turn, for BUDGET ms at most. */
-    async _sweepId(link, mm, car) {
-        if (!this.size) this._split(SIZES[0]);
-        const t0 = Date.now();
-        do {
-            for (let i = 0; i < this.wins.length && this.wins[this.wi].done; i++) this.wi = (this.wi + 1) % this.wins.length;
-            const w = this.wins[this.wi], a = car(), got = await this._window(mm, w);
-            if (!this.on) return;
-            if (got === false) {
-                this.no = 0; this.defined = null; await mm.clear(SLOT_FIND);
-                const next = w.read ? this.size : SIZES[SIZES.indexOf(this.size) + 1];
-                if (!next) { this.on = false; this.state = 'refused'; this.log.info('MHD finder: identifier F301 refused'); return; }
-                if (next !== this.size) { this.log.info('MHD finder: ' + this.size + ' bytes at once refused, trying ' + next); this._split(next); }
-                return;
-            }
-            if (got === null) return this._silent();
-            this.miss = 0;
-            const buf = Buffer.alloc(AREA.len);
-            got.copy(buf, w.from - AREA.from);
-            this.take(a, car(), buf, Date.now(), w);
-            this.wi = (this.wi + 1) % this.wins.length;
-        } while (this.on && this.state !== 'engine' && this.wins.length > 1 && Date.now() - t0 < BUDGET);
-        this.last = Date.now() - EVERY / 2;             // (the other readings get their turn between)
+    /** Refused: smaller windows while none has been read yet; later only this one is left out. */
+    async _smaller(mm, w) {
+        this.no = 0;
+        if (mm.dyn) { this.defined = null; await mm.clear(SLOT_FIND); }
+        if (this.read) { w.bad = true; this.log.info('MHD finder: ' + w.from.toString(16) + ' refused'); if (this.wins.every((x) => x.bad)) { this.on = false; this.state = 'refused'; } return; }
+        const next = SIZES[SIZES.indexOf(this.size) + 1];
+        if (!next) { this.on = false; this.state = 'refused'; this.log.info('MHD finder: refused at every length'); return; }
+        this.log.info('MHD finder: ' + this.size + ' bytes at once refused, trying ' + next);
+        this._split(next);
     }
 
-    /** One sweep of a window (the whole area where memory reads work), with the car's values at its start (a) and end (b). */
-    take(a, b, buf, now, w) {
-        w = w || this.wins[0];
-        if (!num(a.boost) || !num(b.boost) || !num(a.rpm) || a.rpm < 500) { this.state = 'engine'; return; }
+    /** One window's sample, with the car's values just before (a) and after (b) it. */
+    take(a, b, got, now, w) {
+        if (!num(b.boost) || Math.abs(a.boost - b.boost) > MOVED) return;      // (moved too much meanwhile to say which boost it belongs to)
         this.state = 'running';
-        if (Math.abs(a.boost - b.boost) > 0.35) return;          // (moved too much meanwhile to say which boost it belongs to)
-        const boost = (a.boost + b.boost) / 2, step = Math.round(boost * 10), n = w.per[step] || 0;
-        const kind = boost < 0.05 ? 'off' : boost >= LOAD_BAR ? 'load' : 'mid';
-        if (n < PER_STEP) {
-            w.per[step] = n + 1;
-            this.rows.push({ t: now - this.t0, w, kind, boost, rpm: a.rpm, throttle: a.throttle, speed: a.speed, lpfp: a.lpfp, ethanol: a.ethanol, d: buf });
-            if (kind === 'off') w.off++; else if (kind === 'load') w.load++;
-            w.done = w.off >= NEED_OFF && w.load >= NEED_LOAD;
-        }
-        if (this.wins.every((x) => x.done) || now - this.t0 > MAX_MS) this.finish();
+        const boost = (a.boost + b.boost) / 2, step = Math.round(boost * 10), kind = kindOf(boost);
+        const buf = Buffer.alloc(AREA.len);
+        got.copy(buf, w.from - AREA.from);
+        w.per[step] = (w.per[step] || 0) + 1; w[kind]++;
+        if (kind === 'off') w.offT = now;
+        this.rows.push({ t: now - this.t0, w, kind, boost, rpm: a.rpm, throttle: a.throttle, speed: a.speed, lpfp: a.lpfp, ethanol: a.ethanol, d: buf });
+        if (this.wins.every((x) => x.bad || (x.off >= NEED_OFF && x.load >= NEED_LOAD))) this.finish();
     }
 
     /** Bytes still off boost and different on it: [{ at, off, lo, hi, r }], the ones that follow boost best first. */

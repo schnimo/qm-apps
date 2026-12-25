@@ -28,6 +28,7 @@ const DME = 0x12;
 const ADDRESS = { flap: 0xB00060E5, map: 0xB00060FD };
 const ETHANOL = { active: 0xB00060C2, sensor: 0xB00060D2 };      // %: what the tune runs on, what the flex fuel sensor says
 const HIGHEST = { flap: 2, map: 3, active: 100, sensor: 100 };  // flap 0 OEM, 1 open, 2 closed; map 0..3 = map 1..4
+const BLOCK = { from: 0xB00060C0, len: 0x40 };                 // where all four lie
 const ETHANOL_ROM = '0800005D55';
 const NO_23 = [0x10, 0x11, 0x12, 0x31, 0x33, 0x7E, 0x7F];        // refusals of 23 that stay: read through an identifier
 const SLOT = 0xF303, SLOT_FIND = 0xF301;
@@ -57,6 +58,8 @@ function parseTune(text) {
 class MhdMemory {
     constructor(link) {
         this.link = link;
+        // these reads come round all the time: not each one to the log (it is written to flash, and the QR log holds little)
+        if (link.diag) link.diag.hush = (sid, d) => sid === 0x23 || (sid === 0x22 && d[0] === 0xF3);
         this._queue = Promise.resolve();
         this.forget();
     }
@@ -67,6 +70,7 @@ class MhdMemory {
         this.calibration = null;                // its entry in the software list
         this.info = undefined;                  // what tune() gives
         this.flex = false;                      // software whose ethanol addresses are known
+        this.single = false; this.quietBlocks = 0;      // the settings' block refused: one byte at a time
         this.dyn = false;                       // memory reads (23) refused: through an identifier
         this.ready = false;                     // F303 is defined
         this.waitUntil = 0;
@@ -108,6 +112,10 @@ class MhdMemory {
         if (!this.link.available || !(await this._knownRom())) return null;
         const a = ADDRESS[name] || (this.flex ? ETHANOL[name] : null);
         if (!a) return null;
+        if (!this.dyn && !this.single) {
+            const v = await this._block();
+            if (v !== false) return v && v[name] <= HIGHEST[name] ? v[name] : null;
+        }
         if (!this.dyn) {
             const r = await this.link.diag.physical(DME, 0x23, [0x24].concat(be32(a), [0x00, 0x01]),
                 TIMEOUT_MS, (u) => (u[0] === 0x63 && u.length === 2) || (u[0] === 0x7F && u[1] === 0x23));
@@ -116,6 +124,21 @@ class MhdMemory {
         }
         const v = await this._settings();
         return v && v[name] !== undefined && v[name] <= HIGHEST[name] ? v[name] : null;
+    }
+
+    /** All the settings with one 23 (they lie within BLOCK): { flap, map, active, sensor }, null (no answer) or false (refused: one by one). */
+    async _block() {
+        const now = mono();
+        if (this.recent && now - this.recent.at < 100) return this.recent.v;
+        const r = await this.link.diag.physical(DME, 0x23, [0x24].concat(be32(BLOCK.from), [0x00, BLOCK.len]), TIMEOUT_MS,
+            (u) => (u[0] === 0x63 && u.length === BLOCK.len + 1) || (u[0] === 0x7F && u[1] === 0x23));
+        if (!r) { if (++this.quietBlocks >= 3) this.single = true; return null; }
+        if (r[0] === 0x7F) { if (r[2] === 0x21 || r[2] === 0x22) return null; this.single = true; return false; }
+        this.quietBlocks = 0;
+        const v = {}, all = Object.assign({}, ADDRESS, ETHANOL);
+        Object.keys(all).forEach((n) => { v[n] = r[1 + all[n] - BLOCK.from]; });
+        this.recent = { at: mono(), v };
+        return v;
     }
 
     /** A refusal of 23: true when it stays, and from then on the identifiers are used. */
@@ -204,7 +227,8 @@ class MhdMemory {
                 const list = Buffer.from(r).toString('hex').toUpperCase();
                 this.known = ROM_IDS.some((id) => list.indexOf(id) >= 0);
                 this.flex = list.indexOf(ETHANOL_ROM) >= 0;
-                for (let i = LIST_AT; i + ENTRY <= r.length; i += ENTRY) if (r[i] === CALIBRATION) this.calibration = r.slice(i, i + ENTRY);
+                for (let i = LIST_AT; i + ENTRY <= r.length; i += ENTRY) if (r[i] === CALIBRATION) this.calibration = Array.prototype.slice.call(r, i, i + ENTRY);
+                if (this.known && this.link.log) this.link.log.info('MHD: engine software ' + (this.flex ? '5D55, ethanol known' : '5C64, ethanol not known'));
                 if (!this.known && this.link.log) this.link.log.info('MHD: other DME software than 5C64 / 5D55, its settings are not read');
             }
         }
