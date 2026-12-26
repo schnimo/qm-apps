@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "Schnimo",
   "description": "Race dash with live boost, custom clusters, HUD, shift lights and Zuzu, your animated co-pilot. Light shows and Light Music (parked, private property), cabin lights that follow boost, exhaust flap and MHD map control, datalogger, drag times, pull grading, tune analyser, live turbo view and fault codes. For iDrive 7 and 8.",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "memoryKB": 294912,
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Schnimo",

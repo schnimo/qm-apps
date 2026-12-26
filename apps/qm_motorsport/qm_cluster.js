@@ -56,7 +56,8 @@ const WIDGET = { x: 820, y: 215, w: 600, h: 470 };
 /*
  * The wide widget (setting clusterSize = wide): the widget target's canvas is the whole cluster and most of it
  * shows (cluster-render README, iDrive 8: about x 400-1720, y 143-765 in the normal layout); the big picture fits
- * best at 1140 x 480 at 550,220, under the camera notch. The popups stay the compact size.
+ * best at 1140 x 480 at 550,220, under the camera notch. The popups stay the compact size
+ * (on the full widget they fill its shape).
  */
 // (car photos: in the normal layout the cluster's speed and gear panels cover the widget left of about x 740 and
 // right of about x 1580; the M / sport layout shows only x 690-1530 (cluster-render README). The wide widget keeps
@@ -82,6 +83,8 @@ const SHAPE_PARTS = [          // the shape as three convex parts (top band, bet
     [[448, 483], [1805, 483], [1650, 732], [606, 732]],
 ];
 const FULL = { x: 696, y: 199, w: 840, h: 533, full: true };
+// (a popup on it: its 600 x 470 this far in, so it sits where it does on the smaller sizes; dx: its middle from FULL's)
+const POP_IN = { x: 124, y: 20, dx: 4 };
 const WINGS = [{ x: 316, y: 197, w: 380, h: 537 }, { x: 1536, y: 197, w: 420, h: 537 }];
 /** A convex outline's left and right edge at height y (null outside it). */
 function span(P, y) {
@@ -316,6 +319,20 @@ function backReady(G, lift) {
     if (hx) c.hex = hx; else mMark(c, G.w, G.h);
     keepBack(k, c);
     return true;
+}
+/** The full widget's middle, glass only, on a canvas of its own (for a popup); null: not there yet, ask again. */
+function fullBack() {
+    const hx = { x: FULL.x, y: FULL.y }, b = BG[backKey(FULL.w, FULL.h, hx, LIFT.on)];
+    if (!b && MSTYLE.on()) {
+        const px = glass(FULL.w, FULL.h, hx, LIFT.on);
+        if (px) return Canvas.of(FULL.w, FULL.h, px);
+        if (!waited(FULL.w, FULL.h, hx, LIFT.on)) return null;
+    }
+    const c = new Canvas(FULL.w, FULL.h);
+    if (b) c.put(b); else hexPaint(c, FULL.x, FULL.y);
+    // (the old look's panel lets a little through: made solid here, the readings under the popup would show)
+    if (!MSTYLE.on()) for (let i = 0, d = c.d; i < d.length; i += 4) { const a = d[i + 3]; if (a > 0 && a < 255) { d[i] = d[i] * a / 255; d[i + 1] = d[i + 1] * a / 255; d[i + 2] = d[i + 2] * a / 255; d[i + 3] = 255; } }
+    return c;
 }
 /** The same, painted straight into c, an empty canvas: for a design that keeps it with its own still parts. */
 function paintBack(c, r, a, glowR, glowStep, glowA, cy) {
@@ -920,7 +937,7 @@ function drawPullReport(cv, r) {
         cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
         cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
     }
-    cv.text(r.grade, 130, 270, 150, gc, { align: 'center', font: 'num' });     // (an indicator: the M face, whose number atlases hold A to F)
+    cv.text(r.grade, 130, 270, 150, gc, { align: 'center', font: ms ? 'num' : 'bold' });     // (an indicator: the M face, whose number atlases hold A to F)
     cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
     // the numbers
     const rows = [
@@ -1001,14 +1018,15 @@ function drawFlash(cv, k) {
  * A cluster popup, 600 x 500 (the widget's safe rect): p = { kind: 'start' } for the badge, or
  * { kind: 'warn', title, value, unit, note, colour }.
  */
-function drawPopup(cv, p, glassed) {      // (glassed: the panel's glass is on cv already)
+function drawPopup(cv, p, glassed, open) {      // (glassed: the panel's glass is on cv already; open: no panel of its own)
     const W = cv.w, H = cv.h;
     if (!glassed) cv.clear([0, 0, 0, 0]);
     const ms = MSTYLE.on(), warnC = ms && p.colour === ORANGE ? RED : (p.colour || RED);
     // the app's panel (M look): a warning's stripe in its colour; else the old rounded window
     const redW = p.kind === 'warn' && (!p.colour || p.colour === RED || p.colour === ORANGE);
-    if (glassed) mMark(cv, W, H, redW ? [255, 43, 61, 255] : null);
+    if (open) { /* on the full widget's shape */ } else if (glassed) mMark(cv, W, H, redW ? [255, 43, 61, 255] : null);
     else if (!(ms && mPanel(cv, W, H, redW ? [255, 43, 61, 255] : null))) cv.roundRect(0, 0, W, H, 26, [11, 12, 14, 250]);
+    if (p.kind === 'start' && open) return drawWelcome(cv);
     if (p.kind === 'start') {
         if (!ms) for (let i = 0; i < 10; i++) cv.circle(W / 2, H / 2 - 10, 260 - i * 22, [245, 184, 20, 9]);
         const M = ART.mark(290), L = ART.line(380);
@@ -1043,6 +1061,25 @@ function drawPopup(cv, p, glassed) {      // (glassed: the panel's glass is on c
     cv.text(p.value || '', vx, 364, 110, CREAM, { font: 'num' });
     if (p.unit) cv.text(p.unit, vx + vw + 10, 364, 30, DIM, { font: 'bold' });
     if (p.note) cv.text(p.note, W / 2, 426, 24, DIM, { align: 'center', font: 'bold', spacing: 0.15 });
+}
+
+/** The welcome on the full widget: the mark, the name and the line, sized to its 840 x 533 middle. */
+function drawWelcome(cv) {
+    const W = cv.w, cx = W / 2 + POP_IN.dx, M = ART.mark(364), L = ART.line(500);
+    if (!MSTYLE.on()) for (let i = 0; i < 10; i++) cv.circle(cx, 240, 236 - i * 20, [245, 184, 20, 9]);
+    if (M) cv.blit(M, Math.round(cx - M.w / 2), 26);
+    if (L) cv.blit(L, Math.round(cx - L.w / 2), 332);
+    else cv.text('SCHNIMO', cx, 390, 72, CREAM, { align: 'center', font: 'bold' });
+    if (MSTYLE.on()) mStripe(cv, cx - 150, 424, 190, 6); else cv.fillRect(cx - 150, 426, 300, 3, GOLD);
+    cv.text('READY TO RACE', cx, 480, 30, CREAM, { align: 'center', font: 'bold', spacing: 0.4 });
+}
+/** A popup on the full widget, in steps: cv holds the shape's glass already; the rest sits in its middle. */
+function* popupOnFull(cv, p) {
+    if (p.kind === 'start') { yield* inBands(cv, (c) => drawPopup(c, p, true, true), 32); return; }
+    const t = new Canvas(WIDGET.w, WIDGET.h);
+    t.clear([0, 0, 0, 0]);
+    yield* inBands(t, (c) => drawPopup(c, p, true, true), 32);
+    cv.blit(t, POP_IN.x, POP_IN.y);
 }
 
 /*
@@ -1445,6 +1482,7 @@ function start(ctx, src) {
         cr.on('layer', safe('layer', (ref, state, reason) => {
             const was = layerState[ref];
             if (!was || was.state !== state) { layerState[ref] = { state, since: Date.now() }; log.info('cluster: layer ' + ref + ' ' + state + (reason ? ' (' + reason + ')' : '')); }
+            if (ref === out.popup.layer && out.popup.full) cover();      // (the welcome is up: the sides with it)
         }));
         cr.on('refused', safe('refused', (op, ref, reason) => { log.warn('cluster: refused ' + op + ' ' + ref + ': ' + reason); }));
         cr.on('error', safe('error', (e) => log.warn('cluster: ' + (e && e.message || e))));
@@ -1464,10 +1502,22 @@ function start(ctx, src) {
      * the widget and its glow are hidden meanwhile (opacity 0, kept, so they come back at once), not drawn through it.
      */
     // (also before the welcome, when it is on: the widget comes in under it, not a moment before it)
-    const covered = () => !!(out.popup.layer || out.popup.next || out.xPop.layer || (!welcomed && settings.get('popupStart') !== false));
+    // On the full widget a popup takes the whole shape: it lies over the middle, exactly, and the sides stay lit beside
+    // it (a small panel between them left gaps all round). Nothing is hidden for it then; only for the welcome, all
+    // three pieces wait until its picture is up, so they come together.
+    const popFull = () => !id7 && !themeOn && !!geoNow && !!geoNow.full && targetNow === popT() && !!out.widget.layer && out.wings.every((ow) => ow.layer && ow.key);
+    const popSeen = (o) => { const st = layerState[o.layer]; return !!(st && st.state === 'shown') || mono() - o.at > 1500; };
+    const covered = () => {
+        const o = out.popup;
+        if (out.xPop.layer || (!welcomed && settings.get('popupStart') !== false)) return true;
+        if (o.layer) return !(o.full && (o.kind !== 'start' || popSeen(o)));
+        return !!(o.next && (o.next[0].kind === 'start' || !popFull()));
+    };
     function cover() {
-        const o = out.widget, c = covered();
-        if (o.layer && cr && o.hid !== c) { try { cr.set(o.layer, { opacity: c ? 0 : 1 }); } catch (e) { /* gone */ } o.hid = c; }
+        const c = covered();
+        [out.widget].concat(out.wings).forEach((o) => {
+            if (o.layer && cr && o.hid !== c) { try { cr.set(o.layer, { opacity: c ? 0 : 1 }); } catch (e) { /* gone */ } o.hid = c; }
+        });
         if (c) [out.glow, out.flash].forEach((g) => { if (g && g.layer && g.op !== 0) { try { cr.set(g.layer, { opacity: 0 }); } catch (e) { /* gone */ } g.op = 0; } });
     }
     function drop(o) { if (o.layer && cr) { try { cr.drop(o.layer); } catch (e) { /* gone */ } } o.layer = 0; o.first = true; o.key = ''; o.op = -1; o.sent = false; }
@@ -1490,14 +1540,15 @@ function start(ctx, src) {
 
     function push(o, target, draw, key, bands, place, klass, z) {
         if (!o.layer) {
+            const own = o === out.widget || out.wings.indexOf(o) >= 0, hid = own && covered();
             if (o === out.widget) widgetAt = Date.now();
             const sz = place || { x: 0, y: 0, w: o.cur.w, h: o.cur.h };
-            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: o === out.widget && covered() ? 0 : 1,
+            o.layer = cr.image({ target, klass: klass || 'overlay', z: z || 0, x: sz.x, y: sz.y, w: sz.w, h: sz.h, iw: o.cur.w, ih: o.cur.h, fps: 10, sampling: 'bilinear', opacity: hid ? 0 : 1,
                 // (the iDrive 8 widget picked in the cluster's menu: kept picked; static-focus targets ignore it)
                 remember: o === out.widget && !id7 ? 1 : undefined });
             o.target = target;
             o.madeAt = mono(); o.madeShown = !!(targetState[target] && targetState[target].state === 'shown');
-            if (o === out.widget) o.hid = covered();
+            if (own) o.hid = hid;
             o.first = true; o.key = '';
         }
         if (!o.first && key === o.key) return;
@@ -1724,20 +1775,24 @@ function start(ctx, src) {
     function showPopup(p, ms) {
         const o = out.popup, ms0 = MSTYLE.on();
         if (o.busy) return;
+        const full = popFull(), fc = full ? fullBack() : null;
+        if (full && !fc) { if (!o.next || o.next[0] !== p) o.next = [p, ms, mono()]; return; }
         // (on its glass, made ready by qm_pics.js: asked for again each tick until it is there, a moment)
-        const px = ms0 ? glass(WIDGET.w, WIDGET.h, null, false) : null;
-        if (ms0 && !px && !waited(WIDGET.w, WIDGET.h, null, false)) { if (!o.next || o.next[0] !== p) o.next = [p, ms, mono()]; return; }
+        const px = ms0 && !full ? glass(WIDGET.w, WIDGET.h, null, false) : null;
+        if (ms0 && !full && !px && !waited(WIDGET.w, WIDGET.h, null, false)) { if (!o.next || o.next[0] !== p) o.next = [p, ms, mono()]; return; }
         // (its words and numbers a band at a time, a moment later: drawn in one go, the first one of a kind held up
         // everything, just as a pull ends)
-        const cv = px ? Canvas.of(WIDGET.w, WIDGET.h, px) : new Canvas(WIDGET.w, WIDGET.h);
+        const cv = fc || (px ? Canvas.of(WIDGET.w, WIDGET.h, px) : new Canvas(WIDGET.w, WIDGET.h));
         o.next = [p, ms, mono()]; o.busy = true;
-        Pics.steps(inBands(cv, (c) => drawPopup(c, p, !!px), 32), safe('popup', (err) => {
+        Pics.steps(full ? popupOnFull(cv, p) : inBands(cv, (c) => drawPopup(c, p, !!px), 32), safe('popup', (err) => {
             o.busy = false; o.next = null;
             if (err || !cr || !connected) { if (err) log.warn('cluster: popup: ' + (err.stack || err)); return; }
+            // (the size changed while it was drawn: it is asked for once more, at the new one)
+            if (full && !popFull()) { o.next = [p, ms, mono()]; return; }
             if (o.layer) drop(o);
-            const G = popG();
-            o.target = popT();
-            o.layer = cr.image({ target: o.target, klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: WIDGET.w, ih: WIDGET.h, fps: 1 });
+            const G = full ? FULL : popG();
+            o.target = popT(); o.full = full; o.at = mono();
+            o.layer = cr.image({ target: o.target, klass: 'alert', z: id7 ? 20 : 0, x: G.x, y: G.y, w: G.w, h: G.h, iw: cv.w, ih: cv.h, fps: 1 });
             cr.pixels(o.layer, null, asBuffer(cv.d));
             o.until = Date.now() + ms; o.kind = p.kind + (p.title ? ':' + p.title : '');
             log.info('cluster: popup ' + o.kind);
@@ -1752,6 +1807,8 @@ function start(ctx, src) {
         // the welcome: each time the app starts, a moment after the cluster connects: the badge on the cluster and
         // the plain wordmark big on the HUD, 4 s, together
         if (!welcomed && connectedAt && now - connectedAt > 1500 && !o.layer) {
+            // (on the full widget: once all of the shape is there, a moment later; on its own small panel if that takes long)
+            if (w.start && w.widget && !id7 && !themeOn && geo().full && wTarget() === popT() && !popFull() && now - connectedAt < 6000) return;
             welcomed = true;
             splashUntil = now + 4000;
             if (w.start) { showPopup({ kind: 'start' }, 4000); return; }
@@ -1843,7 +1900,7 @@ function start(ctx, src) {
                 geoNow = G1; out.shake = ''; cr.set(o.layer, { x: G1.x, y: G1.y });
                 [out.glow, out.flash].forEach((g) => { if (g.layer) cr.set(g.layer, { x: G1.x, y: G1.y }); });
             }
-            if (G1 !== geoNow || T1 !== targetNow) { geoNow = G1; targetNow = T1; drop(o); drop(out.glow); drop(out.flash); o.cur = null; out.shake = ''; out.wings.forEach((ow) => drop(ow)); }
+            if (G1 !== geoNow || T1 !== targetNow) { geoNow = G1; targetNow = T1; drop(o); drop(out.glow); drop(out.flash); o.cur = null; out.shake = ''; out.wings.forEach((ow) => drop(ow)); if (out.popup.full) drop(out.popup); }
             if (!o.cur) {
                 o.cur = new Canvas(geoNow.w, geoNow.h); o.prev = new Canvas(geoNow.w, geoNow.h);
                 if (geoNow.full) o.cur.hex = o.prev.hex = { x: geoNow.x, y: geoNow.y };     // (its glass: its slice of the whole shape)
@@ -1889,7 +1946,7 @@ function start(ctx, src) {
             if (geoNow.full) {
                 WINGS.forEach((wg, i) => {
                     const ow = out.wings[i];
-                    if (!ow.layer && Date.now() - widgetAt < 1500) return;
+                    if (!ow.layer && Date.now() - widgetAt < (welcomed ? 1500 : 800)) return;
                     // (still: its canvas only while it is drawn and sent, whole)
                     const wk = 'wing' + LIFT.on;
                     if (ow.layer && ow.first && ow.key === wk && again(ow.layer)) ow.first = false;      // (shown again: the picture the link keeps)
@@ -1905,7 +1962,7 @@ function start(ctx, src) {
                 });
             } else out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
         } else if (!w.widget || themeOn) {
-            zzAt = null; if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); });
+            zzAt = null; if (zuzu.place) zuzu.drop(cr); drop(out.widget); drop(out.glow); drop(out.flash); out.shake = ''; out.wings.forEach((ow) => { if (ow.layer) drop(ow); }); if (out.popup.full) drop(out.popup);
             if (out.widget.cur) { out.widget.cur = out.widget.prev = out.widget.pic = null; forget(''); }      // (off: its pictures' memory back)
         }
 
