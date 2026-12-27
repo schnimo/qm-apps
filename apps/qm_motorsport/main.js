@@ -89,10 +89,16 @@ const TwinDme = require('./kit/twin_dme');
 const W = 1600, H = 520;
 /*
  * iDrive 8: BMW's change notifications often don't fire on the MGU, so the getters are also read on a timer
- * (as the car-tested iDrive 8 apps do). A notification that does arrive is used at once as before.
- * (Vehicle2, the speed: 8 a second, for the drag timer.)
+ * (as the car-tested iDrive 8 apps do; the paces: paceOf() below). A notification that does arrive is used at once as before.
  */
-const POLL_MS = { CDS: 150, Vehicle2: 125, CDS2: 250, FES: 250, AcceleratorPedal: 150, VehicleStabilizationManagement: 200, TPMS: 10000 };
+const POLLED = { CDS: 1, Vehicle2: 1, CDS2: 1, FES: 1, AcceleratorPedal: 1, VehicleStabilizationManagement: 1, TPMS: 1, KombiIF: 1 };
+/** What stands still when a signal goes quiet (kit/signals.js onQuiet): taken off, as an old number is worse than none. */
+const GONE = { statusEngineSpeed2: ['rpm', 'powerCalc'], statusEngineTemperature: ['coolant', 'oil'], statusCarSpeed2: ['speed', 'gearGuess'],
+    statusLongitudinalAccelerationMassCenter: ['gLong'], statusLateralAccelerationMassCenter: ['gLat'], statusSwitchDriveDynamicSport2: ['boostFes'],
+    statusVehicleDynamicEngine: ['powerPct', 'torquePct'], statusActualValueTorque2: ['torque', 'powerCalc'] };
+/** What the cluster's designs show from the engine unit, and how fresh ({ what: ms }); one not named here: all of it. */
+const LTI = { lambda: 1000, throttle: 700, iat: 5000 };
+const DESIGN = { classic: LTI, twin: LTI, scope: LTI, race: { lambda: 1000, throttle: 700 }, digital: { lambda: 1000 }, gauge: {}, zuzu: {}, guide: { iat: 5000 } };
 const PAGES = ['qm', 'exhaust', 'live', 'thermal', 'fuel', 'logger', 'tune', 'faults'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
@@ -103,7 +109,9 @@ const PAIR = { boostCtl: ['boostTarget', 'boostActual'], load: ['loadTarget', 'l
  * (the link lost, another tool on the line), and a number standing still for good is worse than none.
  */
 const OLD = { iat: 60, lambda: 10, hpfp: 30, lpfp: 40, timing: 30, boost: 12, boost2: 12, boostCtl: 30, load: 30, wg: 10, wgDuty: 20, ethanol: 180, egs: 120 };
-const HIST_SEC = 300;
+/** The marks of a value past the end of its scale (readPair()), with what reads them: no older than their values either. */
+const OVER_KEYS = [['boostTargetOver', 'boostCtl'], ['loadTargetOver', 'load'], ['loadActualOver', 'load']];
+const HIST_SEC = 300, CHART_MS = 60000;      // (a chart's point stays until the next, this long at most)
 /*
  * Plausible ranges (deg C / bar). A value outside is the car's "no data" marker or a field this
  * car fills differently (a tyre at 255 deg C, a pressure of 0): shown as no data, never drawn.
@@ -242,6 +250,29 @@ mgu.run({
         // the pedal: the car's own signal (asked for several times a second where the car has it) while it comes; one that has
         // stopped is taken over by the engine unit's
         const pedalSent = () => pedalAt > 0 && clk() - pedalAt < 5000;
+        /*
+         * How much is going on. On load: over LOAD_BAR of boost, or, before that has built, the crankshaft giving LOAD_NM, or
+         * the pedal well down. What goes slowly while nothing shows it is quick again at once when the load comes (wake()):
+         * the pull report, the drag timer and the knock warning miss nothing with the app closed.
+         */
+        const LOAD_BAR = 0.25, LOAD_NM = 220, LOAD_THR = 60, LOAD_MS = 2500;
+        let loadAt = 0, wake = () => {};
+        const loaded = () => loadAt > 0 && clk() - loadAt < LOAD_MS;
+        const onLoad = () => { const was = loaded(); loadAt = clk(); if (!was) wake(); };
+        /*
+         * A lift, by the torque: it falls well under what it just was. A car that doesn't send its pedal has it read from the
+         * engine unit now and then only, and a pull went on for a second after the foot was off: now it is read there and then
+         * (askPedal(), set below), and less often meanwhile.
+         */
+        let tqTop = 0, tqTopAt = 0, tqAt = 0, askPedal = () => {};
+        const torqueSeen = (v) => {
+            const now = clk();
+            tqAt = now;
+            if (v >= LOAD_NM) onLoad();
+            if (v >= tqTop || now - tqTopAt > 4000) { tqTop = v; tqTopAt = now; } else if (tqTop > 150 && v < tqTop * 0.6) { tqTop = v; tqTopAt = now; askPedal(); }
+        };
+        // when the app's screen was last drawn, the cluster or the HUD last fed, the HUD alone, and which design the cluster shows
+        let drawnAt = 0, clusterAt = 0, hudAt = 0, clusterShows = '', flapShut = () => false;
         const thrFresh = () => (pedalAt > 0 && (clk() - pedalAt < 15000 || !thrAt)) || (thrAt > 0 && clk() - thrAt < 6000);
         const live = {}, peak = {}, demoPeak = {}, hist = { coolant: [], oil: [], gearbox: [], egs: [], ambient: [], iat: [], hpfp: [], lpfp: [], iatRise: [], timing: [],
             boostTarget: [], boostActual: [], loadTarget: [], loadActual: [] };
@@ -310,8 +341,10 @@ mgu.run({
         /** The first raw values of the doubtful fields go to the log, to calibrate app.json from. */
         const rawLogged = {};
         const logRaw = (name, raw) => {
-            const key = JSON.stringify(raw), l = rawLogged[name] || (rawLogged[name] = []);
-            if (l.length >= 12 || l.indexOf(key) >= 0) return;
+            const l = rawLogged[name] || (rawLogged[name] = []);
+            if (l.length >= 12) return;
+            const key = JSON.stringify(raw);
+            if (l.indexOf(key) >= 0) return;
             l.push(key); log.info('raw ' + name + ': ' + key);
         };
         let lastCar = 0, oilCarT = 0;          // oilCarT: last valid oil temperature from the car's own signal
@@ -352,6 +385,7 @@ mgu.run({
                 else if (!moved[k] && Math.abs(v - first[k]) >= MOVE[k]) { moved[k] = true; remember([GROUP[k], k]); }
             } else if (GROUP[k]) remember([GROUP[k]]);
             live[k] = v;
+            if (k === 'torque') torqueSeen(v); else if (k === 'throttle' && v >= LOAD_THR) onLoad();
             if (k === 'boostFes' || k === 'boostDme') { updBoost(); return; }
             raise(peak, k, v);
             if (k === 'rpm' || k === 'torque') {
@@ -509,9 +543,52 @@ mgu.run({
             }]);
         }
         log.info('subscribing signals');
-        // tyre values: also read every 10 s - BMW's own x_call only ever reads them, so a car may not notify them
+        /*
+         * How often each of the car's own signals is read (kit/signals.js): quickly where something shows it (a page, the
+         * cluster, the HUD, a recording), on load, in a timed run and from standstill in gear, where one may begin; calmly
+         * otherwise. All of them at one quick pace, whatever showed, was 57 reads a second for the head unit, day in, day out.
+         */
+        let showT = 0, showS = null;
+        const showing = () => {
+            const now = clk();
+            if (showS && now - showT < 90) return showS;
+            showT = now;
+            const on = (t) => now - t < 1500, design = on(clusterAt) ? clusterShows : '', theme = design === 'theme', log1 = !!(logger && (logger.rec || on(loggerSeen)));
+            const dash = on(qmSeen) || log1 || theme;
+            showS = {
+                any: on(drawnAt) || on(clusterAt) || log1, power: dash || design === 'twin' || design === 'scope', g: dash || design === 'zuzu', speed: dash || design === 'zuzu' || on(hudAt),
+                run: loaded() || !!(pulls && pulls.active()) || !!(drag && drag.running()), revs: flapShut(),
+                go: live.speed < 0.5 && live.rpm > 400 && live.stage !== 'P',
+                still: G.isNum(live.speed) && live.speed < 0.5 && (live.stage === 'P' || live.rpm < 300),
+            };
+            return showS;
+        };
+        const paceOf = (f) => {
+            const s = showing(), busy = s.any || s.run;
+            switch (f) {
+                case 'statusEngineSpeed2': return busy || s.revs ? 125 : 500;
+                case 'AngleAcceleratorPedal': return busy ? 125 : 250;
+                case 'statusCarSpeed2': return s.speed || s.run || s.go ? 125 : s.still ? 500 : 250;
+                case 'statusSwitchDriveDynamicSport2': return busy ? 125 : s.still ? 1000 : 250;             // (the boost, and the torque: they tell the load)
+                case 'statusActualValueTorque2': return s.still && !s.power ? 1000 : 250;
+                case 'statusVehicleDynamicEngine': return s.power ? 250 : 2000;
+                case 'statusLongitudinalAccelerationMassCenter': case 'statusLateralAccelerationMassCenter': return s.g ? 250 : 2000;
+                case 'StabilizationManagement': return s.any ? 250 : 1000;                  // (the brake)
+                case 'statusEngineTemperature': return s.any ? 1000 : 2000;
+                // tyre values: BMW's own x_call only ever reads them, so a car may not notify them
+                case 'statusTyreTemperature': case 'statusTyrePressure': case 'statusTargetTyrePressure': return 10000;
+                default: return 30000;                                                       // (the engine's type, the fuel in the tank)
+            }
+        };
+        /** A signal that has stopped answering: what it last said goes, instead of standing there as if it were now. */
+        const goneQuiet = (f) => {
+            const L = GONE[f] || [];
+            L.forEach((k) => { live[k] = null; });
+            if (L.indexOf('boostFes') >= 0) updBoost();
+            if (L.indexOf('speed') >= 0) stillSince = 0;
+        };
         const subs = [], startT = Date.now();
-        Promise.all(watches.map(([iface, h]) => ctx.signals.watch(iface, '1', h, log, POLL_MS[iface.split('.').pop()] ? { pollMs: POLL_MS[iface.split('.').pop()] } : undefined)
+        Promise.all(watches.map(([iface, h]) => ctx.signals.watch(iface, '1', h, log, POLLED[iface.split('.').pop()] ? { pollMs: paceOf, onQuiet: goneQuiet } : undefined)
             .then((s) => { subs.push(s); return s; })))
             .then((all) => log.info('signals: ' + all.map((s) => s.iface.split('.').pop() + (s.error ? '(err)' : '')).join(' ')))
             .catch((e) => log.warn('signals: ' + (e && e.message || e)));      // (one failing must not stop the app)
@@ -533,6 +610,7 @@ mgu.run({
             if (!thrFresh()) v.throttle = null;      // (read from the engine unit, and too long ago to say anything)
             const now = clk(), slow = QMShare.state().shared ? 4 : 1;       // (sharing the engine unit with a tool: read far less often)
             for (let i = 0; i < OLD_KEYS.length; i++) { const q = OLD_KEYS[i]; if (v[q[0]] != null && now - (fuelT[q[1]] || 0) > q[2] * slow) v[q[0]] = null; }
+            for (let i = 0; i < OVER_KEYS.length; i++) { const q = OVER_KEYS[i]; if (v[q[0]] && now - (fuelT[q[1]] || 0) > OLD[q[1]] * 1000 * slow) v[q[0]] = false; }
             if (boostDme && v.boostDme == null) v.boost = null;
             QMHold.setCut(v.lambda == null && rd.none.lambda && now - (fuelT.lambda || 0) < OLD.lambda * 1000 * slow);
             return v;
@@ -546,6 +624,7 @@ mgu.run({
                 : fes !== null && trusted('boostFes') ? fes : dmeB !== null && (trusted('boostDme') || trusted('boostFes')) ? dmeB : null;
             live.boost = v; boostDme = v !== null && (src === 'dme' || !(fes !== null && trusted('boostFes')));
             if (v !== null) raise(peak, 'boost', v);
+            if (v > LOAD_BAR) onLoad();
         }
         /** Boost still needed from the engine unit (UDS)? */
         const boostFromDme = () => (dme.boost || []).length > 0 && (settings.get('boostSource') === 'dme'
@@ -631,7 +710,7 @@ mgu.run({
             const n = fuelFail[k] || 0;
             return n >= 3 && clk() - (fuelTry[k] || 0) < (fuelT[k] ? Math.min(30000, 3000 * Math.pow(2, n - 3)) : 30000);
         };
-        let fuelSeen = 0, qmSeen = 0, engineSeen = 0, liveSeen = 0, clusterSeen = 0;
+        let fuelSeen = 0, qmSeen = 0, engineSeen = 0, liveSeen = 0, thermSeen = 0, liveTab = 'turbo';
         let baro = 101.3, baroT = 0;                                       // outside air pressure, kPa
         /*
          * Misfires per cylinder (OBD service 06 monitor results, MIDs A2.. = cylinder 1..; test
@@ -722,7 +801,7 @@ mgu.run({
         // the knock warning (qm_knock.js): the mean retard alone, read on load only, while a warning could show
         const knockW = new QMKnock.KnockWatch();
         let mhdTurn = null;      // what is due from MHD's memory (set with the tune, below)
-        const knockOn = () => !!(dme.ignCyl && dme.ignCyl.knock) && settings.get('popups') !== false && settings.get('popupKnock') !== false && knockW.wants(data());
+        const knockOn = () => !!(dme.ignCyl && dme.ignCyl.knock) && settings.get('popups') !== false && settings.get('popupKnock') !== false && knockW.wants({ rpm: live.rpm, throttle: thrFresh() ? live.throttle : null });
         const knockCand = () => Object.assign({ at: 0, offset: 0 }, dme.ignCyl.knock);
         const ignOn = () => !!(dme.ignCyl && Array.isArray(dme.ignCyl.dids) && dme.ignCyl.dids.length);
         async function readIgnCyl() {
@@ -861,22 +940,28 @@ mgu.run({
             return v;
         }
         /*
-         * What is read from the engine unit now, and how often: { what: ms }. The page on the screen, the cluster, a recording
-         * or a pull and the warnings each name what they need at the pace they need it, and the charts of the other pages
-         * theirs, slowly, so nothing stands still because another page is open. pollFuel() reads what has waited longest for
-         * its turn; more than the engine unit can answer (about four requests a second) and all of it comes round a little
-         * slower, together.
+         * What is read from the engine unit now, and how often. An engine unit that takes one value a request answers about
+         * four a second, so what nobody looks at doesn't take a place in the line:
+         *   must    what the page on the screen (its tab) shows, what the cluster's design and the HUD show, a recording, a
+         *           pull, and what the warnings, the pull report and the drag timer go by, each at the pace it needs
+         *   spare   a point now and then for the charts of the pages not showing, and the misfire count: taken when nothing
+         *           else is due (or, on a page that keeps the line full, one now and then in between, STARVED)
+         * pollFuel() reads what has waited longest for its turn; more than the engine unit can answer and all of it comes
+         * round a little slower, together. With the app closed and the cluster and the HUD off that leaves the pedal (on a car
+         * that doesn't send it) every two seconds while it rolls, and the spare ones; the load brings the rest at once.
          */
         const seenNow = (t, now) => now - t < 1500;
+        const SPARE = { iat: 20000, hpfp: 20000, lpfp: 20000, timing: 20000, boostCtl: 20000, load: 20000, egs: 30000, misfire: 120000 };
+        const STARVED = 2.5, SPARE_GAP = 3000;
+        /** { must: { what: ms }, spare: { what: ms } } */
         function needs(now) {
-            const N = wants(now);
+            const w = wants(now);
             // (a tool on the OBD port logging, qm_share.js: all of it slower, and far slower while nothing here needs it quickly)
-            if (QMShare.state().shared) { const s = N.slow ? 4 : 1.4; Object.keys(N).forEach((k) => { N[k] *= s; }); }
-            delete N.slow;
-            return N;
+            if (QMShare.state().shared) { const by = w.slow ? 4 : 1.4; Object.keys(w.must).forEach((k) => { w.must[k] *= by; }); }
+            return w;
         }
         function wants(now) {
-            const N = {}, sharing = QMShare.state().shared, demoOn = usingDemo();
+            const N = {}, S = {}, sharing = QMShare.state().shared, demoOn = usingDemo();
             // (a value set to Hide is not asked for at all)
             const has = (k) => (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0), want = (k) => settings.get(SHOW[k]) !== 'off' && has(k);
             // (the quick ones quicker still where several come with one request)
@@ -884,34 +969,40 @@ mgu.run({
             const add = (o, only) => { Object.keys(o).forEach((k) => { const ms = pace(k, o[k]); if ((only || has)(k) && !(N[k] <= ms)) N[k] = ms; }); };
             const needBoost = boostFromDme(), needB2 = boost2Wanted(), gearboxOk = G.isNum(live.gearbox) && trusted('gearbox'), noPedal = !pedalSent();
             const boost = (ms) => { if (needBoost || needB2) N.boost = Math.min(N.boost || ms, ms); if (needB2) N.boost2 = Math.min(N.boost2 || 2 * ms, 2 * ms); };     // (bank 2 is compared with bank 1 from the same identifier)
-            const running = live.rpm > 400, onFuel = seenNow(fuelSeen, now), onLive = seenNow(liveSeen, now), onDash = seenNow(qmSeen, now), pulling = !!(pulls && pulls.active());
-            const logging = !!(logger && (logger.rec || seenNow(loggerSeen, now)));
+            // (no revs from the car just now, but it moves: running)
+            const running = G.isNum(live.rpm) ? live.rpm > 400 : live.speed > 3, off = G.isNum(live.rpm) && live.rpm < 300, onFuel = seenNow(fuelSeen, now), onLive = seenNow(liveSeen, now), onDash = seenNow(qmSeen, now), pulling = !!(pulls && pulls.active());
+            const onCluster = seenNow(clusterAt, now), logging = !!(logger && (logger.rec || seenNow(loggerSeen, now)));
             const quick = pulling || logging || onFuel || onLive || onDash || seenNow(engineSeen, now) || seenNow(chassisSeen, now);
-            // for the charts, whatever is on the screen
             if (!sharing || !quick) {
-                add({ iat: 8000, hpfp: 8000, lpfp: 8000, timing: 8000, boostCtl: 9000, load: 9000, egs: gearboxOk ? 20000 : 4000, misfire: onFuel ? 8000 : quick ? 30000 : 15000 }, want);
-                if (needBoost) boost(4000);
-                if ((dme.oil || []).length && Date.now() - oilCarT > 15000) N.oil = 6000;      // (while the car's own signal has none: a 330e sends none)
-                if (!quick) N.slow = 1;
+                // the gearbox's own temperature: its tile on Thermals, and wherever the gearbox shows on a car whose signal gives none
+                const onTherm = seenNow(thermSeen, now);
+                if (onTherm || (!gearboxOk && (onDash || onFuel || onCluster))) add({ egs: onTherm ? 5000 : 10000 }, want);
+                if ((dme.oil || []).length && Date.now() - oilCarT > 15000) N.oil = quick || onTherm ? 6000 : 15000;      // (while the car's own signal has none: a 330e sends none)
             }
-            if (onDash && !sharing) { add({ iat: 4000, lambda: 700 }); if (noPedal) add({ throttle: 500 }); }
-            if (onLive) {
-                add({ iat: 4000, lambda: 900, boostCtl: 900, lpfp: 4000, hpfp: 900 }, want); if (noPedal) add({ throttle: 800 });
+            if (onDash && !sharing) { add({ iat: 4000, lambda: 600 }); if (noPedal) add({ throttle: 400 }); }
+            if (onLive && liveTab === 'port') {
+                add({ hpfp: 900, lpfp: 1500, iat: 4000 }, want);
+                // (with a port kit the fuel's ethanol content, without one lambda in its place)
+                if (settings.get('portInjection') === 'fitted') add({ ethanol: 15000 }); else add({ lambda: 900 }, want);
+            } else if (onLive) {
+                add({ iat: 4000, lambda: 900, boostCtl: 900 }, want);
                 add({ wg: 900, wgDuty: 3000 });
-                if (settings.get('portInjection') === 'fitted') add({ ethanol: 15000 });       // (with a port kit: the fuel's ethanol content too)
+                if (noPedal && !(fuelT.wg && now - fuelT.wg < OLD.wg * 1000)) add({ throttle: 1500 });      // (no reading of the wastegate: its place is worked out, from the pedal too)
             }
             if (onFuel) {
-                add({ hpfp: 600, timing: 600, boostCtl: 1200, load: 1200, iat: 4000, lpfp: 4000, egs: gearboxOk ? 15000 : 3000 }, want);
+                add({ hpfp: 700, timing: 700, boostCtl: 1200, load: 1500, iat: 4000, lpfp: 3000 }, want);
                 if (cylView === 'ign' && ignOn() && !sharing) N.ignCyl = 2500;                // (seven identifiers: only while that side shows)
+                if ((cylView !== 'ign' || !misCyl) && !sharing) add({ misfire: 10000 }, want);
             }
-            if (onDash || onLive || seenNow(engineSeen, now) || logging || pulling) boost(350);
+            // (the engine unit's boost where the car sends none: what tells the load, and so a pull, with nothing showing)
+            if (onDash || onLive || seenNow(engineSeen, now) || logging || pulling) boost(350); else if (needBoost && !off) boost(running ? 2000 : 4000);
             // a recording: its own channels; a pull: all the report and the Tune Analyser go by
             if (logging) {
                 const ch = logger.channels(), on = (k) => ch.indexOf(k === 'egs' ? 'gearbox' : k) >= 0 && has(k);
-                add({ lambda: 600, timing: 700, hpfp: 800, wg: 1000, lpfp: 1500, iat: 1500, egs: 4000 }, on); if (noPedal) add({ throttle: 700 }, on);
+                add({ lambda: 600, timing: 700, hpfp: 800, wg: 1000, lpfp: 1500, iat: 1500 }, on); if (!gearboxOk) add({ egs: 4000 }, on); if (noPedal) add({ throttle: 700 }, on);
             }
             // (an engine unit that takes one value a request answers four a second: during a pull what it is judged by goes
-            // first and the charts of the other pages wait, or all of it comes round only every three seconds)
+            // first and the page's other values wait, or all of it comes round only every three seconds)
             const lone = pulling && rd.most(dme.ecu) < 2;
             if (lone) ['egs', 'misfire', 'ethanol', 'wgDuty', 'oil'].forEach((k) => { if (N[k]) N[k] *= 6; });
             if (lone && !onFuel && N.iat) N.iat *= 2;
@@ -919,27 +1010,46 @@ mgu.run({
                 : { lambda: 500, hpfp: 800, timing: 800, boostCtl: 1200, wg: 1800, load: 3000, lpfp: 2500, iat: 2500 }); if (noPedal) add({ throttle: lone ? 1000 : 700 }); }
             // the transfer case: with the xDrive card on the screen, while the car's own split is missing
             if (!sharing && seenNow(chassisSeen, now) && xcfg.front.length > 0 && settings.get('xdrive') !== 'off' && !(G.isNum(live.splitRear) && Date.now() - splitAt < SPLIT_STALE)) N.lmv = 350;
-            if (demoOn || !running) return N;
-            // the cluster: what its designs show, whatever page the screen has, BMW's own map too
-            if (seenNow(clusterSeen, now)) { add({ lambda: 1000, iat: 5000 }); if (noPedal) add({ throttle: 700 }); }
-            if (sharing) return N;
-            if (knockOn()) N.knock = lone ? 900 : 500;
+            // the charts of the pages not showing: nothing with the engine off, during a pull or beside another tool
+            if (!sharing && !pulling && !off && !demoOn) Object.keys(SPARE).forEach((k) => { if (!N[k] && want(k)) S[k] = SPARE[k]; });
+            const out = { must: N, spare: S, slow: !quick };
+            if (demoOn || !running) return out;
+            // the cluster: what its design shows, whatever page the screen has, BMW's own map too
+            if (onCluster) {
+                const q = clusterShows ? DESIGN[clusterShows] || LTI : {};
+                Object.keys(q).forEach((k) => { if (k !== 'throttle' || noPedal) add({ [k]: q[k] }); });
+            }
+            if (sharing) return out;
+            if (knockOn()) N.knock = lone ? 700 : 500;
             /*
              * The throttle on a car that doesn't send its pedal (no AcceleratorPedal service: an M340i with iDrive 8): the
              * pull report, the shift call, the drag timer, the knock warning and the Boost Predictor all go by it, on any page.
-             * (The boost, which the car sends by itself, tells the load.)
+             * (The boost and the torque, which the car sends by itself, tell the load; standing, nothing goes by the pedal.)
              */
             if (noPedal) {
-                const load = (G.isNum(live.boost) && live.boost > 0.25) || pulling || (drag && drag.running());
-                add({ throttle: load ? (lone ? 1000 : 800) : live.speed > 3 ? 2000 : 4000 });
-                if (drag && drag.running() > thrMono) add({ throttle: 200 });       // (none yet since the run began)
+                if (loaded() || pulling || (drag && drag.running())) add({ throttle: lone ? 1000 : 800 });
+                else if (!(G.isNum(live.speed) && live.speed < 1)) add({ throttle: 2000 });
+                // (the torque tells of a lift, and the pedal is read then: the pull's other values have its turns)
+                if (lone && now - tqAt < 1500) N.throttle = 2000;
+                if (drag && drag.asks(thrMono)) add({ throttle: 200 });       // (none yet since the run began)
             }
-            return N;
+            Object.keys(S).forEach((k) => { if (N[k]) delete S[k]; });
+            return out;
         }
-        /** How late each value is: 1 = due now, 2 = waited twice as long as it should. The latest first. */
+        /**
+         * How late each value is: 1 = due now, 2 = waited twice as long as it should. The latest first: [must, spare].
+         * What was read now and then and is suddenly wanted quickly (a pull begins, a page opens) has not been late all that
+         * time: while what is there still counts, it is due from then on, LEAD early. So the quick ones go first and come round
+         * again before the slow ones, and what has nothing to show, or is too old to, goes before all.
+         */
+        const upAt = clk(), LEAD = 2500, wasPace = {}, since = {};
         function turns(now) {
-            const N = needs(now);
-            return Object.keys(N).filter((k) => !rests(k)).map((k) => [k, (now - (fuelTry[k] || 0)) / N[k], N[k]]).sort((a, b) => b[1] - a[1]);
+            const w = needs(now), N = w.must;
+            Object.keys(wasPace).forEach((k) => { if (!N[k]) delete wasPace[k]; });
+            Object.keys(N).forEach((k) => { if (!(wasPace[k] <= N[k] * 1.4)) since[k] = now; wasPace[k] = N[k]; });
+            const from = (k) => (OLD[k] && fuelT[k] && now - fuelT[k] < OLD[k] * 1000 ? Math.max(fuelTry[k] || 0, since[k] - N[k] - LEAD) : k === 'knock' && knockW.half(now) ? 0 : fuelTry[k] || 0);
+            const of = (L, t0) => Object.keys(L).filter((k) => !rests(k)).map((k) => [k, (now - t0(k)) / L[k], L[k]]).sort((a, b) => b[1] - a[1]);
+            return [of(N, from), of(w.spare, (k) => fuelTry[k] || upAt - w.spare[k])];       // (a spare one never read yet: due from the start, but behind the rest)
         }
         /** The link is another part's just now: the Fault codes page, the light control, a tune command, the easter egg's cabin light. */
         // (one that is never done with it, whatever went wrong there, has it for three minutes: every reading waits meanwhile)
@@ -979,7 +1089,7 @@ mgu.run({
             lastGood = fuelT[k];
             if (k === 'oil' && Date.now() - oilCarT < 15000) return;      // the car's own value came meanwhile
             if (k === 'throttle') { thrAt = fuelT[k]; thrMono = mono(); put('throttle', Math.min(100, v)); return; }      // (its highest step works out a hair over 100)
-            if (k === 'knock') { const was = knockW.at; knockW.feed(v, data(), Date.now()); if (knockW.at !== was) logRaw('knock retard on load', v); return; }
+            if (k === 'knock') { const was = knockW.at; knockW.feed(v, data(), Date.now()); knockW.heard(knockW.at === was ? fuelT[k] : 0); if (knockW.at !== was) logRaw('knock retard on load', v); return; }
             if (k === 'lmv') { live.lmvFront = v; lmvAt = lastCar = Date.now(); if (v > 20) markAwd(); return; }       // (torque going to the front axle)
             if (k === 'ignCyl') {
                 if (!ignLogged) { ignLogged = true; logRaw('ignition per cylinder', v.ang.map((a) => (G.isNum(a) ? a.toFixed(1) : '-')).join(' ') + ' · knock retard ' + v.knock); }
@@ -993,11 +1103,14 @@ mgu.run({
          * One turn: the value that has waited longest, and with it, where the engine unit takes several identifiers in one
          * request, the next ones due soon. Returns how long (ms) until the next is due, 0 = right away.
          */
+        let spareAt = 0;
         async function turn(single) {
-            let T = turns(clk());
-            if (single) T = T.filter((q) => !SETS[q[0]]);
+            const now = clk(), q = turns(now), M = single ? q[0].filter((x) => !SETS[x[0]]) : q[0], E = single ? [] : q[1];
+            const must = M.length > 0 && M[0][1] >= 1, spare = E.length > 0 && (must ? E[0][1] >= STARVED && now - spareAt > SPARE_GAP : E[0][1] >= 1);
+            const T = spare ? E.slice(0, 1).concat(M, E.slice(1)) : M.concat(E);
+            if (spare) spareAt = now;
             if (!T.length) return 250;
-            if (T[0][1] < 1) return T.reduce((a, q) => Math.min(a, (1 - q[1]) * q[2]), 250);
+            if (T[0][1] < 1) return T.reduce((a, x) => Math.min(a, (1 - x[1]) * x[2]), 250);
             const go = [T[0][0]], most = QMShare.state().shared ? 1 : rd.most(dme.ecu), L = candsOf(T[0][0]);
             if (most > 1 && L.length) {
                 for (let i = 1; i < T.length && L.length < most; i++) {
@@ -1014,13 +1127,15 @@ mgu.run({
         const SETS = { misfire: 1, ignCyl: 1 };
         async function between() { if (!QMShare.state().shared && !linkHeld()) await turn(true); }
         // (should a turn ever not come to its end, the next begins without it after a minute: nothing else reads the engine unit)
-        let turnNo = 0, turnAt = clk();
+        let turnNo = 0, turnAt = clk(), pollT = null;
+        const pollSoon = () => { if (pollT) { clearTimeout(pollT); pollT = setTimeout(pollFuel, 0); } };       // (waiting for the next to be due: look now)
         setInterval(() => {
             if (clk() - turnAt < 60000) return;
             log.warn('engine unit: a reading not finished after a minute, going on with the next');
             turnNo++; turnAt = clk(); pollFuel();
         }, 10000).unref();
         async function pollFuel() {
+            pollT = null;
             let wait = 250;
             const mine = turnNo;
             turnAt = clk();
@@ -1035,7 +1150,7 @@ mgu.run({
                     wait = due ? Math.max(15, Math.min(250, due)) : sharing ? 150 : 15;         // (a tool on the OBD port has its turns too: qm_share.js)
                 }
             } catch (e) { log.warn('engine unit poll: ' + (e && e.stack || e)); wait = 1000; }
-            if (mine === turnNo) setTimeout(pollFuel, wait);
+            if (mine === turnNo) pollT = setTimeout(pollFuel, wait);
         }
         setTimeout(pollFuel, 1000);
         /** Why a fuel value is missing, for its tile. */
@@ -1054,12 +1169,14 @@ mgu.run({
         // 1 Hz history sampler for the thermal traces
         setInterval(() => {
             const d = data();
-            const fuelOk = (k) => usingDemo() || (fuelT[k] && clk() - fuelT[k] < 30000);
+            const demoOn = usingDemo(), fuelOk = (k) => demoOn || (fuelT[k] && clk() - fuelT[k] < CHART_MS);
+            // (a page's own value is gone sooner, OLD: the chart keeps the last point until the next, which on another page takes a while)
+            const at = (k) => { const v = demoOn ? d[k] : live[k]; return v == null ? null : v; };
             Object.keys(hist).forEach((k) => {
                 let v = d[k] == null ? null : d[k];
                 const fk = GROUP[k] && PAIR[GROUP[k]] ? GROUP[k] : k;
-                if (FUEL.indexOf(fk) >= 0 && !fuelOk(fk)) v = null;
-                if (k === 'iatRise') v = fuelOk('iat') && G.isNum(d.iat) && G.isNum(d.ambient) ? d.iat - d.ambient : null;
+                if (FUEL.indexOf(fk) >= 0) v = fuelOk(fk) ? at(k) : null;
+                if (k === 'iatRise') v = fuelOk('iat') && G.isNum(at('iat')) && G.isNum(d.ambient) ? at('iat') - d.ambient : null;
                 hist[k].push(v); if (hist[k].length > HIST_SEC) hist[k].shift();
             });
         }, 1000);
@@ -1223,7 +1340,7 @@ mgu.run({
             qmSeen = clk();
             // keep the transfer-case (front-axle torque) read alive while the Dash's xDrive card is showing
             if (QM.rightIsXdrive()) chassisSeen = clk();
-            if (!usingDemo()) d = Object.assign({}, d, { brakeOn: Date.now() - brakeAt < 2000 ? live.brakeOn : null });
+            if (!usingDemo()) d.brakeOn = Date.now() - brakeAt < 2000 ? live.brakeOn : null;
             const pk = usingDemo() ? demoPeak : peak;
             raise(pk, 'boost', d.boost);
             const pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
@@ -1247,8 +1364,10 @@ mgu.run({
         flap.setMode = (m) => (stopAllOn && m !== 'OEM' ? Promise.resolve(flap.state) : setMode0(m));
         const tune = new TuneControl(ctx, { rpm: liveRpm });
         tuneBusy = () => tune.busy || !!(flap.state && flap.state.busy);       // (the fuel poll steps aside for a flap command too)
-        // MHD's active map and flap setting as the engine unit has them (mhd.js; its own menu changes them too): every 2 s with
-        // the Exhaust & Tune page on, every 6 s with the Port tab, every 15 s otherwise, in the engine unit poll's turn; and the finder (qm_mhdfind.js)
+        // MHD's active map and flap setting as the engine unit has them (mhd.js; its own menu changes them too), in the engine
+        // unit poll's turn: every 2 s with the Exhaust & Tune page on, every 6 s where the Port tab, the Fuel mix or the menu
+        // on the HUD shows them, and once at the start; not while nothing does (up to thirteen requests a time, one byte
+        // each on some software). And the finder (qm_mhdfind.js)
         const finder = new QMFind.Finder({ log, dir: path.join(ctx.dataDir, 'logs'), link: () => tune.link });
         let mhdT = 0, mhdSeen = 0, mhdPort = 0, mhdFlap = null, mhdFlapT = 0, mhdNamed = false, mhdEth = null, mhdEthT = 0;
         async function readMhd() {
@@ -1287,10 +1406,12 @@ mgu.run({
             // (not during a recording: the link is its own)
             const find = () => { const d = data(); return { rpm: d.rpm, boost: d.boost, throttle: d.throttle, speed: d.speed, lpfp: d.lpfp, ethanol: ethNow() ? ethNow().sensor : d.ethanol }; };
             if (finder.on && !(logger && logger.rec) && finder.due(now, find())) return () => finder.sweep(find).then(() => { if (!finder.on && settings.get('mhdFind')) settings.set('mhdFind', false, 'app'); });
-            return now - mhdT >= (now - mhdSeen < 1500 ? 2000 : now - mhdPort < 1500 ? 6000 : 15000) ? readMhd : null;
+            const every = now - mhdSeen < 1500 ? 2000 : now - mhdPort < 1500 || (hudMenu && hudMenu.view()) ? 6000 : 0;
+            return !mhdT || (every && now - mhdT >= every) ? readMhd : null;
         };
         const finderSet = () => { const on = settings.get('mhdFind') === true && settings.get('portInjection') === 'fitted'; if (on && !finder.on) finder.start(); else if (!on) finder.stop(); };
         const autoFlap = new AutoFlap({ controller: flap, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm: liveRpm, log, onChange: () => {} });
+        flapShut = () => autoFlap.desired === 'CLOSED';       // (handed back over a rev limit: the revs quickly)
         let flapAngle = 0.18;
         const flapPress = (mode) => () => (stopAllOn && mode !== 'OEM' ? Promise.resolve() : autoFlap.press(mode)).catch((e) => log.warn('flap: ' + (e && e.message || e)));
         const tuneAct = (fn) => () => (stopAllOn ? Promise.resolve() : fn()).catch((e) => log.warn('tune: ' + (e && e.message || e)));
@@ -1413,7 +1534,7 @@ mgu.run({
         hudMenu = new QMHudMenu.HudMenu({ wheel: ctx.wheel, log, settings, items: menuItems, fire: wheelFire, stopped: () => stopAllOn });
         const wheel = new (require('./qm_wheel').Wheel)(ctx, {
             stopped: () => stopAllOn,
-            window: () => { if (usingDemo()) return false; const d = data(); return typeof d.speed === 'number' || typeof d.rpm === 'number'; },
+            window: () => !usingDemo() && (G.isNum(live.speed) || G.isNum(live.rpm)),
             fire: (action) => (action === 'hudMenu' ? Promise.resolve(hudMenu.open()) : wheelFire(action)),
         });
         wheel.start();
@@ -1456,7 +1577,7 @@ mgu.run({
             });
             return o;
         };
-        setInterval(() => {
+        const work = () => {
             try {
                 const d = data(), now = Date.now(), gr = gearText(d);
                 logger.feed(d, gr, now);
@@ -1472,7 +1593,26 @@ mgu.run({
                 }
                 if (settings.get('boostPredict') !== false) (usingDemo() ? demoPredictor : predictor).feed(d, gr && gr.num ? Number(gr.num) : null, now);
             } catch (e) { log.warn('logger: ' + e.message); }
-        }, 50);
+        };
+        // 20 times a second on load, in a pull or a timed run and while recording; half that while the cluster or a page shows
+        // what it works out; four times a second while the car just cruises and nothing shows
+        let workT = null;
+        const workOn = () => {
+            const s = showing();
+            workT = setTimeout(() => { try { work(); } finally { workOn(); } }, s.run || logger.rec || clk() - loggerSeen < 1500 || (s.any && usingDemo()) ? 50 : s.any ? 100 : 250);
+        };
+        workOn();
+        askPedal = () => {
+            if (pedalSent() || clk() - (fuelTry.throttle || 0) < 300) return;
+            fuelTry.throttle = 0; pollSoon();
+        };
+        // the load came: the pedal is read now where only the engine unit has it, and everything goes at its quick pace
+        wake = () => {
+            showS = null;
+            if (ctx.signals.soon) ctx.signals.soon();
+            askPedal();
+            if (workT) { clearTimeout(workT); workT = setTimeout(() => { try { work(); } finally { workOn(); } }, 0); }
+        };
         function drawSettingsPage(cv, t) {
             const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain(), found: () => cabin.foundList(), probe: () => cabin.probeLines() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), clusterKind: () => (clusterOut && clusterOut.kind ? clusterOut.kind() : ''), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: Schnimo reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'Schnimo' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
@@ -1582,7 +1722,7 @@ mgu.run({
             flapAngle += (tgt - flapAngle) * 0.25; if (Math.abs(tgt - flapAngle) < 0.003) flapAngle = tgt;
             v.angle = flapAngle; v.requested = autoFlap.desired; v.selected = autoFlap.selected(); v.note = autoFlap.note();
             mhdSeen = Date.now();
-            const ex = { allPics, flap: v, tune: tune.view(), armed: settings.get('arm') === 'on', mhdFlap: tune.tuner === 'mhd' ? mhdFlap : null, mhdEth: ethNow() };
+            const ex = { allPics, flap: v, tune: tune.view(), armed: settings.get('arm') === 'on', mhdFlap: tune.tuner === 'mhd' && Date.now() - mhdFlapT < 45000 ? mhdFlap : null, mhdEth: ethNow() };
             if (side) {     // full screen, right of the rail
                 { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
                 QMEx.drawExhaust(cv, t, ex, exActs, G, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
@@ -1600,7 +1740,8 @@ mgu.run({
         })().catch((e) => log.warn('exhaust start: ' + (e && e.stack || e)));
         ctx.signals.watch('de.bmw.infotainment.drivingexcitement.FES', '1', {
             statusFESVehicleDynamicSwitchHMI: (s) => { driveNow = s ? s.actualValueModeDrivingExperience : null; const p = autoFlap.driveMode(s && s.actualValueModeDrivingExperience); if (p && p.catch) p.catch(() => {}); },
-        }, log).then((sub) => { fesSub = sub; }).catch(() => {});
+        // (read too, where the car doesn't tell of a change: the flap follows it, and the full widget the cluster's layout)
+        }, log, { pollMs: () => (autoFlap.linkOn || showing().any ? 1000 : 5000) }).then((sub) => { fesSub = sub; }).catch(() => {});
         setInterval(() => { autoFlap.tick().catch((e) => log.warn('flap rpm: ' + e)); }, 250);
         settings.onChange((key) => { if (key === 'mhdFind' || key === 'portInjection') finderSet(); });
         finderSet();
@@ -1632,7 +1773,7 @@ mgu.run({
             return { codes, at: S.at, ago: min < 1 ? 'just now' : min < 60 ? min + ' min ago' : Math.round(min / 60) + ' h ago' };
         }
         function drawLivePage(cv, t, d) {
-            liveSeen = engineSeen = clk();
+            liveSeen = engineSeen = clk(); liveTab = liveSt.tab;
             const v = d;       // (data() has left out what is too old)
             if (liveSt.tab === 'port') mhdPort = Date.now();
             const o = { allPics, P, pU: pU(), pDec: pressU()[2], T, tU: tU(), baro, demo: usingDemo(), port: null, mhdEth: ethNow(), portFitted: settings.get('portInjection') === 'fitted', find: settings.get('mhdFind') === true && tune.tuner !== 'mhd' ? { state: 'tuner' } : finder.view(), sensorFaults: engineCodes(),
@@ -1766,6 +1907,7 @@ mgu.run({
         }
 
         function drawThermal(cv, t, d) {
+            thermSeen = clk();
             const oilWarn = settings.get('oilWarn'), unit = tU();
             const tile = (k, label, zones, color, valueColor) => ({
                 label, value: T(d[k]), unit, zones, color, valueColor, history: hist[k].map(T),
@@ -1902,13 +2044,13 @@ mgu.run({
                     sub: G.isNum(val('timing')) ? mm(hist.timing, (x) => x, 1, null, val('timing')) : fuelWhy('timing') },
                 shown('boostCtl') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
                     label: 'Boost: target vs actual', targetLabel: 'Target', actual: P(val('boostActual')), target: P(val('boostTarget')),
-                    unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: live.boostTargetOver ? 'past the end of its scale' : fuelWhy('boostCtl'),
+                    unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: d.boostTargetOver ? 'past the end of its scale' : fuelWhy('boostCtl'),
                     histA: hist.boostActual.map(P), histT: hist.boostTarget.map(P) }) },
                 shown('load') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
                     label: 'Air charge vs request', targetLabel: 'Requested', actual: val('loadActual'), target: val('loadTarget'),
-                    unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'), top: live.loadActualOver,
+                    unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'), top: d.loadActualOver,
                     histA: hist.loadActual, histT: hist.loadTarget }) },
-                shown('misfire') && { draw: (c, th, x, y, w, h) => cylTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && clk() - fuelT.misfire < 120000 ? live.misfire : null, d) },
+                shown('misfire') && { draw: (c, th, x, y, w, h) => cylTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && clk() - fuelT.misfire < 300000 ? live.misfire : null, d) },
             ].filter(Boolean));
         }
 
@@ -1921,6 +2063,7 @@ mgu.run({
         const pageCount = () => PAGES.length + (mixOn() ? 1 : 0);
         const num = (k, d) => (G.isNum(Number(settings.get(k))) ? Number(settings.get(k)) : d);
         function drawMix(cv, t) {
+            mhdPort = Date.now();
             const tank = num('tankSize', 60), liveL = G.isNum(tankLive) && Date.now() - tankT < 120000 && tankLive <= tank + 5 ? Math.min(tankLive, tank) : null;
             const nowL = liveL !== null ? liveL : handL !== null ? handL : Math.round(tank / 4);
             const mE = ethNow(), carE = mE && G.isNum(mE.sensor) && mE.sensor > 0 ? mE.sensor : null, nowE = carE !== null ? carE : num('mixNow', 10), target = num('mixTarget', 30), e85 = num('e85Share', 85), pump = num('pumpShare', 10);
@@ -2042,7 +2185,7 @@ mgu.run({
             const [pg, tab] = WARM[warm.i++];
             warm.at = now;
             const st = pg === 2 ? liveSt : exTab, st0 = Object.assign({}, st), nT = cv.targets ? cv.targets.length : 0;
-            const keep = [liveSeen, engineSeen, mhdPort, mhdSeen, flapAngle];
+            const keep = [liveSeen, engineSeen, mhdPort, mhdSeen, flapAngle, liveTab];
             st.tab = tab; allPics = true;
             cv.xf(); cv.clip(0, 0, 0, 0);
             try { QMGlass.makeAhead(() => (pg === 2 ? drawLivePage : drawExhaustPage)(cv, t, d)); } catch (e) { log.warn('warm: ' + (e && e.message)); } finally {
@@ -2050,13 +2193,16 @@ mgu.run({
                 if (cv.targets) cv.targets.length = nT;
                 allPics = false;
                 Object.keys(st).forEach((k) => delete st[k]); Object.assign(st, st0);
-                liveSeen = keep[0]; engineSeen = keep[1]; mhdPort = keep[2]; mhdSeen = keep[3]; flapAngle = keep[4];
+                liveSeen = keep[0]; engineSeen = keep[1]; mhdPort = keep[2]; mhdSeen = keep[3]; flapAngle = keep[4]; liveTab = keep[5];
             }
         }
+        // (the pages that show the car's values as they come; the others are lists, buttons and saved runs)
+        const LIVELY = { 0: 1, 2: 1, 3: 1, 4: 1, 5: 1 };
         async function render() {
             const t = ctx.theme(), d = data();
             const cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= pageCount()) page = 0;
+            if (!showSet && LIVELY[page]) drawnAt = clk();
             side = sideRoom(cv);
             // the rail replaces the kit's header row (tabs, Settings), so the page moves up and grows into it
             if (ctx.display && ctx.display.setHeader) ctx.display.setHeader(!side);
@@ -2099,7 +2245,7 @@ mgu.run({
         ctx.onTap((x, y) => { if (page === 0 && !showSet && QM.hitRight(x, y)) { QM.toggleRight(); return render(); } });
         // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         // (30 fps on the GPU renderer: smooth, half the work of 60; while nothing on the page changes, 15 looks a second)
-        const health = require('./qm_health').start({ log, page: () => (showSet ? 'Settings' : TAB_NAMES()[page] || 'page ' + page), gpu: () => (ctx.display && ctx.display.gpuStats) || null, ecu: () => ({ n: answers, lost: link.lost || 0, busy: link.busy || 0, many: rd.most(dme.ecu) }) });
+        const health = require('./qm_health').start({ log, page: () => (showSet ? 'Settings' : TAB_NAMES()[page] || 'page ' + page), gpu: () => (ctx.display && ctx.display.gpuStats) || null, ecu: () => ({ n: answers, lost: link.lost || 0, busy: link.busy || 0, many: rd.most(dme.ecu) }), car: ctx.signals.reads || null });
         ctx.loop('MAIN', 10, health.timed('screen', render), { gpuFps: 30, gpuIdleMs: 60 });
         settings.onChange((k) => {
             if (k === 'maxPower' || k === 'powerSource') { delete peak.power; delete demoPeak.power; }
@@ -2123,10 +2269,10 @@ mgu.run({
         }
         const clusterSrc = {
             timed: health.timed,
-            data: (fast, shows) => {
-                // boost from the engine unit is read fast only while the widget or the HUD shows (popups alone don't)
-                if (shows) clusterSeen = clk();
-                if (fast) engineSeen = clk();
+            // fast: the widget, the HUD, the guide strip or iDrive 7's whole design is on (pop-ups alone don't count); shows: the
+            // design (DESIGN's names, 'theme' the whole one, 'guide' the full strip); hud: the HUD is on
+            data: (fast, shows, hud) => {
+                if (fast) { engineSeen = clusterAt = clk(); clusterShows = shows || ''; if (hud) hudAt = clusterAt; }
                 const d = data(), pu = settings.get('pressUnit'), bm = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.55'];
                 const gr = gearText(d);
                 return {
@@ -2146,6 +2292,8 @@ mgu.run({
                     pDec: pressU()[2],     // (the widget's boost: bar 2 decimals, psi 1, kPa 0)
                 };
             },
+            // nothing going on: the cluster can look for its pop-ups less often
+            calm: () => !showing().run,
             // Schnimo's menu on the HUD while it is open (it takes the HUD)
             hudMenu: () => (hudMenu ? hudMenu.view() : null),
             // the turbo cool-down while it counts (HUD and widget), and its start / done once each (pop-ups)

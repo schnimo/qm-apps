@@ -128,6 +128,8 @@ class Drag {
     done() { return this.finished; }
     /** When the run being timed began (0: none). */
     running() { return this.cur ? this.cur.born : 0; }
+    /** A run from standstill with no pedal reading since it began (readAt: when the last one was): it wants one. */
+    asks(readAt) { return !!this.cur && !this.cur.roll && this.cur.born > readAt; }
     view() {
         const c = this.cur, l = c && c.line[c.line.length - 1];
         return { live: c && l && c.floored ? { t: Math.max(l[0], (mono() - c.t0) / 1000), v: l[1], dist: c.dist, roll: c.roll, line: c.line } : null, ready: this.stillAt !== null,

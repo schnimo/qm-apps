@@ -71,6 +71,35 @@ function loadConfig(iface) {
     throw new Error('no SOME/IP config for ' + iface + ' (add it to app.json "signals")');
 }
 
+/*
+ * (Schnimo) The timed reads (watch()'s opts.pollMs), on one clock for all of an app's watches. Every field used to be asked
+ * for at its interface's one pace, whether the last answer had come or not: where the head unit needed longer for them than
+ * they took to be asked, the line only grew, every answer came after its reader had given up, and the values stood still
+ * for as long as that lasted. Now a field is asked for again when its answer is there; one overdue, and so perhaps lost
+ * (by the usual time an answer takes, which grows with the line), once or twice more meanwhile; and never one that has just
+ * sent its value by itself. Each has a pace of its own that can change as the app goes: quick while it shows, slow while
+ * nobody looks. The paces share one grid, so that the app wakes for all of them together, the slower ones taking turns on it.
+ */
+const mono = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; };
+const READ_MS = 3000, MIN_POLL_MS = 50, QUIET_MS = 5000, DEAD_MS = 10000, DEAD_POLL_MS = 2000, OVERDUE_MS = 250, MAX_OUT = 3;
+const polls = new Set();
+/** The reads so far: answered, the ms they took together, the longest, and those never answered. */
+const reads = { n: 0, ms: 0, max: 0, lost: 0 };
+let usual = 0;                  // how long an answer takes, lately
+let clock = null, grid = 125, least = Infinity, fieldNo = 0;
+function round() {
+    clock = null;
+    const now = mono();
+    let next = 1000;
+    least = Infinity;
+    polls.forEach((ask) => { try { next = Math.min(next, ask(now)); } catch (e) { /* that watch's own trouble: the others go on */ } });
+    grid = least < Infinity ? least : 125;
+    startClock(next);
+}
+/** Something changed: the paces are asked for again now, not at the next round. */
+function soon() { if (clock) { clearTimeout(clock); clock = null; startClock(0); } }
+function startClock(ms) { if (!clock && polls.size) clock = setTimeout(round, Math.max(5, Math.ceil(ms + 0.5))); }
+
 const watched = new Map();      // interface -> this app's watches on it
 /** How many watches this app has on an interface now. */
 const watching = (iface) => watched.get(iface) || 0;
@@ -81,10 +110,12 @@ const watching = (iface) => watched.get(iface) || 0;
  * show up without waiting for the next change.
  * opts.pollMs: also re-read those fields that often while the provider is available - for
  * fields a car may not notify (BMW's x_call only ever reads TPMS, it never subscribes).
+ * (Schnimo) Or a function, (field) => ms, asked each time round (0: not now). opts.onQuiet(field): a field that has been
+ * answering gives nothing any more (for QUIET_MS, with reads unanswered or its service gone): what it last said is old.
  * (Schnimo) A set-up or a subscription that fails is tried again after AGAIN_MS (the head unit's services come up one
  * after another, and a signal lost at the start used to stay away until the app was started again).
  */
-const AGAIN_MS = [10000, 20000, 40000, 80000];
+const AGAIN_MS = [10000, 20000, 40000, 80000, 160000, 300000, 300000];
 async function watch(iface, instance, handlers, log, opts) {
     const res = { iface, available: false, proxy: null, error: null, shutdown: () => Promise.resolve() };
     if (!someip) { res.error = 'someip native module not available'; return res; }
@@ -99,24 +130,80 @@ async function watch(iface, instance, handlers, log, opts) {
         const p = await nativeTick(() => someip.buildProxy(cfg, String(instance)).then((px) => px.init().then(() => px)));
         res.proxy = p; res.error = null;
         if (tries && log) log.info('signals ' + iface + ': set up at the ' + (tries + 1) + '. try');
-        let poll = null;
-        // (the poll stopped too: it went on asking a proxy that was shut down)
-        res.shutdown = () => { down = true; uncount(); clearTimeout(retry); if (poll) { clearInterval(poll); poll = null; } return Promise.resolve().then(() => p.shutdown && p.shutdown()).catch(() => {}); };
-        const fields = Object.keys(handlers || {});
-        const fetchAll = () => fields.forEach((f) => {
-            if (cfg.fields && cfg.fields[f] && cfg.fields[f].getter) {
-                p.getValue(f, 3000).then((v) => handlers[f](v)).catch(() => {});
+        const fields = Object.keys(handlers || {}), what = iface.split('.').pop();
+        // the fields that have a getter: when each last said something (told: by itself), its reads still out [number, when]
+        // and when the last one went, how many came to nothing in a row
+        const F = fields.filter((f) => cfg.fields && cfg.fields[f] && cfg.fields[f].getter)
+            .map((f) => ({ f, no: fieldNo++, slot: null, ms: 0, at: 0, told: 0, born: mono(), out: [], since: 0, miss: 0, heard: false, quiet: false }));
+        const said = (q) => { q.at = mono(); q.miss = 0; q.quiet = false; };
+        let no = 0;
+        const read = (q) => {
+            if (down) return;
+            const id = ++no, t = q.since = mono(), r = [id, t];
+            q.out.push(r);
+            const end = (ok, v) => {
+                const i = q.out.indexOf(r);
+                if (i < 0) return;                        // (given up meanwhile)
+                q.out.splice(i, 1);
+                if (!ok) { q.miss++; return; }
+                const ms = mono() - t;
+                usual += (ms - usual) * 0.1;
+                reads.n++; reads.ms += ms; if (ms > reads.max) reads.max = ms;
+                // (those sent before this one: lost, or no longer news)
+                const n = q.out.length;
+                q.out = q.out.filter((x) => x[0] > id); reads.lost += n - q.out.length;
+                said(q); q.heard = true;
+                handlers[q.f](v);
+            };
+            let g;
+            try { g = Promise.resolve(p.getValue(q.f, READ_MS)); } catch (e) { g = Promise.reject(e); }
+            g.then((v) => end(true, v), () => end(false)).catch(() => {});
+        };
+        const fetchAll = () => F.forEach((q) => { if (!q.out.length) read(q); });
+        let askedAt = 0;
+        /** What is due now is read; returns the ms until the next is. */
+        const ask = (now) => {
+            // (away: the word that the service is back can get lost, and its values would stand still until the app is started again)
+            if (!res.available && p.isAvailable && now - askedAt >= 2000) {
+                askedAt = now;
+                if (p.isAvailable()) { res.available = true; setImmediate(fetchAll); }
             }
-        });
+            const due = [], late = Math.min(READ_MS, Math.max(OVERDUE_MS, 4 * usual));
+            let next = 1000;
+            F.forEach((q) => {
+                const want = typeof opts.pollMs === 'function' ? opts.pollMs(q.f) : opts.pollMs;
+                if (!(want > 0) || (!res.available && !q.heard)) { q.slot = null; return; }       // (not now; not on this car, or not yet)
+                // (one that gives nothing, a getter this car doesn't have or a service in trouble: asked now and then)
+                const dead = q.miss > 5 && now - (q.at || q.born) > DEAD_MS;
+                const ms = Math.max(MIN_POLL_MS, want, dead ? DEAD_POLL_MS : 0), x = now + q.no * grid, slot = Math.floor(x / ms);
+                least = Math.min(least, ms); next = Math.min(next, (slot + 1) * ms - x);
+                // (neither an answer nor an error, long past the read's own limit: the binding lost it)
+                while (q.out.length && now - q.out[0][1] > READ_MS + OVER_MS) { q.out.shift(); q.miss++; reads.lost++; }
+                if (slot === q.slot && ms === q.ms) return;
+                q.slot = slot; q.ms = ms;
+                if (q.heard && !q.quiet && now - q.at > Math.max(QUIET_MS, 3 * ms) && (q.miss > 1 || !res.available)) {
+                    q.quiet = true;
+                    if (log) log.warn('signals ' + what + '.' + q.f + ': nothing for ' + Math.round((now - q.at) / 1000) + ' s' + (res.available ? '' : ', its service is gone'));
+                    if (opts.onQuiet) opts.onQuiet(q.f);
+                }
+                const free = !q.out.length || (q.out.length < MAX_OUT && now - q.since >= late);
+                if (res.available && free && now - Math.max(q.told, q.since) >= ms * 0.6) due.push(q);
+            });
+            if (due.length) setImmediate(() => due.forEach(read));
+            return next;
+        };
+        // (the timed reads stopped too: they went on asking a proxy that was shut down)
+        res.shutdown = () => { down = true; uncount(); clearTimeout(retry); polls.delete(ask); return Promise.resolve().then(() => p.shutdown && p.shutdown()).catch(() => {}); };
         await nativeTick(() => {
-            try { return p.subscribeToAvailability((a) => { res.available = !!a; if (a) setImmediate(fetchAll); }); } catch (e) { return null; /* older binding */ }
+            try { return p.subscribeToAvailability((a) => { res.available = !!a; if (a) setImmediate(fetchAll); else askedAt = mono(); }); } catch (e) { return null; /* older binding */ }
         });
         const join = async (list, n) => {
             const missed = [];
             for (const f of list) {
                 if (down) return;
                 try {
-                    await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+                    const q = F.find((x) => x.f === f);
+                    await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { if (q) { said(q); q.told = q.at; } try { handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
                 } catch (e) {
                     missed.push(f);
                     if (log) log.warn('subscribe ' + iface + '.' + f + ': ' + e);
@@ -126,7 +213,7 @@ async function watch(iface, instance, handlers, log, opts) {
         };
         await join(fields, 0);
         if (p.isAvailable && p.isAvailable()) { res.available = true; fetchAll(); }
-        if (opts && opts.pollMs && !down) poll = setInterval(() => { if (res.available) setImmediate(fetchAll); }, opts.pollMs);
+        if (opts && opts.pollMs && !down && F.length) { polls.add(ask); startClock(0); }
     } catch (e) {
         res.error = String(e);
         if (log) log.warn('signals ' + iface + ': ' + e);
@@ -175,4 +262,4 @@ function onAvailable(p, fn) {
         .then(() => { if (p.isAvailable && p.isAvailable()) fn(true); });
 }
 
-module.exports = { watch, watching, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip, stuck: () => stuck };
+module.exports = { watch, watching, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip, stuck: () => stuck, reads: () => reads, soon };

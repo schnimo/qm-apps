@@ -49,7 +49,8 @@ function pen(cx, cy, k) {
  * glow (rail): a soft light round the strokes.
  */
 const LIGHT = [30, 150, 255];
-const railRgb = () => (require('./qm_mstyle').on() ? [6, 10, 19] : [8, 9, 11]);      // (the rail's colour as it is shown)
+let mstyle = null;
+const railRgb = () => ((mstyle || (mstyle = require('./qm_mstyle'))).on() ? [6, 10, 19] : [8, 9, 11]);      // (the rail's colour as it is shown)
 function blur(a, w, h, r) {      // (a box each way, twice)
     for (let q = 0; q < 2; q++) [[w, h, 1, w], [h, w, w, 1]].forEach((p) => {
         const n = p[0], out = new Float32Array(a.length);

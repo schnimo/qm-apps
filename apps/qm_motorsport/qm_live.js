@@ -32,7 +32,8 @@ const ORDER = [1, 5, 3, 6, 2, 4];
 let OFFX = 0;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 // bars glide to a new value instead of jumping (the kit's spring, quick)
-const SM = (k, v) => require('./kit/gauges').smooth(k, v, 12);
+let gauges = null, art_ = null;      // (looked up once, on the first frame: a require() for each bar of each picture is work too)
+const SM = (k, v) => (gauges || (gauges = require('./kit/gauges'))).smooth(k, v, 12);
 const { lam: lamT, isCut } = require('./qm_hold');
 const hold = require('./qm_hold').txt;      // steady numbers: digits change at most every 200 ms (bars stay live)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -92,9 +93,8 @@ function card(cv, x, y, w, h, o) {
 const sent = {};
 const MGL = require('./qm_mglass');
 function pic(cv, id, key, a, x, y, w, h) {
-    let art;
-    try { art = require('./qm_live_art'); } catch (e) { return false; }
-    if (!a) return false;
+    const art = artOf();
+    if (!art || !a) return false;
     if (typeof cv.image === 'function') {
         if (!sent[id]) { MGL.lazy(ID + id, a.w, a.h, 'live.' + key, art.job(a)); sent[id] = true; }
         cv.image(ID + id, x, y, w, h);
@@ -136,7 +136,7 @@ function armJob(ai, hl, A, H) {
         return d;
     } };
 }
-function artOf() { try { return require('./qm_live_art'); } catch (e) { return null; } }
+function artOf() { try { return art_ || (art_ = require('./qm_live_art')); } catch (e) { return null; } }
 /** Fit a base of bw x bh in the box: { x, y, k }. */
 function fit(bw, bh, x, y, w, h) { const k = Math.min(w / bw, h / bh); return { x: x + (w - bw * k) / 2, y: y + (h - bh * k) / 2, k }; }
 

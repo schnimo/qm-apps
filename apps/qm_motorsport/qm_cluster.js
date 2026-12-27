@@ -23,7 +23,7 @@
  *     with cold oil. Each is drawn once and sent once; never from demo data.
  *
  *   const out = require('./qm_cluster').start(ctx, src)
- *     src.data() -> { rpm, boost (psi or the unit shown), boostMax, pUnit, pDec (boost's decimals), oil, coolant, gearbox, tUnit,
+ *     src.data(on, design, hud) -> { rpm, boost (psi or the unit shown), boostMax, pUnit, pDec (boost's decimals), oil, coolant, gearbox, tUnit,
  *                     torque (Nm), tqK (the unit picked per Nm), tqUnit, power, powerU, throttle, brake, lambda, iat,
  *                     T(c), gear (string), red (rpm), demo }
  *     src.hudMenu() -> null, or Schnimo's HUD menu while it is open (qm_hudmenu.js view(): it takes the HUD)
@@ -1415,7 +1415,13 @@ function start(ctx, src) {
 
     const safe = (what, fn) => (...a) => { try { return fn(...a); } catch (e) { log.warn('cluster: ' + what + ': ' + (e && e.stack || e)); } };
     /* Zuzu moves 25 times a second, between the cluster's own frames (tick(): 10 a second), on the last one's values. */
-    let zzAt = null;
+    let zzAt = null, zzTimer = null;
+    // (his own timer, only while he is there)
+    const zuzuRuns = () => {
+        if (zzTimer) return;
+        zzTimer = setInterval(() => { if (zzAt) zuzuFrame(); else { clearInterval(zzTimer); zzTimer = null; } }, 40);
+        if (zzTimer.unref) zzTimer.unref();
+    };
     const zuzuFrame = safe('zuzu', () => {
         const z = zzAt, now = Date.now();
         if (!z || !cr || !connected || now - z.now >= 1500) return;
@@ -1858,15 +1864,21 @@ function start(ctx, src) {
         cover();
         if (e > XMAS.MS) { xmasAt = 0; XMAS.release(); if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
     }
-    let eggTimer = null;
+    let eggTimer = null, idle = 0;
+    /** Nothing of Schnimo's on the cluster or the HUD, nothing waiting to go there, nothing left to take away. */
+    const bare = () => welcomed && !xmasAt && !th.on && !zzAt && !out.popup.next && !out.wings.some((o) => o.layer)
+        && ['widget', 'glow', 'flash', 'hud', 'guide', 'popup', 'xHud', 'xPop'].every((k) => !out[k].layer);
     const tick = safe('frame', () => {
         const w = want();
         if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !xmasAt && !(w.theme && !known8)) { disconnect(); return; }
         connect();
         if (!connected) return;
         themeOn = id7 && w.theme && !!sizes.panel;
-        // (the second: what the widget, or iDrive 7's whole design, shows from the engine unit is kept up to date)
-        const s = src.data(w.widget || themeOn || w.hud !== 'off' || w.guide !== 'off', w.widget || themeOn), now = Date.now();
+        const on = w.widget || themeOn || w.hud !== 'off' || w.guide !== 'off';
+        // (nothing of Schnimo's there, and the car just cruises: only a notice could come, looked for twice a second)
+        if (!on && bare() && typeof src.calm === 'function' && src.calm() && ++idle % 5) return;
+        // (the second and third: what shows from the engine unit and the car is kept up to date, no more than that)
+        const s = src.data(on, themeOn ? 'theme' : w.widget ? settings.get('clusterDesign') || 'classic' : w.guide === 'full' ? 'guide' : '', w.hud !== 'off'), now = Date.now();
         popups(w, s, now);
         cover();
 
@@ -1936,7 +1948,7 @@ function start(ctx, src) {
             const boxFx = fxOn && !full && !zz;
             overlay(out.glow, 1, drawGlow, boxFx ? (peakNow ? 0.75 + 0.25 * Math.sin(now / 50) : hot * 0.6) : 0, 0.5);
             overlay(out.flash, 2, drawFlash, boxFx && now - (fxs.psstUntil - 900) < 200 && psst ? 0.16 : 0, 0.125);
-            if (zz && o.layer) { const zp = zuzuPlace(geoNow); zp.target = targetNow; zzAt = { pl: zp, s, now, o: { hidden: covered(), psst: psst } }; zuzuFrame(); } else { zzAt = null; if (zuzu.place) zuzu.drop(cr); }
+            if (zz && o.layer) { const zp = zuzuPlace(geoNow); zp.target = targetNow; zzAt = { pl: zp, s, now, o: { hidden: covered(), psst: psst } }; zuzuFrame(); zuzuRuns(); } else { zzAt = null; if (zuzu.place) zuzu.drop(cr); }
             const sh = peakNow && !full && !zz ? [Math.round(Math.sin(now / 11) * 2), Math.round(Math.cos(now / 13) * 1)] : [0, 0];
             const shk = sh.join();
             if (o.layer && shk !== out.shake) { cr.set(o.layer, { x: geoNow.x + sh[0], y: geoNow.y + sh[1] }); out.shake = shk; }
@@ -2018,15 +2030,13 @@ function start(ctx, src) {
 
     timer = setInterval(src.timed ? src.timed('cluster', tick) : tick, FRAME_MS);
     if (timer.unref) timer.unref();
-    const zzTimer = setInterval(() => { if (zzAt) zuzuFrame(); }, 40);
-    if (zzTimer.unref) zzTimer.unref();
     settings.onChange(safe('settings', (k) => {
         if (/^hud|^clusterWidget|^boostFx|^clusterGuide/.test(k)) { out.hud.key = out.widget.key = out.guide.key = ''; }
         // (each cluster setting's change in the log: a size that seemed not to change can be followed in it)
         if (/^cluster|^hud$|^popup/.test(k)) log.info('cluster: setting ' + k + ' = ' + settings.get(k) + (k === 'clusterSize' ? ' (widget ' + geo().w + 'x' + geo().h + ')' : ''));
     }));
     return {
-        stop: () => { clearInterval(timer); clearInterval(zzTimer); disconnect(); },
+        stop: () => { clearInterval(timer); clearInterval(zzTimer); zzTimer = null; disconnect(); },
         // the Christmas easter egg's cluster and HUD parts, from now
         xmas: () => { xmasAt = Date.now(); if (!eggTimer) { eggTimer = setInterval(safe('egg', () => eggFrame(Date.now())), 50); if (eggTimer.unref) eggTimer.unref(); } },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),

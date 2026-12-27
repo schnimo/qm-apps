@@ -9,13 +9,17 @@
  *
  *   const K = new KnockWatch();   K.wants(d) -> true while it is worth asking (d: rpm, throttle)
  *   K.feed(deg, d, now)           each reading;   K.view(now) -> { deg } for HOLD ms after a warning, else null
+ *   K.half(mono) -> true: one reading was over WARN and the second, which decides, is due (AGAIN ms later): it goes first
  */
 const LOAD = { rpm: 2000, pedal: 50 };
-const WARN = 2.25, HARD = 4.5, HOLD = 4000, PAIR = 2500;
+const WARN = 2.25, HARD = 4.5, HOLD = 4000, PAIR = 2500, AGAIN = 800;
 const num = (v) => typeof v === 'number' && isFinite(v);
 
 class KnockWatch {
-    constructor() { this.prev = null; this.deg = 0; this.at = null; }
+    constructor() { this.prev = null; this.deg = 0; this.at = null; this.one = 0; }
+    /** (on the readings' own clock, which the caller gives with heard()) */
+    heard(t) { this.one = this.prev && this.prev.deg >= WARN ? t : 0; }
+    half(t) { return this.one > 0 && t - this.one >= AGAIN && t - this.one < PAIR; }
     wants(d) { return !!d && num(d.rpm) && d.rpm >= LOAD.rpm && num(d.throttle) && d.throttle >= LOAD.pedal; }
     feed(v, d, now) {
         if (!num(v) || !this.wants(d)) { this.prev = null; return; }

@@ -24,7 +24,7 @@
  */
 const { Diag } = require('./kit/diag');
 const QMGuard = require('./qm_guard');
-const { Lights } = require('./amb_lights');
+const { Lights } = require('./amb_lights'), LIN = require('./amb_lin');
 const S = require('./amb_scenes');
 
 /* the colours offered (red, green, blue; at most FE: FF means "no change" to a light module) */
@@ -130,7 +130,7 @@ class Cabin {
     }
 
     tick() {
-        require('./amb_lin').setOrder(this.settings.get('cabinOrder'));     // (red showing as blue: 'bgr')
+        LIN.setOrder(this.settings.get('cabinOrder'));     // (red showing as blue: 'bgr')
         if (this.xmasUntil) {
             if (Date.now() < this.xmasUntil) {
                 if (this.key !== 'xmas' && this.lights) {

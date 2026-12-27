@@ -232,13 +232,13 @@ function drawTips(cv, x, y, w, h, a, t) {
 
 /* ---- the tips as pictures: Schnimo's own drawing, the flap turning in 6 steps (qm_flap_art.js) ---- */
 const ART_ID = 0x514d40;      // pixel image ids: base, then tip 1 frames, tip 2 frames
-let artSet = false, lastFlap = [];
+let artSet = false, lastFlap = [], art_ = null;
 /** Draws the tips into the box (x, y, w, h), left-aligned; returns the picture's right edge, or 0 when it can't. */
 function drawTipsArt(cv, x, y, w, h, a, all) {
     const gpu = typeof cv.image === 'function', soft = !gpu && typeof cv.drawImage === 'function';
     if (!gpu && !soft) return 0;
     let art;
-    try { art = require('./qm_flap_art'); } catch (e) { return 0; }
+    try { art = art_ || (art_ = require('./qm_flap_art')); } catch (e) { return 0; }
     const base = gpu ? art.baseImg : art.base();
     if (!base) return 0;
     const n = art.angles.length, deg = a * 88;
