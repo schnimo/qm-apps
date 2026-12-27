@@ -40,7 +40,7 @@ async function logSoftware(link, log) {
 
 class Finder {
     constructor(o) { this.o = o; this.log = o.log; this.reset(); }
-    reset() { this.on = false; this.state = 'off'; this.last = 0; this._split(SIZES[0]); this.defined = null; this.mine = false; this.read = false; this.no = 0; this.file = null; this.t0 = 0; this.miss = 0; }
+    reset() { this.on = false; this.state = 'off'; this.last = 0; this.took = 0; this._split(SIZES[0]); this.defined = null; this.mine = false; this.read = false; this.no = 0; this.file = null; this.t0 = 0; this.miss = 0; }
     get off() { return Math.min.apply(null, this.wins.map((w) => w.off)); }
     get load() { return Math.min.apply(null, this.wins.map((w) => w.load)); }
     start() { this.reset(); this.on = true; this.state = 'waiting'; this.t0 = Date.now(); this.log.info('MHD finder: on'); }
@@ -68,7 +68,7 @@ class Finder {
     due(now, car) {
         if (!this.on) return false;
         if (now - this.t0 > MAX_MS) { this.finish(); return false; }
-        return num(car.boost) && now - this.last >= GAP[kindOf(car.boost)] && !!this._next(car, now);
+        return num(car.boost) && now - this.last >= Math.max(GAP[kindOf(car.boost)], 4 * this.took) && !!this._next(car, now);
     }
 
     async sweep(car) {
@@ -78,7 +78,9 @@ class Finder {
         // in mhd.js's own queue: a 63 reply does not say which address it is for
         const p = mm._queue.then(() => this._sweep(link, mm, car));
         mm._queue = p.catch(() => {});
-        try { await p; } finally { this.last = Date.now(); }
+        const t0 = Date.now();
+        // (a fifth of the engine unit's time at most: under boost it took half of it, just when the gauges need it)
+        try { await p; } finally { this.last = Date.now(); this.took = Math.min(5000, this.last - t0); }
     }
 
     async _sweep(link, mm, car) {

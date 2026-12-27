@@ -103,9 +103,10 @@ class PullCoach {
         if (rpm > p.max) p.max = rpm;
         const n = (v) => (isNum(v) ? v : null);
         // [t, rpm, boost, lambda, iat, timing, boost target, HPFP, LPFP, throttle, speed, oil, coolant, load target,
-        //  load actual, wastegate open %] (the Tune Analyser reads them all; the wastegate only where the engine unit gives it)
+        //  load actual, wastegate open %, 1 = the boost target is past the end of its scale,
+        //  1 = the load is] (the Tune Analyser reads them all; the wastegate only where the engine unit gives it)
         p.samples.push([now, rpm, n(d.boost), n(d.lambda), n(d.iat), n(d.timing), n(d.boostTarget), n(d.hpfp), n(d.lpfp), n(thr), n(d.speed),
-            n(d.oil), n(d.coolant), n(d.loadTarget), n(d.loadActual), n(d.wg)]);
+            n(d.oil), n(d.coolant), n(d.loadTarget), n(d.loadActual), n(d.wg), d.boostTargetOver ? 1 : 0, d.loadActualOver ? 1 : 0]);
         if (p.samples.length > 1200) this._end(now, 'long', gear);     // a minute at 20 a second: not a pull any more
     }
 

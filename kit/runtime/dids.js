@@ -42,6 +42,7 @@ class DidReader {
         this.none = {};         // a value's name -> true: its last read was answered, but with nothing that is one now (out
                                 // of range: lambda in a fuel cut); no failure, and no reason to try the other candidates
         this.pace = {};         // unit -> { n, ms, off, more }: how long its answers take, and how much that varies (_wait())
+        this.low = {};          // candidates that don't go past the top of another's scale (value())
         this.many = {};         // unit -> { max, top, bad, ok, asked, came }: how many identifiers it takes in one request
     }
 
@@ -167,7 +168,19 @@ class DidReader {
             // (Schnimo) one that has given good values: an answer lost, or a refusal, now and then is no reason to go through
             // the others (each of them a request, and those the unit doesn't know the longest wait of all); three in a row are
             if (k || !this.proved[key]) continue;
-            if (this.raws[key].why === 'out of range') { this.none[name] = true; return null; }
+            if (this.raws[key].why === 'out of range') {
+                // (at the very top of what this identifier can count to, "top": one further down the list may go higher)
+                if (list[i].top != null && this.raws[key].value >= list[i].top) {
+                    for (let j = i + 1; j < list.length; j++) {
+                        const kj = this.key(list[j]);
+                        if (this.low[kj]) continue;
+                        const w = await this.read(list[j]);
+                        if (w !== null && w >= list[i].top * 0.98) return w;
+                        if (w !== null || /^NRC/.test(this.raws[kj].why)) this.low[kj] = 1;      // (refused, or no higher: not asked again)
+                    }
+                }
+                this.none[name] = true; return null;
+            }
             this.lost[key] = (this.lost[key] || 0) + 1;
             if (this.lost[key] % 3) return null;
         }

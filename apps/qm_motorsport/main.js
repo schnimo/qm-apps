@@ -112,7 +112,7 @@ const TYRE_T = [-40, 150], TYRE_P = [0.5, 6], TYRE_PT = [1, 6];
 const RANGE = {
     rpm: [0, 12000], coolant: [-40, 160], oil: [-40, 170], gearbox: [-40, 160], egs: [-40, 160], ambient: [-50, 60], timing: [-64, 64],
     lambda: [0.5, 1.6], throttle: [0, 100],
-    boostFes: [-1, 4], boostDme: [-1, 4], boost2: [-1, 4], boostTarget: [-1, 4], boostActual: [-1, 4], loadTarget: [0, 250], loadActual: [0, 250], tFL: TYRE_T, tFR: TYRE_T, tRL: TYRE_T, tRR: TYRE_T,
+    boostFes: [-1, 4], boostDme: [-1, 4], boost2: [-1, 4], boostTarget: [-1, 4], boostActual: [-1, 4], loadTarget: [0, 600], loadActual: [0, 600], tFL: TYRE_T, tFR: TYRE_T, tRL: TYRE_T, tRR: TYRE_T,
     pFL: TYRE_P, pFR: TYRE_P, pRL: TYRE_P, pRR: TYRE_P, ptFL: TYRE_PT, ptFR: TYRE_PT, ptRL: TYRE_PT, ptRR: TYRE_PT,
 };
 /*
@@ -424,7 +424,10 @@ mgu.run({
                     logRaw('FES boost', v.displayBoostPressure);
                     logRaw('FES g [lat, long]', [v.displayLateralAcceleration, v.displayLongitudinalAcceleration]);
                     // in the car's pressure unit: 0.01 bar (or 1 kPa) a step, 0.1 psi a step on a car set to psi (issue #186)
+                    // (its byte ends at 254: past that it says 255, "no value", and the last one stood there for the rest of the
+                    // pull. Now the engine unit's boost takes over until it is back)
                     const b = sc('boost', v.displayBoostPressure);
+                    if (b === null) { if (G.isNum(live.boostFes)) { live.boostFes = null; updBoost(); } return; }
                     put('boostFes', G.isNum(b) && carUnits.press === 'PSI' ? b * 10 / 14.5038 : b);
                 },
                 // the HMI's sport display: power / torque in % of the car's maximum
@@ -540,7 +543,7 @@ mgu.run({
             const src = settings.get('boostSource');
             const fes = G.isNum(live.boostFes) ? live.boostFes : null, dmeB = G.isNum(live.boostDme) ? live.boostDme : null;
             const v = src === 'fes' ? fes : src === 'dme' ? dmeB
-                : fes !== null && trusted('boostFes') ? fes : dmeB !== null && trusted('boostDme') ? dmeB : null;
+                : fes !== null && trusted('boostFes') ? fes : dmeB !== null && (trusted('boostDme') || trusted('boostFes')) ? dmeB : null;
             live.boost = v; boostDme = v !== null && (src === 'dme' || !(fes !== null && trusted('boostFes')));
             if (v !== null) raise(peak, 'boost', v);
         }
@@ -560,6 +563,34 @@ mgu.run({
          * Fast (~2/s) while the Fuel & ignition page is on screen, every 5 s otherwise so the history
          * keeps filling. A value the DME refuses is only re-tried every 30 s. */
         const dme = Object.assign({ ecu: 18 }, (ctx.spec.config && ctx.spec.config.dme) || {});
+        /*
+         * Identifiers with "proof" are known from BMW's list for this engine unit, not from a car: each is read together with
+         * the next one in the list, which is, until the two have said the same twice. Until then the known one is shown; one
+         * that says something else under boost is dropped.
+         */
+        const proofs = {};
+        async function proofOf(name, v) {
+            const L = dme[name] || [], c = L[rd.pick[name] || 0], p = proofs[name] || (proofs[name] = { done: false, same: 0, off: 0 });
+            if (!c || !c.proof || p.done || v === null) return v;
+            let o = null, k = null;
+            for (let j = L.indexOf(c) + 1; j < L.length && !k; j++) {
+                if (L[j].proof) continue;
+                o = await rd.read(L[j]);
+                if (o !== null || !/^NRC/.test(rd.raws[rd.key(L[j])].why)) k = L[j];      // (refused: the next)
+            }
+            if (!k) { p.done = true; return v; }                 // (nothing else to go by)
+            const end = o === null ? rd.raws[rd.key(k)].why === 'out of range' : k.max <= 256 && o >= 254;
+            if (end) { if (v > 240) return v; rd.none[name] = true; return null; }      // (the known one is at its end: no more to compare)
+            if (o === null) return p.same ? v : null;
+            if (Math.abs(o - v) <= 12) { if (++p.same >= 2) { p.done = true; log.info(name + ': ' + DidReader.label(c) + ' says the same as ' + DidReader.label(k) + ', used from now on'); } return v; }
+            if (live.boost > 0.3) p.off += 4; else p.off++;
+            if (p.off >= 40) {
+                p.done = true;
+                log.warn(name + ': ' + DidReader.label(c) + ' says ' + v.toFixed(0) + ', ' + DidReader.label(k) + ' ' + o.toFixed(0) + ' kPa: the second is used');
+                dme[name] = L.filter((x) => x !== c); rd.pick[name] = 0;
+            }
+            return o;
+        }
         // connect in the background: the screen must not wait for the diagnostic link
         QMShare.install(Diag, settings, log);
         const link = new Diag(ctx.signals, log);
@@ -765,7 +796,7 @@ mgu.run({
         /** Boost from the engine unit: charge / manifold pressure (absolute, kPa) minus outside air pressure. */
         async function readBoost() {
             await freshBaro();
-            const m = await rd.value('boost', dme.boost);
+            const m = await proofOf('boost', await rd.value('boost', dme.boost));
             return m === null ? null : (m - baro) / 100;
         }
         /*
@@ -801,12 +832,23 @@ mgu.run({
          */
         async function readPair(k) {
             const [tk, ak] = PAIR[k];
+            // (a value past the end of its scale, as a big turbo makes them, is "none": the other half still counts)
             let target = await rd.value(tk, dme[tk]);
-            if (target === null) return null;
+            const over = target === null && !!rd.none[tk];
+            if (target === null && !over) return null;
+            // (the boost shown everywhere is the actual one, quicker and with no end at 1.55 bar: not asked for a second time)
+            const shownBoost = k === 'boostCtl' && G.isNum(live.boost) ? data().boost : null;
+            if (G.isNum(shownBoost)) {
+                await freshBaro();
+                live[tk + 'Over'] = over;
+                return { target: over ? null : (target - baro) / 100, actual: shownBoost };
+            }
             let actual = await rd.value(ak, dme[ak]);
+            if (k === 'boostCtl') actual = await proofOf(ak, actual);
+            live[tk + 'Over'] = over; live[ak + 'Over'] = actual === null && !!rd.none[ak];
             if (k === 'boostCtl') {
                 await freshBaro();
-                target = (target - baro) / 100;
+                target = target === null ? null : (target - baro) / 100;
                 actual = actual === null ? null : (actual - baro) / 100;
             }
             return { target, actual };
@@ -868,14 +910,20 @@ mgu.run({
                 const ch = logger.channels(), on = (k) => ch.indexOf(k === 'egs' ? 'gearbox' : k) >= 0 && has(k);
                 add({ lambda: 600, timing: 700, hpfp: 800, wg: 1000, lpfp: 1500, iat: 1500, egs: 4000 }, on); if (noPedal) add({ throttle: 700 }, on);
             }
-            if (pulling) { add({ lambda: 500, hpfp: 800, timing: 800, boostCtl: 1200, wg: 1800, load: 3000, lpfp: 2500, iat: 2500 }); if (noPedal) add({ throttle: 700 }); }
+            // (an engine unit that takes one value a request answers four a second: during a pull what it is judged by goes
+            // first and the charts of the other pages wait, or all of it comes round only every three seconds)
+            const lone = pulling && rd.most(dme.ecu) < 2;
+            if (lone) ['egs', 'misfire', 'ethanol', 'wgDuty', 'oil'].forEach((k) => { if (N[k]) N[k] *= 6; });
+            if (lone && !onFuel && N.iat) N.iat *= 2;
+            if (pulling) { add(lone ? { lambda: 500, hpfp: 1000, timing: 800, boostCtl: 1200, wg: 2400, load: 3500, lpfp: 3000, iat: 5000 }
+                : { lambda: 500, hpfp: 800, timing: 800, boostCtl: 1200, wg: 1800, load: 3000, lpfp: 2500, iat: 2500 }); if (noPedal) add({ throttle: lone ? 1000 : 700 }); }
             // the transfer case: with the xDrive card on the screen, while the car's own split is missing
             if (!sharing && seenNow(chassisSeen, now) && xcfg.front.length > 0 && settings.get('xdrive') !== 'off' && !(G.isNum(live.splitRear) && Date.now() - splitAt < SPLIT_STALE)) N.lmv = 350;
             if (demoOn || !running) return N;
             // the cluster: what its designs show, whatever page the screen has, BMW's own map too
             if (seenNow(clusterSeen, now)) { add({ lambda: 1000, iat: 5000 }); if (noPedal) add({ throttle: 700 }); }
             if (sharing) return N;
-            if (knockOn()) N.knock = 500;
+            if (knockOn()) N.knock = lone ? 900 : 500;
             /*
              * The throttle on a car that doesn't send its pedal (no AcceleratorPedal service: an M340i with iDrive 8): the
              * pull report, the shift call, the drag timer, the knock warning and the Boost Predictor all go by it, on any page.
@@ -883,7 +931,7 @@ mgu.run({
              */
             if (noPedal) {
                 const load = (G.isNum(live.boost) && live.boost > 0.25) || pulling || (drag && drag.running());
-                add({ throttle: load ? 800 : live.speed > 3 ? 2000 : 4000 });
+                add({ throttle: load ? (lone ? 1000 : 800) : live.speed > 3 ? 2000 : 4000 });
                 if (drag && drag.running() > thrMono) add({ throttle: 200 });       // (none yet since the run began)
             }
             return N;
@@ -909,7 +957,7 @@ mgu.run({
         // the identifier each value is read from now, where that can go into a request with others (kit/dids.js together())
         const candOf = (name) => { const c = (dme[name] || [])[rd.pick[name] || 0]; return c && (c.ecu == null || c.ecu === dme.ecu) && rd.joins(c) ? c : null; };
         const ALONE = { lmv: 1, boost2: 1, misfire: 1, ignCyl: 1, egs: 1 };
-        const candsOf = (k) => (ALONE[k] ? [] : k === 'knock' ? [knockCand()].filter((c) => rd.joins(c)) : (PAIR[k] || [k]).map(candOf).filter(Boolean));
+        const candsOf = (k) => (ALONE[k] ? [] : k === 'knock' ? [knockCand()].filter((c) => rd.joins(c)) : (k === 'boostCtl' && G.isNum(live.boost) ? ['boostTarget'] : PAIR[k] || [k]).map(candOf).filter(Boolean));
         let lastGood = 0;
         /** One value (or pair, or set) read, checked and shown. */
         async function readKey(k) {
@@ -922,7 +970,7 @@ mgu.run({
             if (v === null) {
                 // (answered, but there is no such value just now, lambda in a fuel cut: nothing to show, and nothing wrong with
                 // the reading, which three in a row put off for half a minute: lambda did that after every longer coast)
-                if (rd.none[PAIR[k] ? PAIR[k][0] : k]) { fuelT[k] = clk(); fuelFail[k] = 0; if (!PAIR[k]) live[k] = null; } else fuelFail[k] = (fuelFail[k] || 0) + 1;
+                if (rd.none[PAIR[k] ? PAIR[k][0] : k]) { fuelT[k] = clk(); fuelFail[k] = 0; if (!PAIR[k]) live[k] = null; if (k === 'boost') { live.boostDme = null; updBoost(); } } else fuelFail[k] = (fuelFail[k] || 0) + 1;
                 return;
             }
             fuelT[k] = clk(); fuelFail[k] = 0;
@@ -938,7 +986,7 @@ mgu.run({
                 cylT.feed(v, data(), Date.now()); return;
             }
             if (k === 'misfire') { logRaw('misfires', v); live.misfire = v; misTally.counts(v); lastCar = Date.now(); remember(['misfire']); return; }
-            if (PAIR[k]) { put(PAIR[k][0], v.target); if (v.actual !== null) put(PAIR[k][1], v.actual); else delete live[PAIR[k][1]]; return; }
+            if (PAIR[k]) { if (v.target !== null) put(PAIR[k][0], v.target); else delete live[PAIR[k][0]]; if (v.actual !== null) put(PAIR[k][1], v.actual); else delete live[PAIR[k][1]]; return; }
             put(k === 'boost' ? 'boostDme' : k, v);
         }
         /*
@@ -1087,7 +1135,12 @@ mgu.run({
          * making no torque (an XM, a plug-in hybrid, showed 285 hp parked: its sport display isn't 0-100 % of the
          * engine) doesn't mean what Schnimo reads, so torque x rpm takes over for the drive.
          */
-        let sportRestAt = 0, sportOff = false;
+        /*
+         * And at the top: 100 % is all the sport display knows, the car's power as BMW sold it (the setting Max power). With
+         * more boost than that it stood at 100 % while the engine made more, so once torque x rpm goes well past it, that is
+         * shown, from then on and on every later drive.
+         */
+        let sportRestAt = 0, sportOff = !!seen.powerPast;
         function sportPlausible(d) {
             if (sportOff || usingDemo() || !G.isNum(d.powerPct)) return !sportOff;
             const now = Date.now(), rest = G.isNum(d.speed) && d.speed < 1 && (!G.isNum(d.throttle) || d.throttle < 5) && (!G.isNum(d.torque) || Math.abs(d.torque) < 40);
@@ -1099,6 +1152,10 @@ mgu.run({
         }
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
         function power(d) {
+            if (!sportOff && !usingDemo() && settings.get('powerSource') !== 'calc' && d.powerPct >= 98 && G.isNum(d.powerCalc) && d.powerCalc > 1.08 * settings.get('maxPower')) {
+                sportOff = true; remember(['powerPast']);
+                log.info('power: the sport display is at its end (' + Math.round(d.powerPct) + ' %), torque x rpm says ' + Math.round(d.powerCalc) + ' kW: that is shown from now on');
+            }
             const useSport = settings.get('powerSource') !== 'calc' && G.isNum(d.powerPct) && sportPlausible(d);
             if (useSport) return { kw: d.powerPct / 100 * settings.get('maxPower'), calc: false };
             return { kw: G.isNum(d.powerCalc) ? d.powerCalc : null, calc: true };
@@ -1199,10 +1256,14 @@ mgu.run({
             await tune.readMap();
             // (software MHD's addresses are not known for: its number to the log, once)
             if (tune.link && mhdMemory(tune.link).known === false && !mhdNamed) { mhdNamed = true; await QMFind.logSoftware(tune.link, log); }
+            // (read one byte at a time, that is four requests: what the screen needs goes in between)
+            const single = tune.link && mhdMemory(tune.link).single && !mhdMemory(tune.link).dyn, gap = () => (single ? between() : null);
+            await gap();
             const m = tune.link && tune.link.available ? await mhdMemory(tune.link).read('flap') : null;
+            await gap();
             if (m !== null) { mhdFlap = ['OEM', 'OPEN', 'CLOSED'][m]; mhdFlapT = Date.now(); } else if (Date.now() - mhdFlapT > 30000) mhdFlap = null;
             // (its flex fuel values: the share of ethanol the sensor reads and the one the tune runs on)
-            const mm = tune.link && tune.link.available ? mhdMemory(tune.link) : null, active = mm ? await mm.read('active') : null, sensor = mm ? await mm.read('sensor') : null;
+            const mm = tune.link && tune.link.available ? mhdMemory(tune.link) : null, active = mm ? await mm.read('active') : null; await gap(); const sensor = mm ? await mm.read('sensor') : null;
             if (active !== null || sensor !== null) {
                 if (!mhdEth) log.info('MHD ethanol: tune ' + active + ' %, sensor ' + sensor + ' %');
                 mhdEth = { active, sensor }; mhdEthT = Date.now();
@@ -1810,7 +1871,7 @@ mgu.run({
                 const k = Math.pow(10, g.decimals || 0), now = has ? Math.round(a * k) / k : null;      // (as shown)
                 if (hh > 10) QMTrend.trend(cv, t, { x: hx, y: hy - hh, w: hw, h: hh }, g.histA || [], { now, target: g.histT || [] });
             }
-            const sub = !G.isNum(tg) ? g.why : !has ? 'target only: the actual value does not answer'
+            const sub = !G.isNum(tg) ? g.why : !has ? (g.top ? 'more than its scale can say' : 'target only: the actual value does not answer')
                 : !judged ? 'on target' + (G.isNum(gap) ? ' (idle)' : '')
                     : Math.abs(gap) < g.tol ? 'on target  ·  ' + (gap >= 0 ? '+' : '') + G.fmt(gap, g.decimals) + ' ' + g.unit
                         : (gap > 0 ? '+' : '') + G.fmt(gap, g.decimals) + ' ' + g.unit + (gap > 0 ? ' over target' : ' under target');
@@ -1841,11 +1902,11 @@ mgu.run({
                     sub: G.isNum(val('timing')) ? mm(hist.timing, (x) => x, 1, null, val('timing')) : fuelWhy('timing') },
                 shown('boostCtl') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
                     label: 'Boost: target vs actual', targetLabel: 'Target', actual: P(val('boostActual')), target: P(val('boostTarget')),
-                    unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: fuelWhy('boostCtl'),
+                    unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: live.boostTargetOver ? 'past the end of its scale' : fuelWhy('boostCtl'),
                     histA: hist.boostActual.map(P), histT: hist.boostTarget.map(P) }) },
                 shown('load') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
                     label: 'Air charge vs request', targetLabel: 'Requested', actual: val('loadActual'), target: val('loadTarget'),
-                    unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'),
+                    unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'), top: live.loadActualOver,
                     histA: hist.loadActual, histT: hist.loadTarget }) },
                 shown('misfire') && { draw: (c, th, x, y, w, h) => cylTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && clk() - fuelT.misfire < 120000 ? live.misfire : null, d) },
             ].filter(Boolean));

@@ -20,7 +20,7 @@ const SEV = { ok: [GREEN, 'OK'], watch: [ORANGE, 'WATCH'], check: [RED, 'CHECK']
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 let mglass_ = null;
 const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
-const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10, oil: 11, cool: 12, lt: 13, la: 14, wg: 15 };
+const I = { t: 0, rpm: 1, boost: 2, lam: 3, iat: 4, tim: 5, bt: 6, hp: 7, lp: 8, thr: 9, spd: 10, oil: 11, cool: 12, lt: 13, la: 14, wg: 15, over: 16, lover: 17 };
 
 function analyse(S) {
     const F = [], at = (i) => S.filter((s) => isNum(s[i]));
@@ -48,7 +48,9 @@ function analyse(S) {
 
     // boost against the engine's own target
     const pairs = S.filter((s) => isNum(s[I.boost]) && isNum(s[I.bt]));
-    if (pairs.length >= 4) {
+    // (a target past the end of its scale, 1.55 bar on a B58: what was read of it is only the way up)
+    const past = S.some((s) => s[I.over]);
+    if (pairs.length >= 4 && !past) {
         const tmax = Math.max.apply(null, pairs.map((s) => s[I.bt]));
         const steady = pairs.filter((s) => s[I.bt] >= tmax * 0.7);
         const err = steady.length ? steady.reduce((a, s) => a + (s[I.boost] - s[I.bt]), 0) / steady.length : 0;
@@ -77,13 +79,16 @@ function analyse(S) {
         if (isNum(wgAvg) && err >= -0.12) F.push({ sev: 'info', title: 'Wastegate ' + wgPct + ' open at full boost', detail: wgAvg < 8 ? 'Shut to hold the target: the turbo is near what it can give at this boost.' : 'Room left: the turbo makes the target with the wastegate partly open (read from the engine unit).' });
     } else if (boosts.length) {
         const tail = boosts.slice(Math.floor(boosts.length * 0.8)).map((s) => s[I.boost]), avg = tail.reduce((a, b) => a + b, 0) / (tail.length || 1);
-        if (peak > 0.3 && avg < peak * 0.8) F.push({ sev: 'watch', title: 'Boost fades at the top', detail: 'Drops to ' + Math.round(avg / peak * 100) + ' % of its peak near the redline (no boost target from this engine unit to compare).' });
+        if (peak > 0.3 && avg < peak * 0.8) F.push({ sev: 'watch', title: 'Boost fades at the top', detail: 'Drops to ' + Math.round(avg / peak * 100) + ' % of its peak near the redline (' + (past ? 'the target is past what the engine unit can say' : 'no boost target from this engine unit') + ' to compare).' });
+        else if (past) F.push({ sev: 'info', title: 'Boost past the target\'s scale', detail: 'The engine unit\'s boost target reading ends at about 1.55 bar (22 psi) and this pull went past it, so only the boost itself is checked: it holds to the top.' });
         else F.push({ sev: 'info', title: 'No boost target', detail: 'The engine unit sent no boost target, so only the boost itself is checked: it holds to the top.' });
     }
 
     // engine load against its target: the engine (or the tune) holding torque back
     const ld = S.filter((s) => isNum(s[I.lt]) && isNum(s[I.la]) && s[I.lt] > 40);
-    if (ld.length >= 4) {
+    // (load past the end of its scale, 191 %, for a part of the pull: what is left of it is only the way up)
+    if (S.some((s) => s[I.lover])) F.push({ sev: 'info', title: 'Load past the end of its scale', detail: 'The engine unit\'s load reading ends at 191 % and this pull went past it, so it can\'t be compared with the target.' });
+    else if (ld.length >= 4) {
         const short = ld.reduce((a, s) => a + (s[I.la] - s[I.lt]) / s[I.lt], 0) / ld.length;
         stats.loadErr = short;
         if (short < -0.12) F.push({ sev: 'check', title: 'Torque held back · load ' + Math.round(-short * 100) + ' % under target', detail: 'The engine isn\'t making the load it asks for: a torque limit in the tune, or the engine protecting itself (heat, knock, boost). Check the other findings for why.' });

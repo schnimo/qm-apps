@@ -376,7 +376,7 @@ function drawTurbo(cv, t, d, st, o, box, cols) {
     const onT = isNum(diff) && Math.abs(diff) <= 0.1;
     card(cv, c2.x, Y(2), c2.w, ch, { label: 'BOOST VS TARGET', value: isNum(diff) ? (diff >= 0 ? '+' : '-') + fmt(Math.abs(o.P(diff)), o.pDec) : '--', unit: isNum(diff) ? o.pU : '',
         color: isNum(diff) && !onT ? ORANGE : CREAM, center: isNum(diff) ? diff / 0.5 : null, barColor: onT ? GREEN : ORANGE,
-        sub: !isNum(diff) ? (isNum(d.boost) ? 'no target from this engine unit' : '') : onT ? 'on target' : diff > 0 ? 'over target' : 'under target' });
+        sub: !isNum(diff) ? (isNum(d.boost) ? d.boostTargetOver ? 'target past its scale' : 'no target from this engine unit' : '') : onT ? 'on target' : diff > 0 ? 'over target' : 'under target' });
     const lam = d.lambda, lean = isNum(lam) && lam > 0.92 && isNum(d.boost) && d.boost > 0.6;
     card(cv, c2.x, Y(3), c2.w, ch, { label: 'LAMBDA', value: lamT(lam), color: lean ? RED : CREAM, bar: isNum(lam) ? (1.2 - lam) / 0.5 : null, barColor: lean ? RED : GREEN, sub: !isNum(lam) ? (isCut() ? 'fuel cut' : '') : lean ? 'lean under boost' : lam < 0.95 ? 'rich · full power' : 'stoich' });
 }

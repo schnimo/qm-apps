@@ -2,7 +2,7 @@
   "id": "qm_motorsport",
   "title": "Schnimo",
   "description": "Race dash with live boost, custom clusters, HUD, shift lights and Zuzu, your animated co-pilot. Light shows and Light Music (parked, private property), cabin lights that follow boost, exhaust flap and MHD map control, datalogger, drag times, pull grading, tune analyser, live turbo view and fault codes. For iDrive 7 and 8.",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "memoryKB": 294912,
   "requires": { "mgu-inputgate": "1.1.0" },
   "vendor": "Schnimo",
@@ -2985,13 +2985,25 @@
           "note": "OBD PID 0x87 intake manifold absolute pressure sensor A, 1/32 kPa"
         },
         {
+          "did": "4A2D",
+          "bytes": 2,
+          "at": 0,
+          "factor": 0.0078125,
+          "offset": 0,
+          "min": 20,
+          "max": 511,
+          "proof": 1,
+          "note": "B58 / MG1 engine unit (DME8FF_R, DRUCK_ABS_SAUGROHR): manifold pressure (absolute), 0 - 5120 hPa; not checked on a car: compared with the next one first"
+        },
+        {
           "did": "F40B",
           "bytes": 1,
           "at": 0,
           "factor": 1,
           "offset": 0,
           "min": 20,
-          "max": 255,
+          "max": 254.5,
+          "top": 254.5,
           "note": "OBD PID 0x0B intake manifold absolute pressure, kPa (max 255 = 1.5 bar boost)"
         },
         {
@@ -3001,7 +3013,8 @@
           "factor": 1,
           "offset": 0,
           "min": 20,
-          "max": 255,
+          "max": 254.5,
+          "top": 254.5,
           "note": "OBD service 01 PID 0x0B (same as F40B)"
         }
       ],
@@ -3035,7 +3048,8 @@
           "factor": 0.00390625,
           "offset": 0,
           "min": 20,
-          "max": 400,
+          "top": 255.9,
+          "max": 255.9,
           "note": "BMW boost pressure setpoint (absolute), hPa = raw * 10 / 256"
         },
         {
@@ -3061,13 +3075,25 @@
       ],
       "boostActual": [
         {
+          "did": "4205",
+          "bytes": 2,
+          "at": 0,
+          "factor": 0.0078125,
+          "offset": 0,
+          "min": 20,
+          "max": 511,
+          "proof": 1,
+          "note": "B58 / MG1 engine unit (DME8FF_R, IPLAD): boost pressure before the throttle (absolute), 0 - 5120 hPa; not checked on a car: compared with the next one first"
+        },
+        {
           "did": "580B",
           "bytes": 2,
           "at": 0,
           "factor": 0.00390625,
           "offset": 0,
           "min": 20,
-          "max": 400,
+          "top": 255.9,
+          "max": 255.9,
           "note": "BMW boost pressure actual (absolute), hPa = raw * 10 / 256"
         },
         {
@@ -3099,7 +3125,7 @@
           "factor": 0.0234375,
           "offset": 0,
           "min": 0,
-          "max": 250,
+          "max": 600,
           "note": "BMW requested relative air charge, % = raw * 0.75 / 32"
         }
       ],
@@ -3111,7 +3137,7 @@
           "factor": 0.75,
           "offset": 0,
           "min": 0,
-          "max": 191.25,
+          "max": 191,
           "note": "BMW actual relative air charge, % = raw * 0.75"
         }
       ],

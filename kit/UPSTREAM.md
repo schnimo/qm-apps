@@ -22,6 +22,6 @@ Re-sync with tools/sync_kit.py, then re-apply Schnimo's local changes (3-way mer
   - runtime/appmem.js (new): taken from upstream 1afb549
   - runtime/signals.js: a native call never answered no longer holds the queue for good; a signal or a subscription that failed at the start is set up again
   - runtime/diag.js: the diagnostic proxy set up again when it failed, and asked every 5 s while it counts as away; physical(): 500 ms more after a transport error, opts.softMs / errWaitMs, another app's "pending" answers no longer make a request wait on; counts lost and errors
-  - runtime/dids.js: several identifiers in one request (together(), most(), joins(), has()); answers waited for by how long the unit usually takes; a lost answer no longer goes through the other candidates; none[name]: answered, but no value just now
+  - runtime/dids.js: several identifiers in one request (together(), most(), joins(), has()); answers waited for by how long the unit usually takes; a lost answer no longer goes through the other candidates; none[name]: answered, but no value just now; "top": a value at the end of its scale is looked for in the next candidates
   - runtime/panic.js: the folder listed only when it changed, and once a second
   - runtime/hud_claim.js: other apps' claims compared with the time of day
