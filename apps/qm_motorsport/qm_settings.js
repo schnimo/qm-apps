@@ -150,7 +150,7 @@ function cards(ui, groupShown) {
             const m = ui.settings.get('cabinMode') || 'off';
             const use = s.key === 'cabinColour' ? /^(solid|breathing|fade|wave|flash|boost)$/.test(m) : s.key === 'cabinColour2' ? m === 'fade' : m === 'zones';
             if (use) out.push({ kind: 'colour', s, cabin: true });
-        } else if (group === 'Cabin light' && s.key !== 'cabinMode' && s.key !== 'cabinXmas' && s.key !== 'cabinOrder' && (ui.settings.get('cabinMode') || 'off') === 'off') { /* off: only the mode (and the easter egg's switch) */ }
+        } else if (group === 'Cabin light' && s.key !== 'cabinMode' && s.key !== 'cabinOrder' && (ui.settings.get('cabinMode') || 'off') === 'off') { /* off: only the mode */ }
         else if (group === 'Cabin light' && s.key === 'cabinShift' && ui.settings.get('cabinMode') !== 'boost') { /* boost mode only */ }
         else if (group === 'Cabin light' && s.key === 'cabinSpeed' && /^(off|solid|zones|boost)$/.test(ui.settings.get('cabinMode') || 'off')) { /* moving modes only */ }
         else out.push({ kind: 'set', s });

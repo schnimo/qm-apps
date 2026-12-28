@@ -31,10 +31,9 @@ const QMCluster = require('./qm_cluster');
 const QMHudMenu = require('./qm_hudmenu');
 const QMCool = require('./qm_cooldown');
 const QMStrip = require('./qm_strip');
-const QMXmas = require('./qm_xmas');
 const QMCabin = require('./qm_cabin');
 let cabin = null;
-let xmasAt = 0, clusterOut = null;
+let clusterOut = null;
 let tuneBusy = () => false;
 let stopAllOn = false;
 let hudMenu = null;          // Schnimo's menu on the HUD (qm_hudmenu.js), once the wheel is set up
@@ -683,7 +682,7 @@ mgu.run({
         const twin = new TwinDme(link, { dataDir: ctx.dataDir, log, vin: true });
         // a V8's own Auto redline for the tach (6500 an N63, 7200 an M car's S63 / S68), once its engine units are known
         engine.setAuto(twin.redline);
-        const letGo = [() => QMGlass.release(), () => { if (QMXmas.release) QMXmas.release(); }];
+        const letGo = [() => QMGlass.release()];
         require('./qm_pics').start({ dir: ctx.dataDir, version: ctx.spec.version, log });      // the big pictures, made ready out of the way
         const mem = require('./qm_mem').watch({ log, limitMB: 288, release: letGo, shown: () => ui.isVisible('MAIN'),
             quiet: () => { try { return !(pulls && pulls.active()); } catch (e) { return true; } },
@@ -1051,12 +1050,12 @@ mgu.run({
             const of = (L, t0) => Object.keys(L).filter((k) => !rests(k)).map((k) => [k, (now - t0(k)) / L[k], L[k]]).sort((a, b) => b[1] - a[1]);
             return [of(N, from), of(w.spare, (k) => fuelTry[k] || upAt - w.spare[k])];       // (a spare one never read yet: due from the start, but behind the rest)
         }
-        /** The link is another part's just now: the Fault codes page, the light control, a tune command, the easter egg's cabin light. */
+        /** The link is another part's just now: the Fault codes page, the light control, a tune command. */
         // (one that is never done with it, whatever went wrong there, has it for three minutes: every reading waits meanwhile)
         const HELD_MAX = 180000;
         let heldBy = '', heldAt = 0, heldTold = false;
         const linkHeld = () => {
-            if (stopAllOn || (lights && lights.running) || (xmasAt && Date.now() - xmasAt < QMXmas.MS)) return true;
+            if (stopAllOn || (lights && lights.running)) return true;
             const by = faults && faults.busy ? 'the fault scan' : lights && lights.finding ? 'the light finder' : tuneBusy() ? 'a tune command' : '';
             if (by !== heldBy) { heldBy = by; heldAt = clk(); heldTold = false; }
             if (!by) return false;
@@ -1230,7 +1229,7 @@ mgu.run({
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
-            QMSide.drawSide(cv, G, { s: side.s, oy: side.oy, w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, logoTap: xmasTap, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
+            QMSide.drawSide(cv, G, { s: side.s, oy: side.oy, w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
                 offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: QMShare.state().shared ? 'OBD SHARED' : '',
                 pick: (i) => {
                     QMMotion.pulse('rail.' + i);     // the press answers on the icon (qm_side.js)
@@ -2220,20 +2219,6 @@ mgu.run({
             drawSidePage(cv);
             header(cv, t);
             warmPages(cv, t, d);
-            // the Christmas easter egg over the whole screen, 10 s
-            if (xmasAt) { const e = Date.now() - xmasAt; if (e < QMXmas.MS) { const s0 = side ? side.s : 1, ox0 = 0, oy0 = side ? side.oy : 0;
-                    // the logo: a layer of runs over the night sky's middle colour. A layer has one size (the renderer
-                    // doesn't scale it), so it is put down whole, on its middle, once the pop has nearly grown to it
-                    const LH = Math.round((side ? side.bottom : H) * 0.40), logo = (c, x, y, h) => {
-                        if (typeof c.blit !== 'function' || h < LH * 0.85) return;
-                        const B = QMSide.bigBadge(G, [13, 32, 66], Math.round(LH * s0), cv.place && cv.place.scale > 0 ? cv.place.scale : s0);
-                        if (!B) return;
-                        c.xf(s0, Math.round(ox0 + (x + h * 152 / 130 / 2) * s0 - B.w / 2), Math.round(oy0 + (y + h / 2) * s0 - B.h / 2)); c.blit(B.L, 0, 0); c.xf(s0, ox0, oy0);
-                    };
-                    const XW = side ? side.W : W, XH = side ? side.bottom : H;
-                    // the still sky, moon and hills: one layer, drawn once for this size
-                    const bg = (c) => { if (typeof c.blit === 'function' && G.layer) c.blit(G.layer('qm.xmas.bg.' + XW + 'x' + XH, XW, XH, (l) => QMXmas.drawBackground(l, XW, XH)), 0, 0); else QMXmas.drawBackground(c, XW, XH); };
-                    cv.xf(s0, ox0, oy0); QMXmas.drawMain(cv, XW, XH, e, { logo, bg }); cv.xf(); } else xmasAt = 0; }
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
@@ -2253,20 +2238,6 @@ mgu.run({
             if (k === 'page') page = pageIdx(settings.get('page'));
         });
         // Schnimo on the cluster (widget) and the HUD: settings clusterWidget / hud (qm_cluster.js)
-        /* the Christmas easter egg (qm_xmas.js): the Schnimo badge tapped 5 times within 3 s; 7 s on the HUD, the cluster
-         * and the centre screen */
-        const xmasTaps = [];
-        function xmasTap() {
-            const now = Date.now();
-            while (xmasTaps.length && now - xmasTaps[0] > 3000) xmasTaps.shift();
-            xmasTaps.push(now);
-            if (xmasTaps.length >= 5 && !(xmasAt && now - xmasAt < QMXmas.MS)) {
-                xmasTaps.length = 0; xmasAt = now;
-                log.info('easter egg: merry christmas');
-                if (clusterOut && clusterOut.xmas) clusterOut.xmas();
-                if (cabin) cabin.xmas(QMXmas.MS);         // the cabin light red and white meanwhile
-            }
-        }
         const clusterSrc = {
             timed: health.timed,
             // fast: the widget, the HUD, the guide strip or iDrive 7's whole design is on (pop-ups alone don't count); shows: the

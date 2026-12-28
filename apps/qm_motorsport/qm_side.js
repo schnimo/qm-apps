@@ -88,15 +88,6 @@ function logoLayer(G, em, bg, glow, s) {
     const key = ['qm.logo', em.w, em.h, bg.join('_'), glow ? 'g' : '', s].join('.');
     return G.layer(key, em.w / s, em.h / s, (c) => (runsOf[key] || (runsOf[key] = logoRuns(em, bg, glow))).forEach((r) => c.fillRect(r[0] / s, r[1] / s, r[2] / s, 1 / s, r[3])));
 }
-/**
- * The big logo, h screen pixels high with its margin (the Christmas easter egg's night sky, bg) as a layer:
- * { L, w, h } (screen pixels) to blit at a corner given by cv.xf, or null. s: the screen's scale. It can't be drawn
- * smaller or bigger than that: layers ignore the xf's scale.
- */
-function bigBadge(G, bg, h, s) {
-    const k = h / 130, em = art_().pad(Math.round(152 * k), Math.round(h), Math.round(128 * k));
-    return em && { L: logoLayer(G, em, bg, false, s), w: em.w, h: em.h };
-}
 /** Each row's strokes of the logo [[left, right], ...], for the sweep to stay on them. */
 let rows = null, rowsEm = null;
 function logoRows(em) {
@@ -151,8 +142,6 @@ function drawSide(cv, G, o) {
     cv.fillRect(0, top, w, bot - top, BG);
     cv.fillRect(w - 1, top, 1, bot - top, [255, 255, 255, 18]);
     const bh = badge(cv, G, cx, top + 10, o.glow !== false, o.s || 1, o.oy || 0);
-    // the badge is tapped too (the Christmas easter egg: 5 taps), by touch only: the controller passes it by
-    if (o.logoTap && typeof cv.target === 'function') cv.target(cx - w / 2 + 8 + (o.offX || 0), top + 4, w - 16, bh + 12, o.logoTap, 'side.logo', 12, 0, 'touch');
     // icons only, evenly spaced under the badge; the open page: its icon gold, a gold bar at the rail's edge and a
     // soft gold tile behind it; the others a quiet grey
     const chip = o.chip ? 34 : 0;
@@ -191,4 +180,4 @@ function drawSide(cv, G, o) {
     });
 }
 
-module.exports = { drawSide, ICONS, bigBadge };
+module.exports = { drawSide, ICONS };

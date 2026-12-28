@@ -37,7 +37,6 @@ const QMHudMenu = require('./qm_hudmenu');
 const { mmss } = require('./qm_cooldown');
 const { HudClaim } = require('./kit/hud_claim');
 const ART = require('./qm_art');
-const XMAS = require('./qm_xmas');
 const QMZuzu = require('./qm_zuzu');
 const { lam: lamT } = require('./qm_hold');
 const hold = require('./qm_hold').txt;     // steady numbers: digits change at most every 200 ms
@@ -1309,10 +1308,7 @@ function start(ctx, src) {
         popup: { layer: 0, until: 0, kind: '' },
         hud: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '', kept: true },
         guide: { layer: 0, cur: null, prev: null, first: true, key: '', mode: '', kept: true },
-        xHud: { layer: 0, cur: null, prev: null, first: true, key: '' },       // the Christmas easter egg (qm_xmas.js)
-        xPop: { layer: 0, cur: null, prev: null, first: true, key: '' },
     };
-    let xmasAt = 0;
     const claim = new HudClaim('qm_motorsport', log);
     /*
      * iDrive 7 (cluster-render's targets map 1088x480, panel 1920x720, hud 800x480 or 480x240: no widget, popup or
@@ -1504,7 +1500,7 @@ function start(ctx, src) {
     }
 
     /*
-     * A popup on the cluster (the welcome, a pull report, a warning, the Christmas egg) sits over the widget's place:
+     * A popup on the cluster (the welcome, a pull report, a warning) sits over the widget's place:
      * the widget and its glow are hidden meanwhile (opacity 0, kept, so they come back at once), not drawn through it.
      */
     // (also before the welcome, when it is on: the widget comes in under it, not a moment before it)
@@ -1515,7 +1511,7 @@ function start(ctx, src) {
     const popSeen = (o) => { const st = layerState[o.layer]; return !!(st && st.state === 'shown') || mono() - o.at > 1500; };
     const covered = () => {
         const o = out.popup;
-        if (out.xPop.layer || (!welcomed && settings.get('popupStart') !== false)) return true;
+        if (!welcomed && settings.get('popupStart') !== false) return true;
         if (o.layer) return !(o.full && (o.kind !== 'start' || popSeen(o)));
         return !!(o.next && (o.next[0].kind === 'start' || !popFull()));
     };
@@ -1601,7 +1597,7 @@ function start(ctx, src) {
         TH_PARTS.forEach((k) => { if (cr) drop(th[k]); else th[k].layer = 0; th[k].cur = null; th[k].prev = null; });
         TH_FX.forEach((k) => { if (th[k] && cr) { try { cr.drop(th[k].ref); } catch (e) { /* gone */ } } th[k] = null; });
         // a popup shown over the design goes with it: on its own it kept the panel (the whole cluster) for its seconds
-        [out.popup, out.xPop].forEach((o) => { if (o && o.layer && o.target === 'panel') { if (cr) drop(o); else o.layer = 0; } });
+        [out.popup].forEach((o) => { if (o && o.layer && o.target === 'panel') { if (cr) drop(o); else o.layer = 0; } });
         th.on = false; th.faceKey = ''; th.style = '';
         log.info('cluster: Schnimo cluster theme off');
     }
@@ -1843,34 +1839,13 @@ function start(ctx, src) {
         if (isNum(s.oil) && s.oil < 60 && isNum(s.rpm) && s.rpm > 4500 && onW.warmup && due('warmup')) return fire('warmup', { title: 'WARM UP', value: fmt(s.T(s.oil), 0), unit: s.tUnit, note: 'OIL COLD · KEEP UNDER 4500 RPM', colour: '#5aa9ff' });
     }
 
-    /*
-     * The Christmas easter egg (qm_xmas.js): the sleigh across the cluster, then over the HUD, 20 frames a second while
-     * it runs (its own timer: the frame tick is 10 a second); each its own layer on top, dropped when its part is over.
-     * Only the sleigh's band changes from frame to frame, so little is sent.
-     */
-    function eggFrame(now) {
-        if (!xmasAt || !connected || !cr) return;
-        const e = now - xmasAt, T = XMAS.TIMES, fr = Math.floor(e / 50);
-        if (e >= T.hud[0] && e < T.hud[1]) {
-            const o = out.xHud, hg = hudGeo();
-            if (!o.cur) { o.cur = new Canvas(hg.cw, hg.ch); o.prev = new Canvas(hg.cw, hg.ch); }
-            push(o, 'hud', (cv) => XMAS.drawHud(cv, e), 'x' + fr, [[0, 60], [60, hg.ch]], hg.place, 'overlay', 5);
-        } else if (out.xHud.layer) { drop(out.xHud); out.xHud.cur = null; }
-        if (e >= T.cluster[0] && e < T.cluster[1]) {
-            const o = out.xPop;
-            if (!o.cur) { o.cur = new Canvas(WIDGET.w, WIDGET.h); o.prev = new Canvas(WIDGET.w, WIDGET.h); }
-            push(o, popT(), (cv) => XMAS.drawCluster(cv, e), 'x' + fr, [[0, 120], [120, 360], [360, WIDGET.h]], popG(), 'alert', id7 ? 25 : 5);
-        } else if (out.xPop.layer) { drop(out.xPop); out.xPop.cur = null; }
-        cover();
-        if (e > XMAS.MS) { xmasAt = 0; XMAS.release(); if (eggTimer) { clearInterval(eggTimer); eggTimer = null; } }
-    }
-    let eggTimer = null, idle = 0;
+    let idle = 0;
     /** Nothing of Schnimo's on the cluster or the HUD, nothing waiting to go there, nothing left to take away. */
-    const bare = () => welcomed && !xmasAt && !th.on && !zzAt && !out.popup.next && !out.wings.some((o) => o.layer)
-        && ['widget', 'glow', 'flash', 'hud', 'guide', 'popup', 'xHud', 'xPop'].every((k) => !out[k].layer);
+    const bare = () => welcomed && !th.on && !zzAt && !out.popup.next && !out.wings.some((o) => o.layer)
+        && ['widget', 'glow', 'flash', 'hud', 'guide', 'popup'].every((k) => !out[k].layer);
     const tick = safe('frame', () => {
         const w = want();
-        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !xmasAt && !(w.theme && !known8)) { disconnect(); return; }
+        if (!w.widget && w.hud === 'off' && w.guide === 'off' && !w.popups && !w.start && !(w.theme && !known8)) { disconnect(); return; }
         connect();
         if (!connected) return;
         themeOn = id7 && w.theme && !!sizes.panel;
@@ -2025,7 +2000,6 @@ function start(ctx, src) {
             watch(o, gT, now);
         } else drop(out.guide);
 
-        if (xmasAt) eggFrame(now);
     });
 
     timer = setInterval(src.timed ? src.timed('cluster', tick) : tick, FRAME_MS);
@@ -2037,8 +2011,6 @@ function start(ctx, src) {
     }));
     return {
         stop: () => { clearInterval(timer); clearInterval(zzTimer); zzTimer = null; disconnect(); },
-        // the Christmas easter egg's cluster and HUD parts, from now
-        xmas: () => { xmasAt = Date.now(); if (!eggTimer) { eggTimer = setInterval(safe('egg', () => eggFrame(Date.now())), 50); if (eggTimer.unref) eggTimer.unref(); } },
         status: () => (cr ? (connected ? 'cluster-render connected' : 'connecting to cluster-render') : 'off'),
         // which cluster the service named: 'id7', 'id8' or '' (not known yet); for the settings page
         kind: () => (known8 ? 'id8' : id7 ? 'id7' : ''),
