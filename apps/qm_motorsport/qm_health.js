@@ -3,17 +3,17 @@
  * qm_health.js - how Schnimo runs on this head unit: one line in the log now and then, and so in the QR log (whose
  * photographs are all there is to go by when something lags in the car).
  *
- *   health: Dash 14.8/s 9 ms (41) | cluster 6 ms (24) | held 120 ms by render | cpu 31 % unit 62 % | ecu 4.2/s x4 (3 lost, 2 busy) | car 28/s 3 ms (90) | rss 171 heap 19 MB | gpu 9 ms (22)
+ *   health: Dash 14.8/s 9 ms (41) | cluster 6 ms (24) | held 120 ms by render | cpu 31 % unit 62 % | ecu 4.2/s x4 (3 lost, 2 busy) | obd 2/20 | car 28/s 3 ms (90) | rss 171 heap 19 MB | gpu 9 ms (22)
  *
  * the page shown with its frames a second, a frame's work in ms (and the worst); the same of the cluster and the HUD; the
  * longest the app was held up in one go, and by what; how much of one processor it uses, and how busy all of the head
  * unit's are, whoever keeps them so; the engine unit's answers a second (x4: up to four values in each; answers that never
- * came; requests turned away); the car's own signals read a second, how long the head unit takes to answer (and the
+ * came; requests turned away); the watch for an OBD tool (requests gone wrong of the last ones, ! = seen); the car's own signals read a second, how long the head unit takes to answer (and the
  * worst), and those it never answered; the app's memory; the renderer's own time a frame. Every minute for the first ten,
  * then every five, and at once (at most once a minute) after a minute that went badly.
  *
  *   const h = require('./qm_health').start({ log, page: () => name, gpu: () => stats, ecu: () => ({ n, lost, busy, many }),
- *                                            car: () => ({ n, ms, max, lost }) })      (car: kit/signals.js reads())
+ *                                            obd: () => ({ events, asked, shared }), car: () => ({ n, ms, max, lost }) })      (car: kit/signals.js reads())
  *   h.timed(part, fn)   fn, its work counted under part ('screen', 'cluster')
  */
 const fs = require('fs');
@@ -54,6 +54,9 @@ function start(o) {
             const e = ecu(), miss = [[e.lost - ecu0.lost, ' lost'], [e.busy - ecu0.busy, ' busy']].filter((x) => x[0] > 0).map((x) => x[0] + x[1]);
             out.push('ecu ' + ((e.n - ecu0.n) / s).toFixed(1) + '/s' + (e.many > 1 ? ' x' + e.many : '') + (miss.length ? ' (' + miss.join(', ') + ')' : ''));
         }
+        // (how the watch for a tool on the OBD port stands, qm_share.js: requests gone wrong of the last ones; ! = seen)
+        const b = o.obd ? o.obd() : null;
+        if (b && b.asked) out.push('obd ' + b.events + '/' + b.asked + (b.shared ? '!' : ''));
         const k = car(), kn = k.n - car0.n;
         if (kn > 0 || k.lost > car0.lost) out.push('car ' + (kn / s).toFixed(0) + '/s ' + Math.round((k.ms - car0.ms) / Math.max(1, kn)) + ' ms (' + Math.round(k.max) + ')' + (k.lost > car0.lost ? ' ' + (k.lost - car0.lost) + ' lost' : ''));
         out.push('rss ' + MB(m.rss) + ' heap ' + MB(m.heapUsed) + ' MB');

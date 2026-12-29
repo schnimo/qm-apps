@@ -2230,7 +2230,7 @@ mgu.run({
         ctx.onTap((x, y) => { if (page === 0 && !showSet && QM.hitRight(x, y)) { QM.toggleRight(); return render(); } });
         // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         // (30 fps on the GPU renderer: smooth, half the work of 60; while nothing on the page changes, 15 looks a second)
-        const health = require('./qm_health').start({ log, page: () => (showSet ? 'Settings' : TAB_NAMES()[page] || 'page ' + page), gpu: () => (ctx.display && ctx.display.gpuStats) || null, ecu: () => ({ n: answers, lost: link.lost || 0, busy: link.busy || 0, many: rd.most(dme.ecu) }), car: ctx.signals.reads || null });
+        const health = require('./qm_health').start({ log, page: () => (showSet ? 'Settings' : TAB_NAMES()[page] || 'page ' + page), gpu: () => (ctx.display && ctx.display.gpuStats) || null, ecu: () => ({ n: answers, lost: link.lost || 0, busy: link.busy || 0, many: rd.most(dme.ecu) }), obd: QMShare.state, car: ctx.signals.reads || null });
         ctx.loop('MAIN', 10, health.timed('screen', render), { gpuFps: 30, gpuIdleMs: 60 });
         settings.onChange((k) => {
             if (k === 'maxPower' || k === 'powerSource') { delete peak.power; delete demoPeak.power; }

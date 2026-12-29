@@ -13,54 +13,60 @@
  *   - commands (the flap, MHD maps, the lights) go first, with quick retries (250 ms steps) instead of 1 - 4 s;
  *   - main.js reads only what it cannot get from the car's own signals, and slower (qm_share.state().shared).
  *
- * Seen as: 8 or more signs (WEIGHT) spread over at least 8 s within 20 s, none of them from Schnimo's own scans, its
- * commands or two of its own requests at once. Ends after 60 s with none. Setting obdShare: auto (default) / on
- * (always) / off (never).
+ * Seen by the share of Schnimo's requests that go wrong, not their number (1.3.7: it asks far less often than it used
+ * to, and a tool that made answers go missing was never seen): of those of the last 20 s, or the last 20 if that is
+ * longer (2 minutes at most), three in ten or more, a missing or slow answer counting less than a request turned away.
+ * Eight in a row missing are the engine unit asleep and start the count afresh; not counted are Schnimo's own scans,
+ * its commands or two of its own requests at once. Ends when 60 s have passed and hardly any of the last ones went
+ * wrong. A tool that is plugged in but asks nothing leaves no trace and can't be seen. Setting obdShare: auto (default)
+ * / on (always) / off (never).
  *
  *   require('./qm_share').install(Diag, settings, log)    once, before any request
- *   require('./qm_share').state()                          { shared, events, since }
+ *   require('./qm_share').state()                          { shared, events, asked, since }
  */
-const WINDOW = 20000, NEED = 8, SPAN = 8000, CALM = 60000, SLOW = 1500, GAP = 300;
-// How much each sign says. A tool that logs asks all the time, so the gateway or the engine unit is busy again and
-// again; a late or missing answer alone (the engine unit waking up or asleep, a busy head unit) hardly counts. Three of
-// any kind in 20 s used to be enough, and it saw a tool with nothing plugged in.
-const WEIGHT = { 'the gateway was busy': 1, busy: 1, 'no answer': 0.25, 'slow answer': 0.25 };
+const FEWEST = 20, FREE = 12, WINDOW = 20000, OLDEST = 120000, SPAN = 8000, SEEN = 0.3, GONE = 0.12, ASLEEP = 8, CALM = 60000, SLOW = 1500, GAP = 300;
+// How much each sign says: a missing or slow answer can be a busy head unit too
+const WEIGHT = { 'turned away': 1, busy: 1, 'no answer': 0.7, 'slow answer': 0.5 };
 const ENGINE = new Set([0x12, 0x13]);
 const READS = new Set([0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x19, 0x22, 0x3E]);
 
 // Schnimo's own scan of every unit, or a command (codes cleared, a function started), keeps the gateway busy for a
 // while itself: what is slow or busy then is no sign of another tool
 const OWN = 15000, ALL = 0xDF;
-const st = { ownTill: 0, open: new Map(), sending: 0, events: [], sharedSince: 0, lastEvent: 0, commands: 0, lastRead: 0, settings: null, log: null };
+const st = { ownTill: 0, open: new Map(), sending: 0, asks: [], sharedSince: 0, commands: 0, lastRead: 0, settings: null, log: null };
 
 function mode() { return st.settings ? (st.settings.get('obdShare') || 'auto') : 'auto'; }
-function shared(now) {
+function shared() {
     const m = mode();
     if (m === 'on') return true;
     if (m === 'off') return false;
-    now = now || Date.now();
-    if (st.sharedSince && now - st.lastEvent > CALM) {
-        st.sharedSince = 0;
-        if (st.log) st.log.info('obd share: the engine unit is free again, reading at full speed');
-    }
     return !!st.sharedSince;
 }
 /** Schnimo's own requests under way: those waiting for an answer, and sends that are not part of one. */
 function inFlight() { let n = st.sending; st.open.forEach((v) => { n += v; }); return n; }
 const keyOf = (target, sid, data) => [target & 0xFF, sid & 0xFF].concat(Array.from(data || [])).join(' ');
-function event(why) {
-    const now = Date.now();
+/** One request answered (why null) or gone wrong: is a tool there, or gone again? */
+function asked(why) {
+    const now = Date.now(), A = st.asks;
     if (now < st.ownTill) return;
-    if (inFlight() > 1) return;                    // (two of Schnimo's own requests at once: they met each other)
-    st.events.push([now, WEIGHT[why] || 1]);
-    while (st.events.length && now - st.events[0][0] > WINDOW) st.events.shift();
-    const sum = st.events.reduce((a, e) => a + e[1], 0);
-    // still there: any clear sign keeps it; free again after CALM without one
-    if (st.sharedSince) { if (WEIGHT[why] >= 1) st.lastEvent = now; return; }
-    if (sum >= NEED && now - st.events[0][0] >= SPAN && mode() === 'auto') {
-        st.lastEvent = now;
+    A.push([now, why]);
+    // (the last 20 s or 20 requests, whichever is longer; is a tool gone again: the last minute or 12 requests, however
+    // long those took, as little is asked then)
+    const span = st.sharedSince ? CALM : WINDOW, few = st.sharedSince ? FREE : FEWEST;
+    while ((!st.sharedSince && now - A[0][0] > OLDEST) || (A.length > few && now - A[0][0] > span)) A.shift();
+    // (none of the last eight answered: the engine unit has gone to sleep, which says nothing of a tool, before or after)
+    if (A.length >= ASLEEP && A.slice(-ASLEEP).every((e) => e[1] === 'no answer')) { A.length = 0; return; }
+    if (A.length < few || mode() !== 'auto') return;
+    const part = A.reduce((a, e) => a + (e[1] ? WEIGHT[e[1]] : 0), 0) / A.length;
+    if (st.sharedSince) {
+        if (now - st.sharedSince < CALM || part > GONE) return;
+        st.sharedSince = 0;
+        if (st.log) st.log.info('obd share: the engine unit is free again, reading at full speed');
+    } else if (part >= SEEN && now - A[0][0] >= SPAN) {
         st.sharedSince = now;
-        if (st.log) st.log.warn('obd share: another tool is using the engine unit (' + why + '): reading less, commands first');
+        const n = {};
+        A.forEach((e) => { if (e[1]) n[e[1]] = (n[e[1]] || 0) + 1; });
+        if (st.log) st.log.warn('obd share: another tool is using the engine unit (of ' + A.length + ' requests ' + Object.keys(n).map((k) => n[k] + ' ' + k).join(', ') + '): reading less, commands first');
     }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,15 +88,12 @@ function install(Diag, settings, log) {
             st.lastRead = Date.now();
             opts = Object.assign({}, opts, { maxRetries: 0, callTimeoutMs: 1500 });
         } else if (!read && sh) opts = Object.assign({ maxRetries: 8, retryBaseMs: 250 }, opts);
-        const b0 = this.busy || 0;
         if (!st.sharedSince && (!read || (target & 0xFF) === ALL)) st.ownTill = Date.now() + OWN;
         if (!read) st.commands++;
         const lone = !st.open.get(keyOf(target, sid, data));
         if (lone) st.sending++;
         try { return await send.call(this, target, sid, data, opts); } finally {
             if (!read) st.commands--;
-            // (each turned-away try is one sign: with a tool logging, one request can be turned away several times)
-            for (let i = Math.min(3, (this.busy || 0) - b0); i > 0; i--) event('the gateway was busy');
             if (lone) st.sending--;
         }
     };
@@ -99,21 +102,27 @@ function install(Diag, settings, log) {
         if (read && shared()) timeoutMs = Math.min(timeoutMs || 4000, 1000);
         const held = typeof this.parked === 'function' && this.parked();       // (the kit's sleep guard holds it: not another tool)
         const key = keyOf(target, sid, data);
+        // (another of Schnimo's own under way at either end: they may have met each other)
+        const b0 = this.busy || 0, met = inFlight() > 0;
         st.open.set(key, (st.open.get(key) || 0) + 1);
-        let r;
-        try { r = await physical.call(this, target, sid, data, timeoutMs, accept, opts); } finally {
+        let r, err = null;
+        try { r = await physical.call(this, target, sid, data, timeoutMs, accept, opts); } catch (e) { err = e || new Error('failed'); } finally {
             const n = st.open.get(key) - 1;
             if (n > 0) st.open.set(key, n); else st.open.delete(key);
         }
-        if (ENGINE.has(target & 0xFF) && !held) {
-            if (!r || !r.length) event('no answer');
-            else if (r[0] === 0x7F && r[2] === 0x21) event('busy');
-            else if (Date.now() - t0 > SLOW) event('slow answer');
+        if (read && !held && !met && !inFlight()) {
+            // (turned away for good, as reads are while sharing, it ends in an error: a sign all the same)
+            const away = (this.busy || 0) > b0 || (err && /TEMPORARILY_NOT_ACCEPTED|BUSY/i.test(err.message));
+            if (away) asked('turned away');
+            else if (!ENGINE.has(target & 0xFF)) { /* another unit's own pace says nothing of the engine unit */ }
+            else if (err) { if (/time/i.test(err.message)) asked('no answer'); }
+            else asked(!r || !r.length ? 'no answer' : r[0] === 0x7F && r[2] === 0x21 ? 'busy' : Date.now() - t0 > SLOW ? 'slow answer' : null);
         }
+        if (err) throw err;
         return r;
     };
 }
 
-function state() { const now = Date.now(); while (st.events.length && now - st.events[0][0] > WINDOW) st.events.shift(); return { shared: shared(now), events: st.events.length, since: st.sharedSince, mode: mode() }; }
+function state() { return { shared: shared(), events: st.asks.filter((e) => e[1]).length, asked: st.asks.length, since: st.sharedSince, mode: mode() }; }
 
 module.exports = { install, state, _st: st };
