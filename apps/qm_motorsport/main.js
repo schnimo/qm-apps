@@ -672,6 +672,18 @@ mgu.run({
         // connect in the background: the screen must not wait for the diagnostic link
         QMShare.install(Diag, settings, log);
         const link = new Diag(ctx.signals, log);
+        /*
+         * The car locked and left, or the head unit off, for a minute (the diagnostic link's guard, kit/diag.js): its signals
+         * are left alone too, as the engine unit is, so that nothing keeps the car from its sleep. Only the revs and the speed
+         * are looked at now and then: should the word that someone is back get lost, a running engine or a moving car ends it.
+         */
+        let carLeft = false;
+        const isLeft = () => {
+            const r = link.parked() && !(live.rpm > 300 || live.speed > 1);
+            if (r !== carLeft) { carLeft = r; log.info('signals: ' + (r ? 'the car is left, resting' : 'the car is in use, reading again')); }
+            return r;
+        };
+        if (ctx.signals.holdPolls) ctx.signals.holdPolls((f) => (!isLeft() ? 0 : f === 'statusEngineSpeed2' || f === 'statusCarSpeed2' ? 10000 : Infinity));
         require('./qm_guard').guard(link, log);         // read-only: refuses any write / routine / reset (qm_guard.js)
         link.quiet = true;
         let answers = 0;

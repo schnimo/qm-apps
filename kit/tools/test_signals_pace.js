@@ -70,6 +70,15 @@ const watch = async (name, lat, pollMs, more) => {
     ok(count(slow, t0) === 0, 'away: not asked');
     await sleep(2200); t0 = Date.now(); await sleep(400);
     ok(count(slow, t0) >= 3, 'back without a word: read again (' + count(slow, t0) + ')');
+    // held back: none, or further apart, and at once again after
+    signals.holdPolls(() => Infinity); await sleep(150); t0 = Date.now(); await sleep(700);
+    ok(count(quick, t0) === 0, 'held: not read (' + count(quick, t0) + ')');
+    const at = quick.seen; quick.push({ n: 1 });
+    ok(quick.seen === at + 1, 'held: what the car sends still arrives');
+    signals.holdPolls(() => 500); await sleep(100); t0 = Date.now(); await sleep(1600);
+    ok(count(quick, t0) >= 2 && count(quick, t0) <= 4, 'held to 500 ms (' + count(quick, t0) + ')');
+    signals.holdPolls(() => 0); signals.soon(); t0 = Date.now(); await sleep(800);
+    ok(count(quick, t0) >= 6, 'let go: at its pace again (' + count(quick, t0) + ')');
     // shut down
     await quick.w.shutdown(); await sleep(50); t0 = Date.now(); await sleep(400);
     ok(count(quick, t0) === 0 && quick.down, 'shut down: no more reads');

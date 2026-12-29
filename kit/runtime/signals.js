@@ -98,6 +98,13 @@ function round() {
 }
 /** Something changed: the paces are asked for again now, not at the next round. */
 function soon() { if (clock) { clearTimeout(clock); clock = null; startClock(0); } }
+/**
+ * (Schnimo) The timed reads of every watch held back, e.g. while the car is locked and left: fn(field) -> 0 (as asked),
+ * the ms there must be at least between two reads, or Infinity (none). What the car sends by itself still arrives.
+ * The idea is upstream's (cauliflowermossgrape/idrive7-apps a77aa4e, MIT); there, all or nothing.
+ */
+let hold = null;
+const holdPolls = (fn) => { hold = fn; };
 function startClock(ms) { if (!clock && polls.size) clock = setTimeout(round, Math.max(5, Math.ceil(ms + 0.5))); }
 
 const watched = new Map();      // interface -> this app's watches on it
@@ -171,7 +178,8 @@ async function watch(iface, instance, handlers, log, opts) {
             const due = [], late = Math.min(READ_MS, Math.max(OVERDUE_MS, 4 * usual));
             let next = 1000;
             F.forEach((q) => {
-                const want = typeof opts.pollMs === 'function' ? opts.pollMs(q.f) : opts.pollMs;
+                const pace = typeof opts.pollMs === 'function' ? opts.pollMs(q.f) : opts.pollMs, held = pace > 0 && hold ? hold(q.f) : 0;
+                const want = held === Infinity ? 0 : Math.max(pace, held);
                 if (!(want > 0) || (!res.available && !q.heard)) { q.slot = null; return; }       // (not now; not on this car, or not yet)
                 // (one that gives nothing, a getter this car doesn't have or a service in trouble: asked now and then)
                 const dead = q.miss > 5 && now - (q.at || q.born) > DEAD_MS;
@@ -262,4 +270,4 @@ function onAvailable(p, fn) {
         .then(() => { if (p.isAvailable && p.isAvailable()) fn(true); });
 }
 
-module.exports = { watch, watching, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip, stuck: () => stuck, reads: () => reads, soon };
+module.exports = { watch, watching, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip, stuck: () => stuck, reads: () => reads, soon, holdPolls };
