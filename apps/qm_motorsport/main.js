@@ -1067,7 +1067,7 @@ mgu.run({
         const HELD_MAX = 180000;
         let heldBy = '', heldAt = 0, heldTold = false;
         const linkHeld = () => {
-            if (stopAllOn || (lights && lights.running)) return true;
+            if (stopAllOn || QMShare.quiet() || (lights && lights.running)) return true;
             const by = faults && faults.busy ? 'the fault scan' : lights && lights.finding ? 'the light finder' : tuneBusy() ? 'a tune command' : '';
             if (by !== heldBy) { heldBy = by; heldAt = clk(); heldTold = false; }
             if (!by) return false;
@@ -1166,6 +1166,7 @@ mgu.run({
         setTimeout(pollFuel, 1000);
         /** Why a fuel value is missing, for its tile. */
         function fuelWhy(k) {
+            if (QMShare.quiet()) return QMShare.state().manual ? 'paused: MHD logging' : 'paused: OBD tool';
             if (!link.p) return 'no diagnostic link';
             if (!link.available) return 'diagnostic link down';
             const r = k === 'misfire' ? Object.keys(rd.raws).filter((x) => /MID A2|F6A2/.test(x)).map((x) => rd.raws[x])
@@ -1237,12 +1238,13 @@ mgu.run({
             const w = Math.min(SIDE_W, mL), ext = Math.max(0, Math.min(200, cv.extra || 0));
             return { w, mL, s: pl.scale, oy: pl.oy, W: Math.floor(pl.w / pl.scale), bottom: G.BOTTOM + ext };
         }
+        const obdBadge = () => { const s = QMShare.state(); return s.manual ? 'MHD LOGGING' : s.shared ? 'OBD SHARED' : ''; };
         let side = null;
         function drawSidePage(cv) {
             if (!side) return;
             cv.xf(side.s, 0, side.oy);
             QMSide.drawSide(cv, G, { s: side.s, oy: side.oy, w: side.w, top: G.TOP, bottom: side.bottom, items: SIDE_ITEMS(), sel: showSet ? pageCount() : page, focus: (function () { const m = /^tgt:side\.(\d+)$/.exec(ctx.display && ctx.display.focusKey || ''); return m ? +m[1] : -1; })(),   // the icon the controller is on (the kit's display keeps it)
-                offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: QMShare.state().shared ? 'OBD SHARED' : '',
+                offX: -side.mL, glow: settings.get('logoSweep') !== false, chip: obdBadge(), chipTap: () => { log.info('obd share: badge tapped, reading again'); QMShare.free(); if (settings.get('mhdLog') === true) settings.set('mhdLog', false, 'user'); return render(); },
                 pick: (i) => {
                     QMMotion.pulse('rail.' + i);     // the press answers on the icon (qm_side.js)
                     if (i >= pageCount()) { showSet = true; return render(); }   // SETTINGS: the Schnimo settings page
@@ -1252,8 +1254,8 @@ mgu.run({
         }
         function header(cv, t) {
             // with the rail the kit shows no header (app.json "header": false); its tabs come back over the settings
-            G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }, QMShare.state().shared && { text: 'OBD SHARED' }]);
-            const compact = !side && TAB_NAMES().length > 6, sh = QMShare.state().shared;
+            G.frame(cv, t, TAB_NAMES(), page, [usingDemo() && { text: 'DEMO' }, obdBadge() && { text: obdBadge() }]);
+            const compact = !side && TAB_NAMES().length > 6, sh = !!obdBadge();
             // (the tabs fill the header, iDrive 7: with the OBD SHARED badge there is no room left for the Schnimo badge)
             if (!cv.chrome && !(compact && sh)) QM.drawBrand(cv, t, 1576 - (usingDemo() ? 106 : 0) - (sh ? 168 : 0), G, compact);   // (iDrive 7: the badge alone, clear of the tabs)   // the kit's own header (chrome) shows the app's name itself
         }
@@ -1469,6 +1471,7 @@ mgu.run({
         const FLAP_NEXT = { flap: { OPEN: 'OEM' }, flapClose: { CLOSED: 'OEM' }, flapCycle: { OEM: 'OPEN', OPEN: 'CLOSED', CLOSED: 'OEM' } };
         const wheelFire = async (action) => {
                 if (stopAllOn) return null;
+                if (action === 'mhdLog') { const on = settings.get('mhdLog') !== true; settings.set('mhdLog', on, 'user'); return on ? 'MHD logging on: Schnimo reads nothing' : 'MHD logging off'; }
                 // (the HUD menu's own items: the exhaust set as picked, an MHD map by number)
                 if (/^flap:(OPEN|CLOSED|OEM)$/.test(action)) {
                     const v = action.slice(5);
@@ -1537,6 +1540,7 @@ mgu.run({
                 L.push({ label: logger.rec ? 'Stop the log' : 'Start a log', act: 'log', on: !!logger.rec });
                 if (logger.rec) L.push({ label: 'Mark the log', act: 'logMark' });
             }
+            L.push({ label: 'MHD logging', act: 'mhdLog', on: settings.get('mhdLog') === true });
             const cm = settings.get('cabinMode');
             L.push({ label: 'Cabin light', act: 'cabin', on: !!cm && cm !== 'off' }, { label: 'Boost light', act: 'boostLight', on: settings.get('ambientBoost') === true });
             L.push({ label: 'Close', act: 'close' });
@@ -1544,7 +1548,7 @@ mgu.run({
         };
         hudMenu = new QMHudMenu.HudMenu({ wheel: ctx.wheel, log, settings, items: menuItems, fire: wheelFire, stopped: () => stopAllOn });
         const wheel = new (require('./qm_wheel').Wheel)(ctx, {
-            stopped: () => stopAllOn,
+            stopped: () => stopAllOn || QMShare.quiet(),
             window: () => !usingDemo() && (G.isNum(live.speed) || G.isNum(live.rpm)),
             fire: (action) => (action === 'hudMenu' ? Promise.resolve(hudMenu.open()) : wheelFire(action)),
         });
@@ -1625,7 +1629,7 @@ mgu.run({
             if (workT) { clearTimeout(workT); workT = setTimeout(() => { try { work(); } finally { workOn(); } }, 0); }
         };
         function drawSettingsPage(cv, t) {
-            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain(), found: () => cabin.foundList(), probe: () => cabin.probeLines() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), clusterKind: () => (clusterOut && clusterOut.kind ? clusterOut.kind() : ''), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => (QMShare.state().shared ? 'OBD tool on the port: Schnimo reads gently' : ''), stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'Schnimo' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
+            const ui = { settings, state: setState, logger, ambient, cabin: cabin ? { status: () => cabin.status(), lookAgain: () => cabin.lookAgain(), found: () => cabin.foundList(), probe: () => cabin.probeLines() } : null, cluster: () => (clusterOut && clusterOut.health ? clusterOut.health() : null), clusterKind: () => (clusterOut && clusterOut.kind ? clusterOut.kind() : ''), wheel: () => (wheelView ? wheelView() : null), running: () => require('./qm_running').scan(), obd: () => { const s = QMShare.state(); return s.manual ? 'MHD logging: Schnimo leaves the engine unit alone' : s.quiet ? 'OBD tool seen: Schnimo leaves the engine unit alone' : s.shared ? 'OBD tool on the port: Schnimo reads gently' : ''; }, stopAll: () => (ctx.panic && ctx.panic.on ? 'ON (from ' + (ctx.panic.by === ctx.spec.id ? 'Schnimo' : ctx.panic.by) + '): press again to resume' : ''), openKit: () => { if (ctx.display && ctx.display.openSettings) ctx.display.openSettings(); } };
             { cv.xf(side.s, side.w * side.s, side.oy + QMMotion.dy() * side.s); QMGlass.frame(cv, Math.max(1600, side.W - side.w), G.TOP, side.bottom); }
             QMSet.drawSettings(cv, t, G, ui, { W: Math.max(1600, side.W - side.w), bottom: side.bottom, offX: side.w - side.mL });
             cv.xf();
@@ -2334,6 +2338,26 @@ mgu.run({
             if (!panic) return;
             if (panic.on) { obdHold = false; panic.set(false); } else { obdHold = false; panic.set(true); }
         };
+        /*
+         * "MHD logging" (qm_share.js manual()): nothing is read from the car's control units, so that the log of a tool on the
+         * OBD port has no holes, until it is switched off or the car is locked and left. The mark in /tmp (gone with a restart of
+         * the head unit) keeps it on over a restart of the app alone, in the middle of a log.
+         */
+        const mhdMark = path.join(process.env.MGU_PANIC_DIR || '/tmp', 'schnimo-mhd-logging');
+        const mhdLog = () => {
+            const on = settings.get('mhdLog') === true;
+            if (on === QMShare.state().manual) return;
+            QMShare.manual(on);
+            try { if (on) fs.writeFileSync(mhdMark, '1'); else fs.unlinkSync(mhdMark); } catch (e) { /* no mark: off after a restart */ }
+            log.info('MHD logging ' + (on ? 'on: nothing is read from the control units' : 'off: reading again'));
+        };
+        if (settings.get('mhdLog') === true && !fs.existsSync(mhdMark)) settings.set('mhdLog', false, 'app');
+        mhdLog();
+        settings.onChange((k) => { if (k === 'mhdLog') { mhdLog(); render(); } });
+        setInterval(() => {
+            if (cabin) cabin.hold('obd', QMShare.quiet());
+            if (settings.get('mhdLog') === true && link.parked()) settings.set('mhdLog', false, 'app');
+        }, 1000).unref();
         stopAllBtn();
         settings.onChange((k) => { if (k === 'stopAll') stopAllBtn(); });
         setInterval(() => {

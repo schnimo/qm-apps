@@ -54,7 +54,7 @@ const DESC = {
     'Light show': 'Light shows · private property only',
     'Recording': 'Logger, auto-record, Pull Report',
     'Fuel mix': 'E85 blend calculator',
-    'Car & safety': 'Stop all, OBD sharing, running apps',
+    'Car & safety': 'MHD logging, Stop all, running apps',
     'System': 'Demo, renderer, kit settings',
 };
 const NEW_OF = {
@@ -67,13 +67,13 @@ const NEW_OF = {
 };
 const NEW_OF_KEY = {
     hud: 'HUD', hudShift: 'HUD', hudBoost: 'HUD', hudTemps: 'HUD', hudLogo: 'HUD', hudGrow: 'HUD',
-    obdShare: 'Car & safety', obdStopOthers: 'Car & safety', statsShare: 'Car & safety',
+    mhdLog: 'Car & safety', obdShare: 'Car & safety', obdStopOthers: 'Car & safety', statsShare: 'Car & safety',
     lightsEnable: 'Light show', lightsRest: 'Light show', lightsBudget: 'Light show', lightsLong: 'Light show',
     // (the turbo cool-down shows on the cluster and the HUD: with the cluster's warnings)
     coolDown: 'Cluster', boostPredict: 'Cluster',
 };
 /** the everyday switches, in this order */
-const QUICK = ['dashLayout', 'clusterWidget', 'clusterSize', 'clusterDesign', 'clusterTheme7', 'hud', 'arm', 'tuner', 'wheelHold', 'wheelAction', 'portInjection', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'speedUnit', 'demo'];
+const QUICK = ['mhdLog', 'dashLayout', 'clusterWidget', 'clusterSize', 'clusterDesign', 'clusterTheme7', 'hud', 'arm', 'tuner', 'wheelHold', 'wheelAction', 'portInjection', 'ambientBoost', 'cabinMode', 'logAuto', 'pullCoach', 'speedUnit', 'demo'];
 /** shown only with "Show all settings" on */
 const EXPERT = ['renderer', 'speedRate', 'layout', 'logoSweep', 'programSteady', 'flipLong', 'peakHold', 'boostSource', 'powerSource', 'maxTorqueKgm', 'rpmScale',
     'platform', 'closeLimit', 'flapHandback', 'lightsRest', 'lightsBudget', 'clusterMode', 'clusterLayout', 'clusterBg', 'hudGrow', 'cabinOrder', 'cabinSpeed',

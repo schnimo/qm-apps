@@ -147,7 +147,8 @@ function drawSide(cv, G, o) {
     const chip = o.chip ? 34 : 0;
     const y0 = top + 10 + bh + 14, ih = Math.min(70, (bot - 6 - chip - y0) / n), ts = Math.min(60, ih - 4);
     // a status chip at the rail's foot (OBD SHARED: another tool on the OBD port, qm_share.js)
-    if (o.chip) { cv.roundRect(8, bot - 32, w - 16, 26, 6, [255, 122, 26, 46]); cv.text(o.chip, cx, bot - 14, 12, '#ff9a4a', { align: 'center', font: 'bold', spacing: 0.15 }); }
+    if (o.chip) { cv.roundRect(8, bot - 32, w - 16, 26, 6, [255, 122, 26, 46]); cv.text(o.chip, cx, bot - 14, o.chip.length > 10 ? 11 : 12, '#ff9a4a', { align: 'center', font: 'bold', spacing: 0.15 }); }
+    if (o.chip && o.chipTap && typeof cv.target === 'function') cv.target(8 + (o.offX || 0), bot - 32, w - 16, 26, o.chipTap, 'side.chip', 6, 10);
     // the open page's mark (the bar at the edge and the soft tile) glides to a newly picked page (qm_motion.js)
     if (o.sel !== selTo) { selFrom = selTo < 0 ? o.sel : selNow; selTo = o.sel; selAt = Date.now(); }
     const sk = Motion.ease(Motion.since(selAt) / 260);
