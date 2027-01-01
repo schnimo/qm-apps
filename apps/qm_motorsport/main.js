@@ -1017,7 +1017,7 @@ mgu.run({
             const lone = pulling && rd.most(dme.ecu) < 2;
             if (lone) ['egs', 'misfire', 'ethanol', 'wgDuty', 'oil'].forEach((k) => { if (N[k]) N[k] *= 6; });
             if (lone && !onFuel && N.iat) N.iat *= 2;
-            if (pulling) { add(lone ? { lambda: 500, hpfp: 1000, timing: 800, boostCtl: 1200, wg: 2400, load: 3500, lpfp: 3000, iat: 5000 }
+            if (pulling) { add(lone ? { lambda: 500, hpfp: 1200, timing: 650, boostCtl: 1800, wg: 4000, load: 5000, lpfp: 4000, iat: 5000 }
                 : { lambda: 500, hpfp: 800, timing: 800, boostCtl: 1200, wg: 1800, load: 3000, lpfp: 2500, iat: 2500 }); if (noPedal) add({ throttle: lone ? 1000 : 700 }); }
             // the transfer case: with the xDrive card on the screen, while the car's own split is missing
             if (!sharing && seenNow(chassisSeen, now) && xcfg.front.length > 0 && settings.get('xdrive') !== 'off' && !(G.isNum(live.splitRear) && Date.now() - splitAt < SPLIT_STALE)) N.lmv = 350;
@@ -1031,7 +1031,8 @@ mgu.run({
                 Object.keys(q).forEach((k) => { if (k !== 'throttle' || noPedal) add({ [k]: q[k] }); });
             }
             if (sharing) return out;
-            if (knockOn()) N.knock = lone ? 700 : 500;
+            // (the pull report and the Tune Analyser go by it too)
+            if (knockOn() || (pulling && dme.ignCyl && dme.ignCyl.knock)) N.knock = lone ? 800 : 500;
             /*
              * The throttle on a car that doesn't send its pedal (no AcceleratorPedal service: an M340i with iDrive 8): the
              * pull report, the shift call, the drag timer, the knock warning and the Boost Predictor all go by it, on any page.
@@ -1100,7 +1101,7 @@ mgu.run({
             lastGood = fuelT[k];
             if (k === 'oil' && Date.now() - oilCarT < 15000) return;      // the car's own value came meanwhile
             if (k === 'throttle') { thrAt = fuelT[k]; thrMono = mono(); put('throttle', Math.min(100, v)); return; }      // (its highest step works out a hair over 100)
-            if (k === 'knock') { const was = knockW.at; knockW.feed(v, data(), Date.now()); knockW.heard(knockW.at === was ? fuelT[k] : 0); if (knockW.at !== was) logRaw('knock retard on load', v); return; }
+            if (k === 'knock') { live.knock = Math.abs(v); if (!knockOn()) return; const was = knockW.at; knockW.feed(v, data(), Date.now()); knockW.heard(knockW.at === was ? fuelT[k] : 0); if (knockW.at !== was) logRaw('knock retard on load', v); return; }
             if (k === 'lmv') { live.lmvFront = v; lmvAt = lastCar = Date.now(); if (v > 20) markAwd(); return; }       // (torque going to the front axle)
             if (k === 'ignCyl') {
                 if (!ignLogged) { ignLogged = true; logRaw('ignition per cylinder', v.ang.map((a) => (G.isNum(a) ? a.toFixed(1) : '-')).join(' ') + ' · knock retard ' + v.knock); }
@@ -1580,7 +1581,7 @@ mgu.run({
          * before it, at part throttle, made a rich pull look lean and called its first timing a knock), and lambda and the
          * timing, which change within half a second as the boost comes, once each, at the moment they were read.
          */
-        const PULL_OF = [['iat', 'iat'], ['lambda', 'lambda', 1], ['timing', 'timing', 1], ['boostTarget', 'boostCtl'], ['boostActual', 'boostCtl'], ['loadTarget', 'load'], ['loadActual', 'load'], ['hpfp', 'hpfp'], ['lpfp', 'lpfp'], ['wg', 'wg'], ['wgDuty', 'wgDuty']];
+        const PULL_OF = [['iat', 'iat'], ['lambda', 'lambda', 1], ['timing', 'timing', 1], ['knock', 'knock', 1], ['boostTarget', 'boostCtl'], ['boostActual', 'boostCtl'], ['loadTarget', 'load'], ['loadActual', 'load'], ['hpfp', 'hpfp'], ['lpfp', 'lpfp'], ['wg', 'wg'], ['wgDuty', 'wgDuty']];
         const pullUsed = {};
         let pullAt = 0;
         const pullData = (d) => {

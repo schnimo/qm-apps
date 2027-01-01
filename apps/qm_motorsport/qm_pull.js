@@ -6,7 +6,8 @@
  * shift or a gear change) and graded A-F the moment it ends, shown as a cluster popup:
  *   - lambda under boost (a lean pull costs most), the intake air's rise, boost holding to the top (fade),
  *     a sudden ignition timing drop (knock retard), each a penalty from 100;
- *   - no grade where lambda or the ignition timing was not read (MHD logging on, an engine unit that sends none):
+ *   - the knock control's own retard, where the engine unit gives it, before the timing's steps;
+ *   - no grade where lambda, or both the ignition timing and that retard, were not read (MHD logging on, an engine unit that sends none):
  *     the report then says what is missing, and still names what it did find;
  *   - time against your best pull in that gear over the rpm both cover, and a new best marked.
  * Next pull in that gear your best one runs with you as a ghost: how far ahead or behind you are (seconds, at
@@ -33,6 +34,7 @@ const path = require('path');
 const QMSave = require('./qm_save');      // files kept whole through a power cut
 
 const PULL_RPM = 2200, END_THR = 75, START_THR = 90, MIN_SECS = 1.2, MIN_SPAN = 1200, BIN = 100, KEEP = 20;
+const { WARN, HARD } = require('./qm_knock');
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const SHIFT_SHOW_MS = 3000, SHIFT_WAIT_MS = 800, RUN_GAP_MS = 3000;
 const mono = () => { const t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; };
@@ -67,6 +69,20 @@ function profile(samples) {
 /** Seconds this profile took from bin a to bin b (null where it doesn't cover both). */
 function span(p, a, b) { return p && p[a] && p[b] ? p[b][0] - p[a][0] : null; }
 function range(p) { const k = Object.keys(p || {}).map(Number); return k.length ? [Math.min.apply(null, k), Math.max.apply(null, k)] : null; }
+
+/**
+ * Lean readings that came only as the pull ended (the last 0.3 s), with none before: the foot may have been off already, or
+ * the gearbox shifting, before the pedal and the revs told of it, and lambda goes up by itself then. They fail no pull, but
+ * it isn't called clean either: the samples, or [] where lambda was lean before too.
+ */
+const END_MS = 300, LEAN = 0.9;
+function lateLean(S, lam) {
+    const end = S[S.length - 1][0], lean = lam.filter((s) => s[3] > LEAN), at = lean.filter((s) => end - s[0] <= END_MS);
+    return at.length && at.length === lean.length && lam.length > at.length ? at : [];
+}
+/** The knock control's retards read in the pull, and the worst that counts: two in a row, or one hard one (as qm_knock.js). */
+const retards = (S) => S.map((s) => s[18]).filter(isNum);
+function retard(k) { let w = 0; k.forEach((v, i) => { if (v >= HARD) w = Math.max(w, v); else if (i && v >= WARN && k[i - 1] >= WARN) w = Math.max(w, Math.min(v, k[i - 1])); }); return w; }
 
 class PullCoach {
     constructor(o) {
@@ -106,9 +122,9 @@ class PullCoach {
         const n = (v) => (isNum(v) ? v : null);
         // [t, rpm, boost, lambda, iat, timing, boost target, HPFP, LPFP, throttle, speed, oil, coolant, load target,
         //  load actual, wastegate open %, 1 = the boost target is past the end of its scale,
-        //  1 = the load is] (the Tune Analyser reads them all; the wastegate only where the engine unit gives it)
+        //  1 = the load is, the knock control's retard in degrees (once for each reading)] (the Tune Analyser reads them all; the wastegate only where the engine unit gives it)
         p.samples.push([now, rpm, n(d.boost), n(d.lambda), n(d.iat), n(d.timing), n(d.boostTarget), n(d.hpfp), n(d.lpfp), n(thr), n(d.speed),
-            n(d.oil), n(d.coolant), n(d.loadTarget), n(d.loadActual), n(d.wg), d.boostTargetOver ? 1 : 0, d.loadActualOver ? 1 : 0]);
+            n(d.oil), n(d.coolant), n(d.loadTarget), n(d.loadActual), n(d.wg), d.boostTargetOver ? 1 : 0, d.loadActualOver ? 1 : 0, n(d.knock)]);
         if (p.samples.length > 1200) this._end(now, 'long', gear);     // a minute at 20 a second: not a pull any more
     }
 
@@ -169,7 +185,8 @@ class PullCoach {
         // (lambda goes rich as boost builds: only the part of the pull at 60 % of the peak boost or more, or with no boost
         // data the last 70 % of it)
         const n0 = Math.floor(S.length * 0.3);
-        const lamB = S.filter((s, i) => isNum(s[3]) && (peak && peak > 0.5 && isNum(s[2]) ? s[2] >= peak * 0.6 : i >= n0)).map((s) => s[3]);
+        const lamAll = S.filter((s, i) => isNum(s[3]) && (peak && peak > 0.5 && isNum(s[2]) ? s[2] >= peak * 0.6 : i >= n0));
+        const late = lateLean(S, lamAll), lamB = lamAll.filter((s) => late.indexOf(s) < 0).map((s) => s[3]);
         const lamMin = lamB.length ? Math.min.apply(null, lamB) : null, lamMax = lamB.length ? Math.max.apply(null, lamB) : null;
         const iats = col(4), iatRise = iats.length > 1 ? iats[iats.length - 1] - iats[0] : null;
         // boost at the top against the peak (the last fifth of the pull)
@@ -180,17 +197,21 @@ class PullCoach {
         let knock = 0;
         const tim = S.filter((s, i) => isNum(s[5]) && (peak && peak > 0.5 && isNum(s[2]) ? s[2] >= peak * 0.85 : i >= n0));
         for (let i = 1; i < tim.length; i++) knock = Math.max(knock, tim[i - 1][5] - tim[i][5]);
+        // the knock control's own retard, where the engine unit gives it: read on load, and says more than the timing's steps
+        const kn = retards(S), ret = retard(kn);
         let score = 100;
         const notes = [];
         if (lamMax != null && lamMax > 0.9) { const pen = Math.min(40, (lamMax - 0.9) * 500); score -= pen; if (pen >= 8) notes.push('LEAN ' + lamMax.toFixed(2)); }
         if (iatRise != null && iatRise > 8) { const pen = Math.min(20, (iatRise - 8) * 2); score -= pen; if (pen >= 6) notes.push('IAT +' + Math.round(iatRise) + '°'); }
         if (fade != null && fade > 0.15) { const pen = Math.min(20, (fade - 0.15) * 100); score -= pen; if (pen >= 5) notes.push('BOOST FADE ' + Math.round(fade * 100) + '%'); }
-        if (knock > 3) { const pen = Math.min(20, (knock - 3) * 5); score -= pen; notes.push('TIMING -' + knock.toFixed(1) + '°'); }
+        if (ret >= WARN) { score -= Math.min(20, ret * 4); notes.push('KNOCK -' + ret.toFixed(1) + '°'); }
+        else if (knock > 3) { const pen = Math.min(20, (knock - 3) * 5); score -= pen; notes.push('TIMING -' + knock.toFixed(1) + '°'); }
+        if (late.length) notes.push('LEAN ' + Math.max.apply(null, late.map((s) => s[3])).toFixed(2) + ' AS IT ENDED');
         // what was never read can't be called clean: fewer than two readings of lambda or the timing (a drop takes two), no grade
         const missing = [];
         if (lamB.length < 2) missing.push('LAMBDA');
-        if (tim.length < 2) missing.push('TIMING');
-        score = missing.length ? null : Math.max(0, Math.round(score));
+        if (tim.length < 2 && kn.length < 2) missing.push('TIMING');
+        score = missing.length || late.length ? null : Math.max(0, Math.round(score));
         const grade = score == null ? null : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F';
         // against the best in this gear, over the rpm both covered
         const p = profile(S), best = this.data.best[c.gear];
@@ -213,8 +234,8 @@ class PullCoach {
         delete this.data.lastPull;
         this.data.reports = this.data.reports.slice(0, KEEP);
         this._save();
-        this.log.info('pull: ' + (grade ? grade + ' ' + score : 'not graded, no ' + missing.join(' / ')) + ' gear ' + c.gear + ' ' + this.last.rpm0 + '-' + this.last.rpm1 + ' rpm ' + secs.toFixed(2) + ' s' + (delta != null ? ' ' + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' s' : '') + (isBest ? ' BEST' : '') + ' (' + why + ')');
+        this.log.info('pull: ' + (grade ? grade + ' ' + score : 'not graded, ' + (missing.length ? 'no ' + missing.join(' / ') : notes[notes.length - 1])) + ' gear ' + c.gear + ' ' + this.last.rpm0 + '-' + this.last.rpm1 + ' rpm ' + secs.toFixed(2) + ' s' + (delta != null ? ' ' + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' s' : '') + (isBest ? ' BEST' : '') + ' (' + why + ')');
     }
 }
 
-module.exports = { PullCoach, profile, span, shiftWord };
+module.exports = { lateLean, retards, retard, PullCoach, profile, span, shiftWord };

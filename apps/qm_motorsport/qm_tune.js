@@ -17,6 +17,7 @@
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', GREEN = '#3ddc84', BLUE = '#5aa9ff', ORANGE = '#ff7a1a';
 const SEV = { ok: [GREEN, 'OK'], watch: [ORANGE, 'WATCH'], check: [RED, 'CHECK'], info: [BLUE, 'INFO'] };
+const { lateLean, retards, retard } = require('./qm_pull'), { WARN } = require('./qm_knock');
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 let mglass_ = null;
 const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
@@ -35,7 +36,10 @@ function analyse(S) {
     if (oil.length && oil[0][I.oil] < 75) F.push({ sev: 'watch', title: 'Oil wasn\'t warm', detail: 'Oil at {t0} at the start: the engine runs safe-mode fuelling and timing until it\'s warm, and full throttle on cold oil wears it. Pull again with the oil over 80 °C.', t0: oil[0][I.oil] });
 
     // lambda at full load (boost at 60 % of its peak or more)
-    const hi = S.filter((s) => isNum(s[I.lam]) && (peak && peak > 0.5 && isNum(s[I.boost]) ? s[I.boost] >= peak * 0.6 : true));
+    const hiAll = S.filter((s) => isNum(s[I.lam]) && (peak && peak > 0.5 && isNum(s[I.boost]) ? s[I.boost] >= peak * 0.6 : true));
+    // (lean only as the pull ended: the lift or the shift may have begun, qm_pull.js lateLean())
+    const late = hiAll.length ? lateLean(S, hiAll) : [], hi = hiAll.filter((s) => late.indexOf(s) < 0);
+    if (late.length) F.push({ sev: 'watch', title: 'Lean reading as the pull ended · LAMBDA ' + Math.max.apply(null, late.map((s) => s[I.lam])).toFixed(2), detail: 'Only in its last moment, so most likely the lift or the shift. Do another pull and hold it a little longer: if it is lean before the end, stop and check the fuelling.' });
     if (!hi.length) F.push({ sev: 'info', title: 'No lambda data', detail: 'The engine unit sent no lambda during the pull.' });
     else {
         const mx = hi.reduce((a, s) => (s[I.lam] > a[I.lam] ? s : a)), mn = hi.reduce((a, s) => (s[I.lam] < a[I.lam] ? s : a));
@@ -99,6 +103,8 @@ function analyse(S) {
     // ignition timing: a sudden drop is the engine pulling timing (knock), once the boost is there (while it comes, the
     // timing goes down by itself)
     const timAll = at(I.tim), tim = timAll.filter((s, i) => (peak && peak > 0.5 && isNum(s[I.boost]) ? s[I.boost] >= peak * 0.85 : i >= Math.floor(timAll.length * 0.3)));
+    const kn = retards(S), ret = retard(kn);
+    if (ret >= WARN) F.push({ sev: ret >= 4 ? 'check' : 'watch', title: 'Knock control pulled ' + ret.toFixed(1) + '°', detail: 'The engine heard knock and took timing out. Try higher octane, a cooler engine and intake, or a milder map.' });
     if (tim.length >= 2) {
         let drop = { d: 0, r: 0 };
         for (let i = 1; i < tim.length; i++) { const d = tim[i - 1][I.tim] - tim[i][I.tim]; if (d > drop.d) drop = { d, r: tim[i][I.rpm] }; }
@@ -108,8 +114,8 @@ function analyse(S) {
         if (avgTop != null && avgTop < 2) F.push({ sev: 'watch', title: 'Low timing at the top · ' + avgTop.toFixed(1) + '°', detail: 'Little ignition advance near the redline: the engine is protecting itself (fuel quality or heat), so power is down. Higher octane or a cooler engine helps.' });
         if (drop.d > 4) F.push({ sev: 'check', title: 'Timing pulled ' + drop.d.toFixed(1) + '° at ' + rpmFmt(drop.r) + ' rpm', detail: 'The engine is backing off timing (knock). Try higher octane, a cooler engine and intake, or a milder map.' });
         else if (drop.d > 2.5) F.push({ sev: 'watch', title: 'Small timing drop ' + drop.d.toFixed(1) + '° at ' + rpmFmt(drop.r) + ' rpm', detail: 'A little knock correction. Normal now and then; worth watching if it repeats.' });
-        else F.push({ sev: 'ok', title: 'No knock seen', detail: 'Ignition timing held steady through the pull.' });
-    } else if (timAll.length) F.push({ sev: 'info', title: 'Too few timing readings', detail: 'The pull was too short to judge the timing. A longer one, from about 2,500 rpm to near the redline, says more.' });
+        else if (ret < WARN) F.push({ sev: 'ok', title: 'No knock seen', detail: 'Ignition timing held steady through the pull.' });
+    } else if (kn.length >= 2) { if (ret < WARN) F.push({ sev: 'ok', title: 'No knock seen', detail: 'The knock control took no timing out (' + kn.length + ' readings in the pull).' }); } else if (timAll.length) F.push({ sev: 'info', title: 'Too few timing readings', detail: 'The pull was too short to judge the timing. A longer one, from about 2,500 rpm to near the redline, says more.' });
     else F.push({ sev: 'info', title: 'No timing data', detail: 'The engine unit sent no ignition timing during the pull.' });
 
     // intake air heat
@@ -138,7 +144,7 @@ function analyse(S) {
         else if (min[I.lp] < 4.5) F.push({ sev: 'watch', title: 'Low-pressure fuel ' + min[I.lp].toFixed(1) + ' bar', detail: 'On the low side at full load.' });
     }
 
-    const worst = F.some((f) => f.sev === 'check') ? 'check' : F.some((f) => f.sev === 'watch') ? 'watch' : hi.length < 2 || tim.length < 2 ? 'none' : 'ok';
+    const worst = F.some((f) => f.sev === 'check') ? 'check' : F.some((f) => f.sev === 'watch') ? 'watch' : hi.length < 2 || (tim.length < 2 && kn.length < 2) ? 'none' : 'ok';
     const order = { check: 0, watch: 1, ok: 2, info: 3 };
     F.sort((a, b) => order[a.sev] - order[b.sev]);
     return { verdict: worst, findings: F, stats };
