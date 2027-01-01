@@ -32,6 +32,7 @@ function registerTheme(themes) { themes.THEMES.qm_gold = QM_GOLD; themes.THEMES.
 const QMStyle = require('./qm_mstyle');
 const QMMotion = require('./qm_motion');     // fades, the welcome sweep, press pulses
 const { lam: lamT, isCut } = require('./qm_hold');
+const QUICK = 24;      // the revs and the boost follow quicker than the kit's 16 (a third less time to a new reading; more would show each reading as a jerk)
 const hold = require('./qm_hold').txt;      // steady numbers: digits change at most every 200 ms (bars stay live)
 let mglass_ = null;
 const mglass = () => mglass_ || (mglass_ = require('./qm_mglass'));      // (needs this file itself: looked up once, not for every card drawn)
@@ -231,7 +232,7 @@ function drawQm(cv, t, d, o) {
     background(cv, G, W, B - T0 + 8);
 
     /* ---- shift lights, full width ---- */
-    const rpm = G.isNum(d.rpm) ? G.smooth('qm.rpm', d.rpm) : null;
+    const rpm = G.isNum(d.rpm) ? G.smooth('qm.rpm', d.rpm, QUICK) : null;
     const SWg = QMMotion.sweep(), rpmA = SWg > 0 ? Math.max(rpm || 0, SWg * o.max) : rpm;     // the welcome sweep
     const N = 20, sx = 40, sw = W - 80, gap = 7, segW = (sw - gap * (N - 1)) / N;
     const from = o.red * 0.55, lit = rpm == null ? 0 : Math.round(G.clamp((rpm - from) / (o.red - from), 0, 1) * N);
@@ -248,7 +249,7 @@ function drawQm(cv, t, d, o) {
     const lx = 24, lw = 330 + Math.round(dx * 0.3), C = 526 + Math.round(dx * 0.2), rx = lx + lw + C, rw = W - 24 - rx;
 
     /* ---- left: boost ---- */
-    const b = o.P(d.boost), bmax = o.boostMax, bs = G.isNum(b) ? G.smooth('qm.boost', b) : null;
+    const b = o.P(d.boost), bmax = o.boostMax, bs = G.isNum(b) ? G.smooth('qm.boost', b, QUICK) : null;
     panel(cv, G, lx, top, lw, topH);
     label(cv, 'BOOST', lx + 22, top + 34);
     const hot = bs != null && bs >= bmax * 0.85, ny = top + 140 + Math.round(ext * 0.25);
@@ -760,7 +761,7 @@ function drawQmM(cv, t, d, o) {
         const xl = cp.L(y1) + 30, xr = cp.R(y1) - (y1 - y0) * MSL - 10, pitch = (xr - xl) / 3 + 18, lw = Math.max(64, Math.min(130, Math.round(pitch - 92)));
         const pu = String(o.powerU || 'kW'), tu = String(o.torqueU || 'Nm');
         const pmax = /hp|ps/i.test(pu) ? 500 : 375, tmax = /lb/i.test(tu) ? 450 : /kgm/i.test(tu) ? 60 : 600;
-        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null;
+        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv, QUICK) : null;
         const pv = G.isNum(o.power) ? G.smooth('qm.pwM', o.power) : null, tv = G.isNum(o.torque) ? G.smooth('qm.tqM', o.torque) : null;
         [
             { name: 'BOOST', v: bs, max: o.boostMax, unit: o.pU, dec: o.pDec, key: 'b', col: [80, 196, 255] },     // light blue
@@ -845,7 +846,7 @@ const flashOn = () => Math.floor(Date.now() / 120) % 2 === 0;
  *  flashing at it; the 1000s under it; o: { rpm, max, red, sweep } */
 function revLadder(cv, G, xa, xb, y0, y1, o) {
     const h = y1 - y0, N = Math.max(16, Math.min(40, Math.round(o.max / 250))), gap = N > 28 ? 5 : 7, segw = (xb - xa - gap * (N - 1)) / N;
-    const rpm = G.isNum(o.rpm) ? G.smooth('qm.lay.rpm', o.rpm) : null;
+    const rpm = G.isNum(o.rpm) ? G.smooth('qm.lay.rpm', o.rpm, QUICK) : null;
     const f = Math.max(G.isNum(rpm) ? G.clamp(rpm / o.max, 0, 1) : 0, o.sweep || 0), lit = Math.round(f * N), redF = o.red / o.max;
     const shift = G.isNum(o.rpm) && o.rpm >= o.red, fl = shift && flashOn();
     for (let i = 0; i < N; i++) {
@@ -892,7 +893,7 @@ function tileSpec(G, d, o, name, SW) {
             level: G.isNum(lamS) ? (lamS - 0.65) / 0.6 : null, barColour: MZ.cyan, marker: true };
     }
     if (name === 'BOOST') {
-        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null;
+        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv, QUICK) : null;
         return { label: 'BOOST', value: G.isNum(bs) ? G.fmt(bs, o.pDec) : '--', unit: o.pU, sweep: SW, level: G.isNum(bs) ? bs / o.boostMax : null,
             colour: G.isNum(bs) && bs > o.boostMax * 0.9 ? MZ.red : MZ.white, state: G.isNum(o.peakBoost) && o.peakBoost > 0 ? 'PEAK ' + G.fmt(o.P(o.peakBoost), o.pDec) : null, stateColour: MZ.dim };
     }
@@ -917,7 +918,7 @@ function threeBands(cv, G, d, o, cp, y0, y1, SW) {
     const xl = cp.L(y1) + 30, xr = cp.R(y1) - (y1 - y0) * MSL - 10, pitch = (xr - xl) / 3 + 18, lw = Math.max(56, Math.min(120, Math.round(pitch - 96)));
     const pu = String(o.powerU || 'kW'), tu = String(o.torqueU || 'Nm');
     const pmax = /hp|ps/i.test(pu) ? 500 : 375, tmax = /lb/i.test(tu) ? 450 : /kgm/i.test(tu) ? 60 : 600;
-    const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null;
+    const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv, QUICK) : null;
     const pv = G.isNum(o.power) ? G.smooth('qm.pwM', o.power) : null, tv = G.isNum(o.torque) ? G.smooth('qm.tqM', o.torque) : null;
     [
         { name: 'BOOST', v: bs, max: o.boostMax, unit: o.pU, dec: o.pDec, key: 'b', col: [80, 196, 255] },
@@ -970,7 +971,7 @@ function drawTacho(cv, t, d, o) {
     // the dial: N slanted ring segments over 270 degrees (12 o'clock at 0), lit to the revs
     {
         const N = Math.max(24, Math.min(40, Math.round(o.max / 250))), a0 = -135, span = 270, step = span / N, r1 = R, r0 = R - Math.max(26, Math.round(R * 0.15));
-        const rpm = G.isNum(d.rpm) ? G.smooth('qm.lay.rpm', d.rpm) : null, f = Math.max(G.isNum(rpm) ? G.clamp(rpm / o.max, 0, 1) : 0, SW), lit = Math.round(f * N);
+        const rpm = G.isNum(d.rpm) ? G.smooth('qm.lay.rpm', d.rpm, QUICK) : null, f = Math.max(G.isNum(rpm) ? G.clamp(rpm / o.max, 0, 1) : 0, SW), lit = Math.round(f * N);
         const redF = o.red / o.max, fl = G.isNum(d.rpm) && d.rpm >= o.red && flashOn();
         cv.arc(cx, cy, r1 + 10, r1 + 12, a0, a0 + span, [120, 165, 235, 60]);
         cv.arc(cx, cy, r0 - 14, r0 - 12, a0, a0 + span, [120, 165, 235, 40]);
@@ -1001,7 +1002,7 @@ function drawTacho(cv, t, d, o) {
     const aL = line(xA - g, cy), ym = top + Math.round(H * 0.5);
     const bp = gpanel(cv, upright(X0), aL, top, ym - gv / 2, MZ.blue);
     {
-        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv) : null, hot = G.isNum(bs) && bs > o.boostMax * 0.9;
+        const bv = o.P(d.boost), bs = G.isNum(bv) ? G.smooth('qm.boost', bv, QUICK) : null, hot = G.isNum(bs) && bs > o.boostMax * 0.9;
         put(cv, bp, 'BOOST · ' + String(o.pU).toUpperCase(), top + 38, 20, MZ.dim, { spacing: 0.25 });
         if (G.isNum(o.peakBoost) && o.peakBoost > 0) put(cv, bp, 'PEAK ' + G.fmt(o.P(o.peakBoost), o.pDec), top + 38, 18, MZ.dim, { align: 'right', spacing: 0.2 });
         const vb = Math.round(top + (ym - top) * 0.62);

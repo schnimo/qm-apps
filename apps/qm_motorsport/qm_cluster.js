@@ -921,7 +921,7 @@ const GRADE_COL = { A: '#3ddc84', B: GOLD, C: ORANGE, D: '#ff5a4e', F: RED };
  * against the best pull in that gear at the bottom. r = report with peakP / pUnit / T / tUnit added (main.js).
  */
 function drawPullReport(cv, r) {
-    const W = cv.w, H = cv.h, ms = MSTYLE.on(), gc0 = GRADE_COL[r.grade] || CREAM, gc = ms && gc0 === ORANGE ? '#ff3b4e' : gc0;   // M Sport: no orange
+    const W = cv.w, H = cv.h, ms = MSTYLE.on(), gc0 = GRADE_COL[r.grade] || (r.grade ? CREAM : '#9ea2a9'), gc = ms && gc0 === ORANGE ? '#ff3b4e' : gc0;   // M Sport: no orange
     if (!ms) { cv.strokeRoundRect(1, 1, W - 2, H - 2, 25, 3, [245, 184, 20, 140]); cv.fillRect(28, 4, 110, 4, GOLD); }
     cv.text('PULL REPORT', 34, 52, 22, CREAM, { font: 'bold', spacing: 0.35 });
     // the run's last upshift: its call, top right
@@ -936,8 +936,11 @@ function drawPullReport(cv, r) {
         cv.roundRect(42, 108, 176, 226, 22, [gr[0], gr[1], gr[2], 34]);
         cv.strokeRoundRect(42, 108, 176, 226, 22, 4, gc);
     }
-    cv.text(r.grade, 130, 270, 150, gc, { align: 'center', font: ms ? 'num' : 'bold' });     // (an indicator: the M face, whose number atlases hold A to F)
-    cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
+    if (!r.grade) {       // lambda or the timing was not read: no grade (qm_pull.js)
+        cv.text('NOT', 130, 216, 30, CREAM, { align: 'center', font: 'bold', spacing: 0.1 });
+        cv.text('CHECKED', 130, 250, 30, CREAM, { align: 'center', font: 'bold', spacing: 0.1 });
+    } else cv.text(r.grade, 130, 270, 150, gc, { align: 'center', font: ms ? 'num' : 'bold' });     // (an indicator: the M face, whose number atlases hold A to F)
+    if (r.grade) cv.text(r.score + ' / 100', 130, 318, 18, '#bdb9b0', { align: 'center', font: 'bold', spacing: 0.2 });
     // the numbers
     const rows = [
         ['PEAK BOOST', isNum(r.peakP) ? r.peakP.toFixed(1) + ' ' + (r.pUnit || 'psi') : '--', CREAM],
@@ -951,8 +954,9 @@ function drawPullReport(cv, r) {
         cv.text(v, W - 34, y + 4, 30, c, { align: 'right', font: 'num' });
         cv.fillRect(254, y + 16, W - 288, 1, '#22252a');
     });
-    const nTxt = r.notes && r.notes.length ? r.notes.join(' · ') : 'CLEAN PULL';
-    cv.text(nTxt, 254, 344, Math.min(15, fitSize(cv, nTxt, 15, W - 34 - 254, 'bold')), r.notes && r.notes.length ? ORANGE : '#3ddc84', { font: 'bold', spacing: 0.2 });
+    const found = r.notes || [], miss = r.missing || [];
+    const nTxt = found.concat(miss.length ? ['NOT READ: ' + miss.join(', ')] : []).join(' · ') || 'CLEAN PULL';
+    cv.text(nTxt, 254, 344, Math.min(15, fitSize(cv, nTxt, 15, W - 34 - 254, 'bold')), found.length ? ORANGE : miss.length ? '#bdb9b0' : '#3ddc84', { font: 'bold', spacing: 0.2 });
     // against the best
     cv.fillRect(30, 362, W - 60, 2, '#26292f');
     if (r.best) {

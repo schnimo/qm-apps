@@ -1820,7 +1820,7 @@ mgu.run({
             // the oil warms to 80 °C, as an M car's rev band (#194; setting coldZone)
             const cz = coldZone(d.oil, red);
             G.segBar(cv, t, 24, G.TOP, 1062, 226 + half, {
-                label: 'Engine speed', value: d.rpm, unit: 'rpm', decimals: 0, min: 0, max, step: 500,
+                label: 'Engine speed', value: d.rpm, unit: 'rpm', decimals: 0, min: 0, max, step: 500, smooth: 24,
                 scale: { every: 1000, div: 1000 }, ramp: 'hot', limit: red, marks: [{ value: red, color: 'crit' }].concat(cz ? [{ value: cz, color: 'warn' }] : []),
                 zones: cz ? [{ from: cz, to: red, color: 'warn' }] : undefined,
                 peak: showPk ? pk.rpm : null,
@@ -1838,7 +1838,7 @@ mgu.run({
                 const pu = settings.get('pressUnit'), psi = pu === 'psi', kpa = pu === 'kpa';
                 const bmax = BOOST_MAX[settings.get('boostMax')] || BOOST_MAX['2.5'], pmax = psi ? bmax[1] : kpa ? bmax[2] : bmax[0];
                 G.segBar(cv, t, 24, G.TOP + 242 + half, 1062, 226 - half, {
-                    label: 'Boost', value: P(d.boost), unit: pU(), decimals: pressU()[2], min: 0, max: pmax,
+                    label: 'Boost', value: P(d.boost), unit: pU(), decimals: pressU()[2], min: 0, max: pmax, smooth: 24,
                     step: psi ? 2 : kpa ? 12.5 : 0.125, scale: { every: psi ? (pmax > 40 ? 10 : 6) : kpa ? 50 : 0.5, decimals: psi || kpa ? 0 : 1 }, ramp: 'hot', limit: pmax * 0.85,
                     marks: [{ value: pmax * 0.85, color: 'warn' }], peak: showPk ? P(pk.boost) : null,
                 });

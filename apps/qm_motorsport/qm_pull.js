@@ -6,6 +6,8 @@
  * shift or a gear change) and graded A-F the moment it ends, shown as a cluster popup:
  *   - lambda under boost (a lean pull costs most), the intake air's rise, boost holding to the top (fade),
  *     a sudden ignition timing drop (knock retard), each a penalty from 100;
+ *   - no grade where lambda or the ignition timing was not read (MHD logging on, an engine unit that sends none):
+ *     the report then says what is missing, and still names what it did find;
  *   - time against your best pull in that gear over the rpm both cover, and a new best marked.
  * Next pull in that gear your best one runs with you as a ghost: how far ahead or behind you are (seconds, at
  * the rpm you're at now) and the boost it had there, on the cluster widget and the HUD.
@@ -16,7 +18,7 @@
  *   pc.feed({ rpm, boost (bar), throttle, lambda, iat, timing, speed }, gear (number or null), now)
  *   pc.ghost()  -> null | { delta (s, - = ahead), boost (bar, the best's here), gear }
  *   pc.report() -> the last report { id, grade, score, gear, rpm0, rpm1, secs, peak (bar), lamMin, iatRise,
- *                  fade, knock, delta, best, notes[], shift (the run's last upshift call, or null) } or null
+ *                  fade, knock, missing[] ('LAMBDA' / 'TIMING': then grade and score are null), delta, best, notes[], shift (the run's last upshift call, or null) } or null
  *   pc.call()   -> the upshift call for 3 s after a full-throttle upshift, or null:
  *                  { word, tone, rpm, from, to }
  *
@@ -184,8 +186,12 @@ class PullCoach {
         if (iatRise != null && iatRise > 8) { const pen = Math.min(20, (iatRise - 8) * 2); score -= pen; if (pen >= 6) notes.push('IAT +' + Math.round(iatRise) + '°'); }
         if (fade != null && fade > 0.15) { const pen = Math.min(20, (fade - 0.15) * 100); score -= pen; if (pen >= 5) notes.push('BOOST FADE ' + Math.round(fade * 100) + '%'); }
         if (knock > 3) { const pen = Math.min(20, (knock - 3) * 5); score -= pen; notes.push('TIMING -' + knock.toFixed(1) + '°'); }
-        score = Math.max(0, Math.round(score));
-        const grade = score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F';
+        // what was never read can't be called clean: fewer than two readings of lambda or the timing (a drop takes two), no grade
+        const missing = [];
+        if (lamB.length < 2) missing.push('LAMBDA');
+        if (tim.length < 2) missing.push('TIMING');
+        score = missing.length ? null : Math.max(0, Math.round(score));
+        const grade = score == null ? null : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F';
         // against the best in this gear, over the rpm both covered
         const p = profile(S), best = this.data.best[c.gear];
         let delta = null, isBest = false;
@@ -198,7 +204,7 @@ class PullCoach {
         if (isBest) this.data.best[c.gear] = { p, at: S[0][0], rpm0, rpm1 };
         this.last = {
             id: S[0][0], at: S[0][0], grade, score, gear: c.gear, rpm0: Math.round(rpm0 / 10) * 10, rpm1: Math.round(rpm1 / 10) * 10, secs,
-            peak, lamMin, lamMax, iatRise, fade, knock, delta, best: isBest, first: !best, notes,
+            peak, lamMin, lamMax, iatRise, fade, knock, missing, delta, best: isBest, first: !best, notes,
             shift: this._kept(this.runCall),
         };
         this.data.reports.unshift(this.last);
@@ -207,7 +213,7 @@ class PullCoach {
         delete this.data.lastPull;
         this.data.reports = this.data.reports.slice(0, KEEP);
         this._save();
-        this.log.info('pull: ' + grade + ' ' + score + ' gear ' + c.gear + ' ' + this.last.rpm0 + '-' + this.last.rpm1 + ' rpm ' + secs.toFixed(2) + ' s' + (delta != null ? ' ' + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' s' : '') + (isBest ? ' BEST' : '') + ' (' + why + ')');
+        this.log.info('pull: ' + (grade ? grade + ' ' + score : 'not graded, no ' + missing.join(' / ')) + ' gear ' + c.gear + ' ' + this.last.rpm0 + '-' + this.last.rpm1 + ' rpm ' + secs.toFixed(2) + ' s' + (delta != null ? ' ' + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' s' : '') + (isBest ? ' BEST' : '') + ' (' + why + ')');
     }
 }
 

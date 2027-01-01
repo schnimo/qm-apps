@@ -12,7 +12,7 @@
  * The limits are general ones for a turbo petrol engine on pump fuel (BMW B58 / S58 tunes run about lambda
  * 0.78-0.88 at full load); they are a guide, not a dyno.
  *
- *   analyse(samples) -> { verdict, findings: [{ sev: 'ok'|'watch'|'check'|'info', title, detail }], stats, series }
+ *   analyse(samples) -> { verdict ('none': nothing wrong found, but lambda or the timing was not read), findings: [{ sev: 'ok'|'watch'|'check'|'info', title, detail }], stats, series }
  *   drawTune(cv, t, G, ui, lay)   ui = { pull: lastPull or null, P, pU, T, tU, active (a pull running) }
  */
 const GOLD = '#f5b814', CREAM = '#f4f0e6', DIM = '#9ea2a9', RED = '#e5172f', GREEN = '#3ddc84', BLUE = '#5aa9ff', ORANGE = '#ff7a1a';
@@ -138,7 +138,7 @@ function analyse(S) {
         else if (min[I.lp] < 4.5) F.push({ sev: 'watch', title: 'Low-pressure fuel ' + min[I.lp].toFixed(1) + ' bar', detail: 'On the low side at full load.' });
     }
 
-    const worst = F.some((f) => f.sev === 'check') ? 'check' : F.some((f) => f.sev === 'watch') ? 'watch' : 'ok';
+    const worst = F.some((f) => f.sev === 'check') ? 'check' : F.some((f) => f.sev === 'watch') ? 'watch' : hi.length < 2 || tim.length < 2 ? 'none' : 'ok';
     const order = { check: 0, watch: 1, ok: 2, info: 3 };
     F.sort((a, b) => order[a.sev] - order[b.sev]);
     return { verdict: worst, findings: F, stats };
@@ -176,7 +176,7 @@ function wrap(cv, s, size, w, opt) {
     return lines;
 }
 const fitTxt = (cv, s2, size, w, opt) => { if (cv.textWidth(s2, size, opt) <= w) return s2; while (s2.length > 3 && cv.textWidth(s2 + '...', size, opt) > w) s2 = s2.slice(0, -1); return s2 + '...'; };
-const VERDICT = { ok: ['LOOKS HEALTHY', GREEN], watch: ['KEEP AN EYE ON IT', ORANGE], check: ['STOP AND CHECK', RED] };
+const VERDICT = { ok: ['LOOKS HEALTHY', GREEN], watch: ['KEEP AN EYE ON IT', ORANGE], check: ['STOP AND CHECK', RED], none: ['NOT FULLY CHECKED', DIM] };
 
 let cache = { id: null, res: null };
 function drawTune(cv, t, G, ui, lay) {
